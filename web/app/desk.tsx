@@ -222,8 +222,8 @@ export function Desk() {
       </div>
     </aside>
 
+    {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack}/> : <>
     <main id="main" className="center">
-      {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack}/> : <>
         <header className="top-bar">
           <div className="top-heading"><h1>{view}</h1><button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme} onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button></div>
           {view === "Home" && <div className="tabs" aria-label="Home timeline">
@@ -250,7 +250,6 @@ export function Desk() {
           {homeNews.length === 0 && (view === "Bookmarks" || (!feed.loading && !feed.error)) &&
             <p className="empty">{view === "Bookmarks" ? "Bookmark a headline to find it here." : view === "Home" && tab === "Following" ? "Follow a publisher from a headline to build this timeline." : "No headlines found."}</p>}
         </>}
-      </>}
     </main>
 
     <aside className="rail" aria-label="Discover">
@@ -265,6 +264,7 @@ export function Desk() {
         {feed.value && <SourceStatus feed={feed.value} localError={feed.error}/>}
       </div>
     </aside>
+    </>}
   </div>;
 }
 

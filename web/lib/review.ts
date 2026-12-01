@@ -32,6 +32,21 @@ export function reviewDepth(book: MarketDetail["book"], side: "up" | "down", siz
   return { status: "depth" } as const;
 }
 
+type ReadyExposure = Extract<ReturnType<typeof reviewDepth>, { status: "ready" }>;
+
+export function previewMargin(exposure: ReadyExposure, side: "up" | "down", size: number, mark: number, margin: number, reserve: number) {
+  if (!Number.isFinite(mark) || mark < 0 || mark > 1 ||
+      ![margin, reserve].every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= 1_000_000)) return null;
+  const maxLoss = exposure.boundaryLoss;
+  const marginNeeded = round(maxLoss + reserve);
+  return {
+    pnl: round(size * (side === "up" ? mark : 1 - mark) - maxLoss),
+    maxLoss,
+    marginNeeded,
+    shortfall: round(Math.max(0, marginNeeded - margin)),
+  };
+}
+
 export function findVolumeRush(points: Point[], now: number) {
   const hour = 3600;
   const lastHour = Math.floor(now / 1000 / hour) * hour;

@@ -1,14 +1,15 @@
 "use client";
 
-import { ArrowDownRight, ArrowLeft, ArrowUpRight, ExternalLink, Radio, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ExternalLink, Radio, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 import type { Level, MarketDetail, Point, Venue } from "../lib/types";
 import { findVolumeRush, reviewDepth } from "../lib/review";
-import { cents, clock, compact, count, money } from "./display";
+import { cents, clock, compact, count } from "./display";
+import { PerpTicket } from "./perp-ticket";
 import { useClock, useRemote } from "./use-odds";
 
 export type Selection = { venue: Venue; id: string };
-type Side = "up" | "down";
+
 
 function PriceChart({ history, outcome, venue }: { history: Point[]; outcome: string; venue: Venue }) {
   const prices = history.filter((point): point is Point & { price: number } => point.price !== null);
@@ -51,45 +52,9 @@ function BookSide({ title, rows, side }: { title: string; rows: Level[]; side: "
   </div>;
 }
 
-function Review({ detail, now, close }: { detail: MarketDetail; now: number; close: () => void }) {
-  const [side, setSide] = useState<Side>("up");
-  const [size, setSize] = useState("100");
-  const modal = useRef<HTMLDialogElement>(null);
-  useEffect(() => { modal.current?.showModal(); }, []);
-  const result = reviewDepth(detail.book, side, Number(size), now);
-  const blocked = {
-    size: "Enter a whole number from 1 to 100,000.",
-    unavailable: "The reference order book is unavailable.",
-    stale: "This order book is older than 30 seconds. Waiting for a fresh update.",
-    depth: "The available reference book cannot fill this size.",
-    crossed: "The venue returned overlapping bids and asks. Waiting for a consistent book.",
-  };
-
-  return <dialog ref={modal} onClose={close} aria-labelledby="review-heading">
-    <div className="review-inner">
-      <button className="icon-button" type="button" aria-label="Close order review" onClick={() => modal.current?.close()}><ArrowLeft size={20}/></button>
-      <h2 id="review-heading">Review price exposure</h2>
-      <p className="muted">{detail.market.title}</p>
-      <p className="fine">Reference only · {detail.market.venue} · {detail.market.outcome}</p>
-      <div className="side-toggle" aria-label="Exposure direction">
-        <button type="button" aria-pressed={side === "up"} onClick={() => setSide("up")}><ArrowUpRight size={17}/> Up</button>
-        <button type="button" aria-pressed={side === "down"} onClick={() => setSide("down")}><ArrowDownRight size={17}/> Down</button>
-      </div>
-      <label className="size-label">Units<input type="number" name="units" autoComplete="off" inputMode="numeric" min="1" max="100000" step="1" value={size} onChange={(event) => setSize(event.target.value)} /></label>
-      {result.status === "ready" ? <dl className="ticket">
-        <div><dt>Estimated reference entry</dt><dd>{cents(result.average)}</dd></div>
-        <div><dt>Last level used</dt><dd>{cents(result.limit)}</dd></div>
-        <div><dt>Loss on jump to {side === "up" ? "0¢" : "$1"}</dt><dd>{money.format(result.boundaryLoss)}</dd></div>
-        <div><dt>Funded protection</dt><dd>Unavailable</dd></div>
-      </dl> : <p role="status" className="notice">{blocked[result.status]}</p>}
-      <p className="fine">Preview based on visible venue depth, before fees and funding. Order submission is unavailable.</p>
-    </div>
-  </dialog>;
-}
-
 export function MarketWorkspace({ selection, goBack }: { selection: Selection; goBack: () => void }) {
   const [revision, retry] = useState(0);
-  const [reviewing, setReviewing] = useState(false);
+
   const now = useClock();
   const query = new URLSearchParams(selection).toString();
   const result = useRemote<MarketDetail>("/api/market?" + query, 8_000, revision);
@@ -98,9 +63,11 @@ export function MarketWorkspace({ selection, goBack }: { selection: Selection; g
   const rush = detail?.market.venue === "Kalshi" && now ? findVolumeRush(detail.history, now) : null;
   const probe = reviewDepth(book, "up", 1, now);
   return <>
+    <main id="main" className="center market-center">
     <header className="top-bar market-top">
       <button className="icon-button" onClick={goBack} aria-label="Back to timeline"><ArrowLeft size={22}/></button>
       <div><h1>Market</h1><span>{selection.venue}</span></div>
+      {detail && <a className="primary-button market-jump" href="#trade-ticket">Trade odds</a>}
     </header>
     {result.loading && <p role="status" className="empty">Loading market and venue evidence…</p>}
     {result.error && <p role="status" className="notice">{result.error} <button className="text-button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
@@ -111,7 +78,7 @@ export function MarketWorkspace({ selection, goBack }: { selection: Selection; g
         <div className="market-stats">
           <div><strong>{cents(detail.market.price)}</strong><span>{detail.market.outcome} · Venue {detail.market.venue === "Kalshi" ? "last price" : "indicative price"}</span></div>
           <div><strong>{detail.market.volumeUnit === "USD" ? "$" : ""}{compact.format(detail.market.volume24h)}</strong><span>24h {detail.market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>
-          <button className="primary-button" disabled={!detail.rules} onClick={() => setReviewing(true)}>Review exposure</button>
+
         </div>
       </section>
       <section className="market-section">
@@ -138,7 +105,10 @@ export function MarketWorkspace({ selection, goBack }: { selection: Selection; g
         <p>{detail.rules || "Rules unavailable from the venue."}</p>
         <p className="contract-id">{detail.market.id}</p>
       </section>
-      {reviewing && <Review detail={{ ...detail, book }} now={now} close={() => setReviewing(false)}/>}
     </>}
+    </main>
+    {detail && <aside className="trade-rail" id="trade-ticket" aria-labelledby="trade-heading">
+      <PerpTicket detail={detail} book={book} now={now}/>
+    </aside>}
   </>;
 }

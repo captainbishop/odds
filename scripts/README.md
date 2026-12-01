@@ -1,3 +1,3 @@
 # Tooling
 
-Keep development, deployment and verification commands here. Each command that submits a transaction should make its target cluster apparent.
+Run `node scripts/check-references.mjs` from the repository root before pushing. It checks local Markdown links and heading references. Review changed product descriptions against what the app can do.

@@ -18,7 +18,7 @@ Odds puts live headlines, prediction-market activity and order review in one tim
 
 - Browse publisher headlines and active Kalshi and Polymarket contracts. Follow publishers and save headlines in the current browser.
 - See a Kalshi volume rush when a completed hour trades at least 100 contracts and at least three times the median of the previous 12 hours.
-- Inspect venue price history, the reference order book and resolution rules. Review hypothetical upside or downside exposure, including loss if the tracked outcome price jumps to zero or one dollar. The review uses visible reference depth and excludes fees and funding.
+- Open a market beside its long and short ticket. The ticket walks visible reference depth, shows the estimated entry and stress-tests a price jump against your proposed margin and cost reserve.
 
 The current app reads public data and previews exposure. The first execution milestone is a wallet-approved odds position on Solana devnet, with funded protection enforced by the program and a closing receipt that reconciles collateral and costs.
 
