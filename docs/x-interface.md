@@ -6,7 +6,7 @@ Home has For you and Following. Publisher posts link to the publisher’s profil
 
 ## Accounts and conversation
 
-Publisher profiles show source posts and a follow control. Your profile shows posts and followed publishers. A headline can be liked, bookmarked, opened at its source or discussed in a thread. The composer supports a post, a probability forecast and a self-reported bet. Forecasts and bets retain the contract, tracked outcome and version of the rules. Posts, profiles and interactions are stored in the current browser.
+Publisher profiles show source posts and a follow control. Your profile shows posts and followed publishers. A headline can be liked, bookmarked, opened at its source or discussed in a thread. The composer supports a post, a probability forecast and a self-reported bet. Search by title, ticker or venue to attach a market inside the composer. Forecasts and bets retain the contract, tracked outcome and version of the rules. Posts, profiles and interactions are stored in the current browser.
 
 ## Market and agent
 

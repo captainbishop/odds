@@ -233,11 +233,43 @@ dialog::backdrop { background: #1d293384; }
 .compose-types button { min-height: 40px; color: var(--muted); border-bottom: 3px solid transparent; }
 .compose-types button[aria-pressed="true"] { border-color: var(--blue); color: var(--ink); font-weight: 700; }
 .compose-label { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: 13px; }
-.compose-label :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 41px; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; }
+.compose-label :is(input, textarea) { width: 100%; min-width: 0; min-height: 41px; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; }
 .compose-label textarea { resize: vertical; }
 .compose-reference { display: grid; gap: 2px; padding: 0 0 0 10px; border-left: 2px solid var(--blue); font-size: 13px; }
 .compose-reference span { color: var(--muted); }
 .compose-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 9px; }
+.compose-side { border: 0; margin: 0; padding: 0; }
+.compose-side legend { padding: 0; margin-bottom: 4px; }
+.compose-side > div { display: grid; grid-template-columns: 1fr 1fr; min-height: 41px; border: 1px solid var(--outline); border-radius: 9px; padding: 3px; gap: 3px; }
+.compose-side button { border-radius: 6px; padding: 3px 7px; min-width: 0; }
+.compose-side button[aria-pressed="true"] { background: var(--blue-soft); color: var(--link); font-weight: 700; }
+.market-picker { display: grid; gap: 4px; min-width: 0; }
+.market-picker-label { color: var(--muted); font-size: 13px; }
+.market-pick-field { display: flex; align-items: center; border: 1px solid var(--outline); border-radius: 10px; padding-right: 4px; min-width: 0; }
+.market-pick-trigger { display: flex; align-items: center; text-align: left; gap: 8px; min-height: 42px; min-width: 0; flex: 1; padding: 7px 9px; border-radius: 9px; }
+.market-pick-trigger > svg { color: var(--muted); flex: none; }
+.market-pick-current { display: grid; gap: 2px; flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.market-pick-current strong { font-size: 13px; }
+.market-pick-current small { color: var(--muted); font-size: 11px; }
+.market-pick-chevron { margin-left: auto; }
+.market-pick-trigger[aria-expanded="true"] .market-pick-chevron { transform: rotate(180deg); color: var(--link); }
+.market-pick-remove { flex: none; color: var(--muted); }
+.market-pick-panel { min-width: 0; padding-top: 4px; }
+.market-pick-search { min-height: 40px; padding-inline: 11px; }
+.market-pick-filters { display: flex; flex-wrap: wrap; gap: 4px; padding-block: 7px; }
+.market-pick-filters button { min-height: 32px; border-radius: 999px; color: var(--muted); padding: 3px 10px; font-size: 13px; }
+.market-pick-filters button[aria-pressed="true"] { background: var(--blue-soft); color: var(--link); font-weight: 700; }
+.market-pick-results { min-width: 0; max-height: min(222px, 30dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.market-pick-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 7px 8px; border-top: 1px solid var(--line); cursor: pointer; }
+.market-pick-row > span:first-child { display: grid; gap: 2px; min-width: 0; }
+.market-pick-row strong { line-height: 1.23; font-size: 14px; overflow-wrap: anywhere; }
+.market-pick-row small { color: var(--muted); font-size: 11px; }
+.market-pick-row[aria-selected="true"] { background: var(--blue-soft); box-shadow: inset 2px 0 var(--blue); }
+.market-pick-price, .market-pick-check { color: var(--link); font-variant-numeric: tabular-nums; flex: none; font-size: 13px; }
+.market-pick-empty { color: var(--muted); padding: 7px 8px; font-size: 13px; }
+@media (hover: hover) {
+  .market-pick-trigger:hover, .market-pick-filters button:not([aria-pressed="true"]):hover, .market-pick-row:not([aria-selected="true"]):hover { background: var(--hover); }
+}
 .compose-error { color: var(--down); }
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .community-market { margin-top: 6px; }

@@ -9,6 +9,8 @@ import type { Market, MarketDetail } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { cents, clock, relativeTime } from "./display";
 import { useRemote } from "./use-odds";
+import { MarketPicker } from "./market-picker";
+import type { MarketChoice } from "./market-picker";
 
 export type ComposeRequest = PostContext & { type: PostType; prompt?: string };
 
@@ -20,14 +22,15 @@ export function Composer({ request, markets, close, submit }: {
   const panel = useRef<HTMLDialogElement>(null);
   const [type, setType] = useState(request.type);
   const [body, setBody] = useState(request.prompt ?? "");
-  const [selected, setSelected] = useState(request.market ? marketKey(request.market) : "");
+  const [market, setMarket] = useState(request.market);
   const [probability, setProbability] = useState("");
   const [side, setSide] = useState<"yes" | "no">("yes");
   const [entry, setEntry] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const choices = new Map(markets.map((item) => [marketKey(item), item as MarketRef]));
-  if (request.market && !choices.has(marketKey(request.market))) choices.set(marketKey(request.market), request.market);
-  const market = choices.get(selected);
+  const choices = new Map<string, MarketChoice>(markets.map((item) => [marketKey(item), item]));
+  for (const pinned of [request.market, market]) {
+    if (pinned && !choices.has(marketKey(pinned))) choices.set(marketKey(pinned), pinned);
+  }
   const detail = useRemote<MarketDetail>(market && type !== "Post"
     ? "/api/market?" + new URLSearchParams({ venue: market.venue, id: market.id })
     : null, 60_000);
@@ -67,19 +70,20 @@ export function Composer({ request, markets, close, submit }: {
         <button type="button" className="text-button" onClick={() => setBody((value) => (value ? value.trimEnd() + " " : "") + "@Odds ")}>Tag @Odds</button>
         <span className="fine">Ask for a thesis, rules, or trade risk</span>
       </div>
-      {(market || type !== "Post" || choices.size > 0) && <label className="compose-label"><span>{type === "Post" ? "Attach a market (optional)" : "Market"}</span>
-        <select name="market" value={selected} onChange={(event) => { setSelected(event.target.value); setError(null); }}>
-          <option value="">Choose a market</option>
-          {[...choices].map(([key, item]) => <option key={key} value={key}>{item.venue} · {item.title}</option>)}
-        </select>
-      </label>}
+      {(market || type !== "Post" || choices.size > 0) && <MarketPicker
+        label={type === "Post" ? "Attach a market (optional)" : "Market"} markets={[...choices.values()]} value={market}
+        onChange={(next) => { setMarket(next && marketRef(next)); setError(null); }}/>}
       {type === "Forecast" && <label className="compose-label"><span>Probability {market && "of " + market.outcome} (%)</span>
         <input name="probability" type="number" min="0" max="100" step="1" inputMode="numeric" autoComplete="off" value={probability} onChange={(event) => setProbability(event.target.value)}/>
       </label>}
       {type === "Bet" && <div className="compose-fields">
-        <label className="compose-label"><span>Side</span><select name="side" value={side} onChange={(event) => setSide(event.target.value === "no" ? "no" : "yes")}>
-          <option value="yes">For {market?.outcome ?? "outcome"}</option><option value="no">Against {market?.outcome ?? "outcome"}</option>
-        </select></label>
+        <fieldset className="compose-label compose-side">
+          <legend>Side</legend>
+          <div>
+            <button type="button" aria-pressed={side === "yes"} onClick={() => setSide("yes")}>For</button>
+            <button type="button" aria-pressed={side === "no"} onClick={() => setSide("no")}>Against</button>
+          </div>
+        </fieldset>
         <label className="compose-label"><span>Entry (¢)</span><input name="entry" type="number" min="0" max="100" step="0.01" inputMode="decimal" autoComplete="off" value={entry} onChange={(event) => setEntry(event.target.value)}/></label>
       </div>}
       {market && type !== "Post" && <p className="fine" role="status">{detail.error ? "Couldn’t verify the current rules. Choose another market or wait for refresh."
