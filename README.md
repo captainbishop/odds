@@ -3,6 +3,13 @@
 </p>
 
 <p align="center">
+  <a href="web/"><img src="https://img.shields.io/badge/Next.js-16-0f1419?style=flat-square&amp;logo=next.js" alt="Next.js 16"></a>
+  <a href="#integrations"><img src="https://img.shields.io/badge/Market%20data-Kalshi%20%2B%20Polymarket-0b79b8?style=flat-square" alt="Live Kalshi and Polymarket data"></a>
+  <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-sourced%20replies-0b79b8?style=flat-square" alt="Odds Agent sourced replies"></a>
+  <a href="contracts/README.md#verify-locally"><img src="https://img.shields.io/badge/Solana%20settlement-local%20validator-6247aa?style=flat-square&amp;logo=solana" alt="Solana settlement verified on a local validator"></a>
+</p>
+
+<p align="center">
   <a href="#what-works-today">What works today</a> ·
   <a href="web/README.md#run-locally">Run locally</a> ·
   <a href="#repository-layout">Repository layout</a> ·
