@@ -1,6 +1,6 @@
 # Web
 
-Odds reads public prediction market data from Kalshi and Polymarket. The timeline links to publishers across world news, politics, sports, economics, business, culture, science and crypto. Follow publishers and bookmark stories in this browser.
+Odds reads public prediction market data from Kalshi and Polymarket. The timeline links to publishers across world news, politics, sports, economics, business, culture, science and crypto. Open a publisher profile from the feed, follow the publisher and open a story to reply. Use Post to write a take, forecast a market or share a self-reported bet. Forecast and bet attachments record their market, outcome and a hash of the venue rules at posting. Profiles, posts, likes, follows and bookmarks are stored on this device.
 
 ## Run locally
 

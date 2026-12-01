@@ -16,7 +16,7 @@ Odds puts live headlines, prediction-market activity and order review in one tim
 
 ## What works today
 
-- Browse publisher headlines and active Kalshi and Polymarket contracts. Follow publishers and save headlines in the current browser.
+- Open publisher profiles, follow their updates and discuss stories. Post a take, record a forecast or share a self-reported bet. Posts, follows, likes and bookmarks are stored in the current browser.
 - See a Kalshi volume rush when a completed hour trades at least 100 contracts and at least three times the median of the previous 12 hours.
 - Open a market beside its long and short ticket. The ticket walks visible reference depth, shows the estimated entry and stress-tests a price jump against your proposed margin and cost reserve.
 

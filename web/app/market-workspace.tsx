@@ -6,6 +6,8 @@ import type { Level, MarketDetail, Point, Venue } from "../lib/types";
 import { findVolumeRush, reviewDepth } from "../lib/review";
 import { cents, clock, compact, count } from "./display";
 import { PerpTicket } from "./perp-ticket";
+import type { ComposeRequest } from "./community";
+import { marketRef } from "../lib/community";
 import { useClock, useRemote } from "./use-odds";
 
 export type Selection = { venue: Venue; id: string };
@@ -52,7 +54,9 @@ function BookSide({ title, rows, side }: { title: string; rows: Level[]; side: "
   </div>;
 }
 
-export function MarketWorkspace({ selection, goBack }: { selection: Selection; goBack: () => void }) {
+export function MarketWorkspace({ selection, goBack, onCompose }: {
+  selection: Selection; goBack: () => void; onCompose: (request: ComposeRequest) => void;
+}) {
   const [revision, retry] = useState(0);
 
   const now = useClock();
@@ -81,6 +85,10 @@ export function MarketWorkspace({ selection, goBack }: { selection: Selection; g
 
         </div>
       </section>
+      <div className="market-social">
+        <button type="button" className="text-button" onClick={() => onCompose({ type: "Forecast", market: marketRef(detail.market) })}>Forecast</button>
+        <button type="button" className="text-button" onClick={() => onCompose({ type: "Bet", market: marketRef(detail.market) })}>Share bet</button>
+      </div>
       <section className="market-section">
         <h3>Price history</h3><PriceChart history={detail.history} outcome={detail.market.outcome} venue={detail.market.venue}/>
       </section>

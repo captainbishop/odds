@@ -2,12 +2,15 @@
 
 import {
   Bookmark, BookmarkCheck, ChartNoAxesCombined, ChevronRight, Compass, Ellipsis, ExternalLink, House,
-  Radio, Search, UserCheck, UserPlus,
+  Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, Story, VolumeSignal } from "../lib/types";
 import { marketKey } from "../lib/types";
+import type { Draft, Post } from "../lib/community";
+import { Composer, PostRow, Profile, SocialHeader } from "./community";
+import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
 import type { Selection } from "./market-workspace";
@@ -18,14 +21,16 @@ const nav = [
   { name: "Explore", icon: Compass },
   { name: "Markets", icon: ChartNoAxesCombined },
   { name: "Bookmarks", icon: Bookmark },
+  { name: "Profile", icon: UserRound },
 ] as const;
 
 const themes = ["System", "Light", "Dark"] as const;
 const categories = ["All", "World", "Politics", "Sports", "Crypto", "Economics", "Business", "Culture", "Science", "Weather"];
 const noFollows: string[] = [];
 const noBookmarks: Story[] = [];
+const noPosts: Post[] = [];
 type View = typeof nav[number]["name"];
-type Location = { view: View; market: Selection | null };
+type Location = { view: View; market: Selection | null; publisher?: string; story?: string; post?: string };
 
 function readLocation(): Location {
   const params = new URLSearchParams(window.location.search);
@@ -33,7 +38,11 @@ function readLocation(): Location {
   const view = nav.find((item) => item.name.toLowerCase() === requested)?.name ?? "Home";
   const venue = params.get("venue");
   const id = params.get("market");
-  return { view, market: id && (venue === "Kalshi" || venue === "Polymarket") ? { venue, id } : null };
+  return {
+    view, market: id && (venue === "Kalshi" || venue === "Polymarket") ? { venue, id } : null,
+    publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
+    post: params.get("post")?.slice(0, 60),
+  };
 }
 
 function marketVolume(market: Market) {
@@ -60,8 +69,9 @@ function SearchForm({ submit, initial = "" }: { submit: (value: string) => void;
   </form>;
 }
 
-function StoryRow({ story, now, followed, saved, onFollow, onSave }: {
-  story: Story; now: number; followed: boolean; saved: boolean; onFollow: () => void; onSave: () => void;
+function StoryRow({ story, now, liked, saved, followed, onLike, onSave, onFollow, profile, thread }: {
+  story: Story; now: number; liked: boolean; saved: boolean; followed: boolean;
+  onLike: () => void; onSave: () => void; onFollow: () => void; profile: () => void; thread: () => void;
 }) {
   const avatar = story.source.startsWith("BBC") ? "BBC" : story.source === "The Guardian" ? "G" :
     story.source === "Federal Reserve" ? "FR" : story.source === "The Block" ? "B" : story.source === "Decrypt" ? "D" : story.source;
@@ -69,15 +79,17 @@ function StoryRow({ story, now, followed, saved, onFollow, onSave }: {
     <span className="source-avatar" data-source={story.source.split(" ")[0]} aria-hidden="true">{avatar}</span>
     <div className="post-body">
       <div className="post-meta">
-        <strong>{story.source}</strong>
+        <button type="button" className="identity-link" onClick={profile}>{story.source}</button>
         <span aria-hidden="true">·</span>
         <time dateTime={story.publishedAt} title={clock(story.publishedAt)}>{relativeTime(story.publishedAt, now)}</time>
       </div>
-      <a className="headline" href={story.url} target="_blank" rel="noreferrer">{story.title}</a>
+      <button type="button" className="headline headline-button" onClick={thread}>{story.title}</button>
       <div className="row-actions">
+        <button className="icon-button" aria-label="View headline conversation" title="View conversation" onClick={thread}><MessageCircle size={18}/></button>
+        <button className="icon-button" aria-label={liked ? "Unlike headline" : "Like headline"} title={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={onLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/></button>
         <a className="icon-button" aria-label={"Read at " + story.source} title={"Read at " + story.source} href={story.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/></a>
-        <button className="icon-button" aria-label={(followed ? "Unfollow " : "Follow ") + story.source} title={(followed ? "Unfollow " : "Follow ") + story.source} aria-pressed={followed} onClick={onFollow}>{followed ? <UserCheck size={18}/> : <UserPlus size={18}/>}</button>
         <button className="icon-button" aria-label={saved ? "Remove bookmark" : "Bookmark story"} title={saved ? "Remove bookmark" : "Bookmark story"} aria-pressed={saved} onClick={onSave}>{saved ? <BookmarkCheck size={18}/> : <Bookmark size={18}/>}</button>
+        <button className="icon-button" aria-label={(followed ? "Unfollow " : "Follow ") + story.source} title={(followed ? "Unfollow " : "Follow ") + story.source} aria-pressed={followed} onClick={onFollow}>{followed ? <UserCheck size={18}/> : <UserPlus size={18}/>}</button>
         <span>{story.category}</span>
       </div>
     </div>
@@ -139,10 +151,14 @@ export function Desk() {
   const [theme, setTheme] = useLocal("odds.appearance", "System");
   const [following, setFollowing] = useLocal("odds.following", noFollows);
   const [bookmarks, setBookmarks] = useLocal("odds.bookmarks", noBookmarks);
+  const [likes, setLikes] = useLocal("odds.likes", noFollows);
+  const [posts, setPosts] = useLocal("odds.posts", noPosts);
+  const [composer, compose] = useState<ComposeRequest | null>(null);
   const feed = useRemote<Feed>("/api/feed", 45_000, revision);
   const signals = useRemote<VolumeSignal[]>(feed.value ? "/api/signals" : null, 60_000, revision);
-  const origin = useRef<{ view: View; scroll: number } | null>(null);
-  const { view, market } = location;
+  const origin = useRef<{ location: Location; scroll: number } | null>(null);
+  const socialOrigin = useRef<Location | null>(null);
+  const { view, market, publisher, story: storyId, post: postId } = location;
 
   useEffect(() => {
     function sync() { setLocation(readLocation()); }
@@ -165,18 +181,53 @@ export function Desk() {
   }
 
   function open(selection: Selection) {
-    if (!market) origin.current = { view, scroll: window.scrollY };
-    navigate({ view, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
+    if (!market) origin.current = { location, scroll: window.scrollY };
+    navigate({ view, publisher, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
   }
   function goBack() {
     const restore = origin.current;
     origin.current = null;
-    navigate({ view, market: null }, true);
-    if (restore?.view === view) requestAnimationFrame(() => window.scrollTo(0, restore.scroll));
+    navigate(restore?.location ?? { view, publisher, market: null }, true);
+    if (restore) requestAnimationFrame(() => window.scrollTo(0, restore.scroll));
   }
   function changeView(next: View) {
     if (next !== view) { setQuery(""); setTopic("All"); }
+    origin.current = null;
+    socialOrigin.current = null;
     navigate({ view: next, market: null });
+  }
+  function openProfile(source: string) {
+    socialOrigin.current = location;
+    navigate({ view: "Profile", market: null, publisher: source === "You" ? undefined : source });
+  }
+  function openStory(story: Story) {
+    if (storyId === story.url) return;
+    socialOrigin.current = location;
+    navigate({ view, market: null, publisher, story: story.url });
+  }
+  function openPost(post: Post) {
+    if (postId === post.id) return;
+    socialOrigin.current = location;
+    navigate({ view, market: null, publisher, post: post.id });
+  }
+  function backSocial() {
+    const previous = socialOrigin.current;
+    socialOrigin.current = null;
+    navigate(previous ?? { view: view === "Profile" && !discussion ? "Home" : view, market: null, publisher }, true);
+  }
+  function toggleLike(id: string) {
+    setLikes((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
+  }
+  function toggleFollow(source: string) {
+    setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
+  }
+  function publish(draft: Draft) {
+    const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    setPosts((items) => [post, ...items]);
+    if (!draft.story && !draft.replyTo && (view !== "Home" || market)) {
+      navigate({ view: "Home", market: null });
+      setTab("For you");
+    }
   }
   function search(value: string) {
     navigate({ view: "Explore", market: null });
@@ -195,15 +246,23 @@ export function Desk() {
   const matches = (value: string) => value.toLowerCase().includes(normalized);
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
   const allStories = feed.value?.stories ?? [];
+  const threadStory = storyId ? [...allStories, ...bookmarks, ...posts.flatMap((post) => post.story ? [post.story] : [])]
+    .find(({ url }) => url === storyId) : undefined;
+  const threadPost = postId ? posts.find(({ id }) => id === postId) : undefined;
+  const discussion = Boolean(storyId || postId);
+  const threadReplies = discussion ? posts.filter((post) => storyId ? post.story?.url === storyId && !post.replyTo : post.replyTo === postId) : [];
+  const ownPosts = posts.filter((post) => !post.replyTo && !post.story);
   const shownStories = view === "Bookmarks" ? bookmarks
     : view === "Home" && tab === "Following" ? allStories.filter((story) => following.includes(story.source))
     : allStories.filter((story) => (topic === "All" || topic === story.category) && matches(story.title + " " + story.source));
   const lead = view === "Home" && tab === "For you" ? discoveries[0] : null;
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={feed.received ?? Date.parse(story.publishedAt)}
-    followed={following.includes(story.source)} saved={bookmarks.some(({ url }) => url === story.url)}
-    onFollow={() => setFollowing((items) => items.includes(story.source) ? items.filter((item) => item !== story.source) : [...items, story.source])}
+    liked={likes.includes(story.url)} saved={bookmarks.some(({ url }) => url === story.url)} followed={following.includes(story.source)}
+    profile={() => openProfile(story.source)} thread={() => openStory(story)} onLike={() => toggleLike(story.url)} onFollow={() => toggleFollow(story.source)}
     onSave={() => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items])}/>;
+  const postRow = (post: Post) => <PostRow key={post.id} post={post} now={feed.received ?? Date.parse(post.createdAt)}
+    liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}/>;
 
   return <div className="shell">
     <a className="skip-link" href="#main">Skip to content</a>
@@ -213,6 +272,7 @@ export function Desk() {
         <nav aria-label="Primary">
           {nav.map(({ name, icon: Icon }) => <button key={name} className="nav-button" aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
         </nav>
+        <button type="button" className="primary-button sidebar-compose" onClick={() => compose({ type: "Post" })}><PenLine size={18}/><span>Post</span></button>
         <details className="appearance">
           <summary title="Appearance" aria-label="Appearance"><Ellipsis size={24}/><span>Appearance</span></summary>
           <div className="appearance-options" aria-label="Theme">
@@ -222,14 +282,39 @@ export function Desk() {
       </div>
     </aside>
 
-    {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack}/> : <>
+    {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}/> : <>
     <main id="main" className="center">
+      {discussion ? <>
+        <SocialHeader title="Post" back={backSocial}/>
+        {threadStory ? row(threadStory) : threadPost ? postRow(threadPost) : <p role="status" className="empty">{feed.loading ? "Loading post…" : "This post is unavailable in this browser."}</p>}
+        {(threadStory || threadPost) && <div className="inline-compose">
+          <button type="button" className="text-button" onClick={() => compose(threadStory ? { type: "Post", story: threadStory }
+            : { type: "Post", replyTo: threadPost!.id, story: threadPost!.story, market: threadPost!.market })}>Reply</button>
+        </div>}
+        {threadReplies.map(postRow)}
+      </> : view === "Profile" ? <>
+        <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
+        <Profile source={publisher ?? "You"} followed={Boolean(publisher && following.includes(publisher))}
+          toggleFollow={() => { if (publisher) toggleFollow(publisher); }} following={following} open={openProfile}>
+          {publisher ? allStories.filter((story) => story.source === publisher).map(row) : posts.map(postRow)}
+          {publisher ? !allStories.some((story) => story.source === publisher) && <p className="empty">{feed.loading ? "Loading posts…" : "No current posts from this publisher."}</p>
+            : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
+        </Profile>
+      </> : <>
         <header className="top-bar">
           <div className="top-heading"><h1>{view}</h1><button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme} onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button></div>
           {view === "Home" && <div className="tabs" aria-label="Home timeline">
             {(["For you", "Following"] as const).map((item) => <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}><span>{item}</span></button>)}
           </div>}
         </header>
+        {view === "Home" && tab === "For you" && <>
+          <div className="inline-compose">
+            <span className="source-avatar personal-avatar" aria-hidden="true">Y</span>
+            <button type="button" className="compose-trigger" onClick={() => compose({ type: "Post" })}>What are you seeing?</button>
+            <button type="button" className="primary-button" onClick={() => compose({ type: "Post" })}>Post</button>
+          </div>
+          {ownPosts.slice(0, 8).map(postRow)}
+        </>}
         {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
         {(view === "Explore" || view === "Markets") && <div className="topics" aria-label="Categories">
           {categories.filter((item) => view === "Explore" || item === "All" || allMarkets.some((contract) => contract.category === item)).map((item) =>
@@ -250,6 +335,7 @@ export function Desk() {
           {homeNews.length === 0 && (view === "Bookmarks" || (!feed.loading && !feed.error)) &&
             <p className="empty">{view === "Bookmarks" ? "Bookmark a headline to find it here." : view === "Home" && tab === "Following" ? "Follow a publisher from a headline to build this timeline." : "No headlines found."}</p>}
         </>}
+      </>}
     </main>
 
     <aside className="rail" aria-label="Discover">
@@ -265,16 +351,21 @@ export function Desk() {
       </div>
     </aside>
     </>}
+    {composer && <Composer key={composer.story?.url ?? composer.replyTo ?? composer.market?.id ?? "new"}
+      request={composer} markets={allMarkets} close={() => compose(null)} submit={publish}/>}
   </div>;
 }
 
-function pagePath({ view, market }: Location) {
+function pagePath({ view, market, publisher, story, post }: Location) {
   const params = new URLSearchParams();
   if (view !== "Home") params.set("view", view.toLowerCase());
   if (market) {
     params.set("venue", market.venue);
     params.set("market", market.id);
   }
+  if (publisher) params.set("publisher", publisher);
+  if (story) params.set("story", story);
+  if (post) params.set("post", post);
   const query = params.toString();
   return query ? "/?" + query : "/";
 }

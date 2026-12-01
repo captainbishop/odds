@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { kalshiDetail, polyDetail } from "../../../lib/markets";
 
 export async function GET(request: Request) {
@@ -10,7 +11,8 @@ export async function GET(request: Request) {
   try {
     const detail = await (venue === "Kalshi" ? kalshiDetail(id) : polyDetail(id));
     if (!detail) return Response.json({ error: "Market not found." }, { status: 404 });
-    return Response.json(detail, { headers: { "Cache-Control": "no-store" } });
+    const rulesVersion = detail.rules ? createHash("sha256").update(detail.rules).digest("hex") : undefined;
+    return Response.json({ ...detail, rulesVersion }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Market data is temporarily unavailable." }, { status: 502 });
   }

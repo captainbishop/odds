@@ -35,9 +35,10 @@ export type Point = { time: number; price: number | null; volume?: number };
 export type MarketDetail = {
   market: Market;
   rules: string;
+  rulesVersion?: string;
   resolutionSources: { name: string; url: string }[];
   book: { bids: Level[]; asks: Level[]; fetchedAt: string; publishedAt: string | null } | null;
   history: Point[];
 };
 
-export const marketKey = ({ venue, id }: Market) => venue + ":" + id;
+export const marketKey = ({ venue, id }: Pick<Market, "venue" | "id">) => venue + ":" + id;
