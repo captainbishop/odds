@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title description">
+  <title id="title">Odds</title>
+  <desc id="description">Prediction markets and odds perps on Solana.</desc>
+  <rect width="1200" height="300" fill="#000"/>
+  <rect width="1200" height="4" fill="#1d9bf0"/>
+  <path d="M83 163l25-25 18 16 40-40m-24 0h24v24" fill="none" stroke="#1d9bf0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="206" y="173" fill="#f7f9f9" font-family="Arial, Helvetica, sans-serif" font-size="104" font-weight="700" letter-spacing="-4">Odds</text>
+  <text x="212" y="217" fill="#a5afb8" font-family="Arial, Helvetica, sans-serif" font-size="26">Prediction markets and odds perps on Solana</text>
+</svg>

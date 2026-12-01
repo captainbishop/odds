@@ -1,0 +1,30 @@
+# Local credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*-keypair.json
+id.json
+keys/
+secrets/
+
+# Generated output
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+target/
+.anchor/
+test-ledger/
+
+# Local working files
+.scratch/
+local-notes/
+.DS_Store
+Thumbs.db
