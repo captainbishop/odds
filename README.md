@@ -21,7 +21,7 @@ Odds puts live headlines, prediction-market activity and order review in one tim
 - Tag @Odds in a post for a sourced market thesis, resolution check or price-jump analysis. Watch markets in the Agent tab. A Kalshi rush requires at least 100 contracts in a completed hour and three times the median of the previous 12 hours.
 - Open a market beside its long and short ticket. The ticket walks visible reference depth, shows the estimated entry and stress-tests a price jump against your proposed margin and cost reserve.
 
-The current app reads public data and previews exposure. The first execution milestone is a wallet-approved odds position on Solana devnet, with funded protection enforced by the program and a closing receipt that reconciles collateral and costs.
+The web app reads public data and previews exposure. The [Solana program](contracts/README.md) locks funded protection and reconciles collateral in a closing receipt. Funded boundary settlements have been verified on a local validator. Public devnet deployment and browser wallet signing are pending.
 
 ## Repository layout
 
