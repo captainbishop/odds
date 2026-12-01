@@ -253,6 +253,18 @@ dialog::backdrop { background: #1d293384; }
 .profile-following div { display: flex; gap: 3px; flex-wrap: wrap; padding: 4px 0; }
 .social-tab { padding: 9px 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .market-social { padding: 8px 11px; display: flex; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); }
+.watch-button { display: inline-flex; align-items: center; gap: 4px; }
+.mention-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.mention-bar .text-button { padding-left: 0; }
+.agent-reply { border-inline-start: 2px solid var(--blue); padding-left: 10px; margin: 5px 0 10px; font-size: 14px; }
+.agent-reply .post-meta svg { color: var(--link); }
+.agent-reply ul { padding-left: 18px; margin: 4px 0 7px; }
+.agent-reply li { margin-bottom: 3px; }
+.agent-intro { padding: 16px; border-bottom: 1px solid var(--line); }
+.agent-intro h2 { margin-top: 7px; font-size: 21px; }
+.agent-intro .primary-button { margin-top: 11px; }
+.watch-row { display: flex; align-items: center; padding-right: 8px; border-bottom: 1px solid var(--line); }
+.watch-row .market-row { border: 0; }
 @media (max-width: 1080px) {
   .sidebar-compose.primary-button { width: 46px; padding: 0; }
   .sidebar-compose span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -296,7 +308,7 @@ dialog::backdrop { background: #1d293384; }
   .mobile-theme { display: inline-grid !important; }
   .side-inner { padding: 0; position: static; }
   .brand, .appearance { display: none; }
-  .sidebar nav { position: fixed; bottom: 0; padding-bottom: env(safe-area-inset-bottom); left: 0; width: 100%; z-index: 4; grid-template-columns: repeat(5,1fr); gap: 0; background: var(--veil); border-top: 1px solid var(--line); backdrop-filter: blur(18px); }
+  .sidebar nav { position: fixed; bottom: 0; padding-bottom: env(safe-area-inset-bottom); left: 0; width: 100%; z-index: 4; grid-template-columns: repeat(6,1fr); gap: 0; background: var(--veil); border-top: 1px solid var(--line); backdrop-filter: blur(18px); }
   .nav-button { justify-content: center; width: 100%; min-height: 52px; padding: 0; }
   .nav-button[aria-current] { color: var(--link); }
   .top-heading { min-height: 48px; }

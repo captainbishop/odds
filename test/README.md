@@ -1,3 +1,3 @@
 # Tests
 
-Run `npm --prefix web test` from the repository root. The market-review tests exercise book depth, snapshot freshness, price-boundary loss and the volume-rush threshold.
+Run `npm --prefix web test` from the repository root. The tests cover book depth, snapshot freshness, the stress calculation, volume-rush evidence, typed forecasts and bets, and Odds Agent replies to mentions.

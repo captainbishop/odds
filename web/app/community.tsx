@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Heart, MessageCircle, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, Heart, MessageCircle, Radio, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { marketRef, validateDraft } from "../lib/community";
@@ -10,7 +10,7 @@ import { marketKey } from "../lib/types";
 import { cents, clock, relativeTime } from "./display";
 import { useRemote } from "./use-odds";
 
-export type ComposeRequest = PostContext & { type: PostType };
+export type ComposeRequest = PostContext & { type: PostType; prompt?: string };
 
 const types: PostType[] = ["Post", "Forecast", "Bet"];
 
@@ -19,7 +19,7 @@ export function Composer({ request, markets, close, submit }: {
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [type, setType] = useState(request.type);
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(request.prompt ?? "");
   const [selected, setSelected] = useState(request.market ? marketKey(request.market) : "");
   const [probability, setProbability] = useState("");
   const [side, setSide] = useState<"yes" | "no">("yes");
@@ -63,6 +63,10 @@ export function Composer({ request, markets, close, submit }: {
       <label className="compose-label"><span>{type === "Post" ? "Post" : "Your thesis (optional)"}</span>
         <textarea autoComplete="off" name="body" value={body} maxLength={500} rows={3} placeholder="What are you seeing?" onChange={(event) => setBody(event.target.value)}/>
       </label>
+      <div className="mention-bar">
+        <button type="button" className="text-button" onClick={() => setBody((value) => (value ? value.trimEnd() + " " : "") + "@Odds ")}>Tag @Odds</button>
+        <span className="fine">Ask for a thesis, rules, or trade risk</span>
+      </div>
       {(market || type !== "Post" || choices.size > 0) && <label className="compose-label"><span>{type === "Post" ? "Attach a market (optional)" : "Market"}</span>
         <select name="market" value={selected} onChange={(event) => { setSelected(event.target.value); setError(null); }}>
           <option value="">Choose a market</option>
@@ -112,6 +116,18 @@ export function PostRow({ post, now, liked, toggleLike, thread, openMarket, chil
       {children}
     </div>
   </article>;
+}
+
+export function AgentThreadReply({ post, asking, retry }: { post: Post; asking: boolean; retry: () => void }) {
+  return <aside className="agent-reply" aria-label="Odds Agent reply">
+    <div className="post-meta"><Radio size={16}/><strong>Odds Agent</strong></div>
+    {post.agent ? <>
+      <strong>{post.agent.title}</strong>
+      <ul>{post.agent.points.map((point) => <li key={point}>{point}</li>)}</ul>
+      {post.agent.evidence.map(({ label, url }) => <a className="outbound" key={label + url} href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={13}/></a>)}
+    </> : asking ? <p className="fine" role="status">Checking the available evidence…</p>
+      : <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>}
+  </aside>;
 }
 
 export function SocialHeader({ title, back, children }: { title: string; back: () => void; children?: ReactNode }) {

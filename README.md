@@ -6,6 +6,7 @@
   <a href="#what-works-today">What works today</a> ·
   <a href="web/README.md#run-locally">Run locally</a> ·
   <a href="#repository-layout">Repository layout</a> ·
+  <a href="docs/x-interface.md">Interface</a> ·
   <a href="#integrations">Integrations</a> ·
   <a href="https://hackathons.solana.com/hackathons/perps-and-prediction-markets">Hackathon</a>
 </p>
@@ -17,7 +18,7 @@ Odds puts live headlines, prediction-market activity and order review in one tim
 ## What works today
 
 - Open publisher profiles, follow their updates and discuss stories. Post a take, record a forecast or share a self-reported bet. Posts, follows, likes and bookmarks are stored in the current browser.
-- See a Kalshi volume rush when a completed hour trades at least 100 contracts and at least three times the median of the previous 12 hours.
+- Tag @Odds in a post for a sourced market thesis, resolution check or price-jump analysis. Watch markets in the Agent tab. A Kalshi rush requires at least 100 contracts in a completed hour and three times the median of the previous 12 hours.
 - Open a market beside its long and short ticket. The ticket walks visible reference depth, shows the estimated entry and stress-tests a price jump against your proposed margin and cost reserve.
 
 The current app reads public data and previews exposure. The first execution milestone is a wallet-approved odds position on Solana devnet, with funded protection enforced by the program and a closing receipt that reconciles collateral and costs.

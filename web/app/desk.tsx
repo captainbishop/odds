@@ -9,7 +9,9 @@ import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, Story, VolumeSignal } from "../lib/types";
 import { marketKey } from "../lib/types";
 import type { Draft, Post } from "../lib/community";
-import { Composer, PostRow, Profile, SocialHeader } from "./community";
+import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
+import { mentionsOdds } from "../lib/odds-agent";
+import type { AgentReply } from "../lib/odds-agent";
 import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
@@ -21,6 +23,7 @@ const nav = [
   { name: "Explore", icon: Compass },
   { name: "Markets", icon: ChartNoAxesCombined },
   { name: "Bookmarks", icon: Bookmark },
+  { name: "Agent", icon: Radio },
   { name: "Profile", icon: UserRound },
 ] as const;
 
@@ -29,6 +32,7 @@ const categories = ["All", "World", "Politics", "Sports", "Crypto", "Economics",
 const noFollows: string[] = [];
 const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
+const noMarkets: Market[] = [];
 type View = typeof nav[number]["name"];
 type Location = { view: View; market: Selection | null; publisher?: string; story?: string; post?: string };
 
@@ -154,8 +158,12 @@ export function Desk() {
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const [posts, setPosts] = useLocal("odds.posts", noPosts);
   const [composer, compose] = useState<ComposeRequest | null>(null);
+  const [watching, setWatching] = useLocal("odds.watching", noMarkets);
+  const [asking, setAsking] = useState<string[]>([]);
   const feed = useRemote<Feed>("/api/feed", 45_000, revision);
-  const signals = useRemote<VolumeSignal[]>(feed.value ? "/api/signals" : null, 60_000, revision);
+  const watchedKalshi = watching.filter(({ venue }) => venue === "Kalshi").map(({ id }) => id);
+  const signalUrl = "/api/signals" + (watchedKalshi.length ? "?" + new URLSearchParams(watchedKalshi.map((id) => ["watch", id])).toString() : "");
+  const signals = useRemote<VolumeSignal[]>(feed.value ? signalUrl : null, 60_000, revision);
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<Location | null>(null);
   const { view, market, publisher, story: storyId, post: postId } = location;
@@ -221,9 +229,31 @@ export function Desk() {
   function toggleFollow(source: string) {
     setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
   }
+  function toggleWatch(item: Market) {
+    setWatching((items) => items.some((entry) => marketKey(entry) === marketKey(item))
+      ? items.filter((entry) => marketKey(entry) !== marketKey(item)) : [item, ...items].slice(0, 10));
+  }
+  async function ask(post: Post) {
+    setAsking((items) => [...items, post.id]);
+    try {
+      const response = await fetch("/api/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url }),
+      });
+      if (!response.ok) return;
+      const agent: AgentReply = await response.json();
+      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, agent } : item));
+    } catch {
+      // The post remains available for a retry after a connection failure.
+    } finally {
+      setAsking((items) => items.filter((id) => id !== post.id));
+    }
+  }
   function publish(draft: Draft) {
     const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
     setPosts((items) => [post, ...items]);
+    if (mentionsOdds(post.body)) void ask(post);
     if (!draft.story && !draft.replyTo && (view !== "Home" || market)) {
       navigate({ view: "Home", market: null });
       setTab("For you");
@@ -262,7 +292,9 @@ export function Desk() {
     profile={() => openProfile(story.source)} thread={() => openStory(story)} onLike={() => toggleLike(story.url)} onFollow={() => toggleFollow(story.source)}
     onSave={() => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items])}/>;
   const postRow = (post: Post) => <PostRow key={post.id} post={post} now={feed.received ?? Date.parse(post.createdAt)}
-    liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}/>;
+    liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}>
+    {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}/>}
+  </PostRow>;
 
   return <div className="shell">
     <a className="skip-link" href="#main">Skip to content</a>
@@ -282,7 +314,8 @@ export function Desk() {
       </div>
     </aside>
 
-    {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}/> : <>
+    {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
+      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
     <main id="main" className="center">
       {discussion ? <>
         <SocialHeader title="Post" back={backSocial}/>
@@ -300,6 +333,31 @@ export function Desk() {
           {publisher ? !allStories.some((story) => story.source === publisher) && <p className="empty">{feed.loading ? "Loading posts…" : "No current posts from this publisher."}</p>
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
+      </> : view === "Agent" ? <>
+        <header className="top-bar"><div className="top-heading"><h1>Odds Agent</h1></div></header>
+        <section className="agent-intro">
+          <Mark size={44}/>
+          <h2>Ask about a market</h2>
+          <p className="muted">Tag @Odds in a post or reply. Attach a market and ask what moved, how it resolves, or what a jump would do to a position.</p>
+          <button className="primary-button" onClick={() => compose({ type: "Post", prompt: "@Odds " })}>Ask @Odds</button>
+        </section>
+        <h2 className="social-tab">Watching</h2>
+        {watching.length === 0 && <p className="empty">Watch a market to see it here and check for new signals.</p>}
+        {watching.map((saved) => {
+          const item = allMarkets.find((candidate) => marketKey(candidate) === marketKey(saved));
+          const signal = currentSignals.get(saved.id);
+          return <div className="watch-row" key={marketKey(saved)}>
+            {item ? <MarketRow market={item} view={view} open={open} signal={signal}/> : <MarketLink market={saved} view={view} open={open} className="market-row">
+              <span><small>{saved.venue}</small><strong>{saved.title}</strong>
+                {signal && <small className="rush-label">Volume rush · {count.format(signal.ratio)}× baseline</small>}
+              </span></MarketLink>}
+            <button type="button" className="text-button" onClick={() => toggleWatch(saved)} aria-label={"Unwatch " + saved.title}>Unwatch</button>
+          </div>;
+        })}
+        <h2 className="social-tab">Current signals</h2>
+        {discoveries.filter((item) => currentSignals.has(item.id)).slice(0, 5).map((item) =>
+          <AgentRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
+        {!discoveries.some((item) => currentSignals.has(item.id)) && <p className="empty">{signals.loading ? "Checking venue activity…" : signals.error ? "Venue signals are temporarily unavailable." : "No current volume rush met the threshold."}</p>}
       </> : <>
         <header className="top-bar">
           <div className="top-heading"><h1>{view}</h1><button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme} onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button></div>

@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeft, ExternalLink, Radio, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, ExternalLink, Radio, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import type { Level, MarketDetail, Point, Venue } from "../lib/types";
+import type { Level, Market, MarketDetail, Point, Venue } from "../lib/types";
 import { findVolumeRush, reviewDepth } from "../lib/review";
 import { cents, clock, compact, count } from "./display";
 import { PerpTicket } from "./perp-ticket";
@@ -54,8 +54,9 @@ function BookSide({ title, rows, side }: { title: string; rows: Level[]; side: "
   </div>;
 }
 
-export function MarketWorkspace({ selection, goBack, onCompose }: {
+export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatch }: {
   selection: Selection; goBack: () => void; onCompose: (request: ComposeRequest) => void;
+  watching: boolean; onWatch: (market: Market) => void;
 }) {
   const [revision, retry] = useState(0);
 
@@ -88,6 +89,10 @@ export function MarketWorkspace({ selection, goBack, onCompose }: {
       <div className="market-social">
         <button type="button" className="text-button" onClick={() => onCompose({ type: "Forecast", market: marketRef(detail.market) })}>Forecast</button>
         <button type="button" className="text-button" onClick={() => onCompose({ type: "Bet", market: marketRef(detail.market) })}>Share bet</button>
+        <button type="button" className="text-button" onClick={() => onCompose({ type: "Post", market: marketRef(detail.market), prompt: "@Odds What’s the thesis here?" })}>Ask @Odds</button>
+        <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => onWatch(detail.market)}>
+          {watching ? <BellRing size={15}/> : <Bell size={15}/>} {watching ? "Watching" : "Watch"}
+        </button>
       </div>
       <section className="market-section">
         <h3>Price history</h3><PriceChart history={detail.history} outcome={detail.market.outcome} venue={detail.market.venue}/>

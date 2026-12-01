@@ -1,4 +1,5 @@
 import type { Market, Story } from "./types.ts";
+import type { AgentReply } from "./odds-agent.ts";
 
 export type PostType = "Post" | "Forecast" | "Bet";
 export type MarketRef = Pick<Market, "venue" | "id" | "title" | "outcome">;
@@ -11,7 +12,7 @@ export type Attachment = {
   entry?: number;
 };
 export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment };
-export type Post = Draft & { id: string; createdAt: string };
+export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply };
 
 export const marketRef = ({ venue, id, title, outcome }: MarketRef): MarketRef => ({ venue, id, title, outcome });
 

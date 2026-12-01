@@ -192,7 +192,7 @@ async function readKalshiHistory(id: string, seriesId: string) {
   return completedKalshiPoints(value.candlesticks);
 }
 
-export async function readVolumeSignals(): Promise<VolumeSignal[]> {
+export async function readVolumeSignals(watched: string[] = []): Promise<VolumeSignal[]> {
   const { items } = await listKalshi();
   const categories = new Set<string>();
   const candidates = items.filter((market) => {
@@ -200,8 +200,12 @@ export async function readVolumeSignals(): Promise<VolumeSignal[]> {
     categories.add(market.category);
     return true;
   }).slice(0, 5);
-  const outcomes = await Promise.allSettled(candidates.map(async ({ id, eventId }) => {
-    const points = await readKalshiHistory(id, eventId.split("-")[0]);
+  const seriesById = new Map(candidates.map(({ id, eventId }) => [id, eventId.split("-")[0]]));
+  for (const id of watched.slice(0, 10)) {
+    if (kalshiId.test(id) && !seriesById.has(id)) seriesById.set(id, id.split("-")[0]);
+  }
+  const outcomes = await Promise.allSettled([...seriesById].map(async ([id, seriesId]) => {
+    const points = await readKalshiHistory(id, seriesId);
     const signal = findVolumeRush(points, Date.now());
     return signal ? { id, ...signal } : null;
   }));

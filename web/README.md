@@ -13,6 +13,8 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The feed polls public sources about every 45 seconds. Market screens refresh independently. Unavailable providers, missing history and stale order books have visible states.
 
+Tag **@Odds** in a post or reply for a rules-based answer using the attached reference market or headline. Watch a market from its workspace to see it in the Agent tab. The tab checks available signals while the desk is open.
+
 The market screen pairs the venue chart, order book and resolution rules with the trade preview. Pick **Long** to gain when the tracked outcome price rises or **Short** to gain when it falls. Enter contracts, move the scenario mark and enter proposed margin and a fee and funding reserve. The ticket shows the estimated reference entry and the collateral required to cover the adverse boundary. The gap shows how much additional funded protection would be needed. Wallet execution is pending.
 
 ```sh
