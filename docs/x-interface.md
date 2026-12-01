@@ -12,6 +12,10 @@ Publisher profiles show source posts and a follow control. Your profile shows po
 
 The market screen keeps the chart, book and settlement evidence together. On desktop the odds-perp preview sits alongside them. On smaller screens **Trade odds** jumps to the ticket. Tag **@Odds** in a post or reply to ask about a price move, a market’s resolution, its depth or the loss on a jump. The reply cites the venue and named sources. **Watch** adds a market to the Agent tab, where available venue signals appear with the exact contract.
 
+## Wallet
+
+Wallet opens from navigation or the trade ticket and stays inside the desk. It shows test SOL balance, a receive address, activity and a transfer review before signing. The test wallet is tied to the current browser and the selected network.
+
 ## Remaining surfaces
 
-Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Wallet execution, finalized trade receipts and funded protection are tracked separately from social actions.
+Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Odds-position signing, finalized trade receipts and funded protection in the web app remain separate from social actions.

@@ -54,9 +54,9 @@ function BookSide({ title, rows, side }: { title: string; rows: Level[]; side: "
   </div>;
 }
 
-export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatch }: {
+export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatch, openWallet }: {
   selection: Selection; goBack: () => void; onCompose: (request: ComposeRequest) => void;
-  watching: boolean; onWatch: (market: Market) => void;
+  watching: boolean; onWatch: (market: Market) => void; openWallet: () => void;
 }) {
   const [revision, retry] = useState(0);
 
@@ -121,7 +121,7 @@ export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatc
     </>}
     </main>
     {detail && <aside className="trade-rail" id="trade-ticket" aria-labelledby="trade-heading">
-      <PerpTicket detail={detail} book={book} now={now}/>
+      <PerpTicket detail={detail} book={book} now={now} openWallet={openWallet}/>
     </aside>}
   </>;
 }

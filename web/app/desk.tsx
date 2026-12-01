@@ -2,8 +2,9 @@
 
 import {
   Bookmark, BookmarkCheck, ChartNoAxesCombined, ChevronRight, Compass, Ellipsis, ExternalLink, House,
-  Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound,
+  Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, Story, VolumeSignal } from "../lib/types";
@@ -17,6 +18,8 @@ import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
 import type { Selection } from "./market-workspace";
 import { useLocal, useRemote } from "./use-odds";
+
+const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
 const nav = [
   { name: "Home", icon: House },
@@ -158,6 +161,7 @@ export function Desk() {
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const [posts, setPosts] = useLocal("odds.posts", noPosts);
   const [composer, compose] = useState<ComposeRequest | null>(null);
+  const [walletOpen, setWalletOpen] = useState(false);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const feed = useRemote<Feed>("/api/feed", 45_000, revision);
@@ -303,6 +307,7 @@ export function Desk() {
         <button className="brand" onClick={() => changeView("Home")} aria-label="Odds Home"><Mark/><span>Odds</span></button>
         <nav aria-label="Primary">
           {nav.map(({ name, icon: Icon }) => <button key={name} className="nav-button" aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
+          <button type="button" className="nav-button" onClick={() => setWalletOpen(true)}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
         </nav>
         <button type="button" className="primary-button sidebar-compose" onClick={() => compose({ type: "Post" })}><PenLine size={18}/><span>Post</span></button>
         <details className="appearance">
@@ -315,7 +320,7 @@ export function Desk() {
     </aside>
 
     {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
-      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
+      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/> : <>
     <main id="main" className="center">
       {discussion ? <>
         <SocialHeader title="Post" back={backSocial}/>
@@ -411,6 +416,7 @@ export function Desk() {
     </>}
     {composer && <Composer key={composer.story?.url ?? composer.replyTo ?? composer.market?.id ?? "new"}
       request={composer} markets={allMarkets} close={() => compose(null)} submit={publish}/>}
+    {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
   </div>;
 }
 

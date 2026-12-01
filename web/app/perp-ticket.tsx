@@ -14,10 +14,11 @@ const blocked = {
   crossed: "Waiting for the venue to return a consistent order book.",
 };
 
-export function PerpTicket({ detail, book, now }: {
+export function PerpTicket({ detail, book, now, openWallet }: {
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
+  openWallet: () => void;
 }) {
   const [side, setSide] = useState<"up" | "down">("up");
   const [size, setSize] = useState("100");
@@ -72,6 +73,7 @@ export function PerpTicket({ detail, book, now }: {
         </section>
       </>}
     {book && <p className="fine perp-freshness">Reference {book.publishedAt ? "snapshot" : "received"} {clock(book.publishedAt ?? book.fetchedAt)}</p>}
-    <p className="fine perp-footer">This preview uses the outcome order book. Wallet execution and funded protection are pending.</p>
+    <p className="fine perp-footer">This preview uses the outcome order book. Position signing and funded protection are pending in the browser.</p>
+    <button type="button" className="text-button perp-wallet" onClick={openWallet}>Open wallet</button>
   </div>;
 }

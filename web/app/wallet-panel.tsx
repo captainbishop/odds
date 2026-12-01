@@ -1,0 +1,246 @@
+"use client";
+
+import { createSignerFromKeyPair } from "@solana/kit";
+import type { KeyPairSigner } from "@solana/kit";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronRight, Copy, ExternalLink, RefreshCw, Wallet, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import {
+  broadcastTransfer, explorerLink, formatSol, fundLocalWallet, localWallet, prepareTransfer, readWalletSnapshot,
+  signTransfer, transferStatus, walletNetwork, walletScope,
+} from "../lib/wallet-chain";
+import type { TransferReview, WalletSnapshot } from "../lib/wallet-chain";
+import { createWallet, readPending, readWallet, releaseTransfer, reserveTransfer } from "../lib/wallet-store";
+import type { PendingTransfer } from "../lib/wallet-store";
+import { clock } from "./display";
+
+type Screen = "overview" | "receive" | "send" | "review";
+const headings: Record<Screen, string> = { overview: "Wallet", receive: "Receive test SOL", send: "Send test SOL", review: "Review transfer" };
+
+const shortAddress = (value: string) => value.slice(0, 8) + "…" + value.slice(-6);
+
+export function WalletPanel({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const action = useRef(false);
+  const [screen, setScreen] = useState<Screen>("overview");
+  const [signer, setSigner] = useState<KeyPairSigner | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+  const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
+  const [rpcFailed, setRpcFailed] = useState(false);
+  const [pending, setPending] = useState<PendingTransfer | null>(null);
+  const [revision, refresh] = useState(0);
+  const [recipient, setRecipient] = useState("");
+  const [amount, setAmount] = useState("");
+  const [review, setReview] = useState<TransferReview | null>(null);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    let active = true;
+    (async () => {
+      try {
+        const keys = await readWallet(walletScope);
+        const wallet = keys ? await createSignerFromKeyPair(keys) : null;
+        if (active) setSigner(wallet);
+      } catch {
+        if (active) setStorageFailed(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!signer) return;
+    const owner = signer.address;
+    let active = true;
+    let timer: number;
+    async function load() {
+      let nextPoll = 20_000;
+      const [network, record] = await Promise.allSettled([readWalletSnapshot(owner), readPending(walletScope)]);
+      if (!active) return;
+      setSnapshot(network.status === "fulfilled" ? network.value : null);
+      setRpcFailed(network.status === "rejected");
+      if (record.status === "fulfilled") {
+        const transfer = record.value;
+        setPending(transfer ?? null);
+        if (transfer) {
+          nextPoll = 4_000;
+          try {
+            const status = await transferStatus(transfer);
+            if (status !== "pending") {
+              await releaseTransfer(walletScope, transfer.signature);
+              if (active) {
+                setPending((current) => current?.signature === transfer.signature ? null : current);
+                setFeedback(status === "confirmed" ? "Transfer confirmed."
+                  : status === "expired" ? "The transfer expired before confirmation."
+                    : status === "failed" ? "The network rejected the transfer." : "The local validator restarted.");
+                if (status === "confirmed") refresh((value) => value + 1);
+              }
+            }
+          } catch {
+            // Keep the signature locked until the network can report its status.
+          }
+        }
+      }
+      if (active) timer = window.setTimeout(load, nextPoll);
+    }
+    void load();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [signer, revision]);
+
+  async function run(task: () => Promise<void>, fallback: string) {
+    if (action.current) return;
+    action.current = true;
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      await task();
+    } catch (cause) {
+      setError(cause instanceof Error && cause.constructor === Error ? cause.message : fallback);
+    } finally {
+      action.current = false;
+      setBusy(false);
+    }
+  }
+
+  function open(next: Screen) {
+    setError("");
+    setFeedback("");
+    if (next !== "review") setReview(null);
+    setScreen(next);
+  }
+
+  function makeWallet() {
+    void run(async () => {
+      if (!window.isSecureContext || !window.crypto?.subtle) throw new Error("Open Odds on HTTPS or localhost to create a wallet.");
+      setSigner(await createSignerFromKeyPair(await createWallet(walletScope)));
+    }, "This browser couldn’t create or save the wallet.");
+  }
+
+  function copy(value: string, label: string) {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        setFeedback(label + " copied.");
+      } catch {
+        setError("Clipboard access is unavailable.");
+      }
+    })();
+  }
+
+  function quote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!signer || pending) return;
+    void run(async () => {
+      if (await readPending(walletScope)) throw new Error("Wait for the previous transfer to resolve.");
+      const prepared = await prepareTransfer(signer, recipient.trim(), amount);
+      setReview(prepared);
+      setScreen("review");
+    }, "Couldn’t prepare a transfer. Check the network and try again.");
+  }
+
+  function send() {
+    if (!review || !signer || signer.address !== review.owner || pending) return;
+    void run(async () => {
+      const signed = await signTransfer(review);
+      const record = { signature: signed.signature, genesis: review.genesis, lastValidBlockHeight: review.lastValidBlockHeight };
+      if (!await reserveTransfer(walletScope, record)) throw new Error("Another transfer is still pending.");
+      setPending(record);
+      setReview(null);
+      setScreen("overview");
+      setRecipient("");
+      setAmount("");
+      try {
+        await broadcastTransfer(signed.wire, record.signature);
+        setFeedback("Transfer submitted.");
+      } catch {
+        setFeedback("Waiting for the network to report this transfer.");
+      }
+      refresh((value) => value + 1);
+    }, "Couldn’t sign the transfer. Review it again.");
+  }
+
+  const explorer = signer && explorerLink("address", signer.address);
+  const balance = snapshot?.balance;
+  return <dialog ref={dialog} className="wallet-dialog" aria-labelledby="wallet-heading" onClose={close}
+    onCancel={(event) => { if (action.current) event.preventDefault(); }}>
+    <div className="wallet-panel">
+      <header className="wallet-head">
+        {screen !== "overview" && <button className="icon-button" type="button" aria-label="Back" disabled={busy} onClick={() => open(screen === "review" ? "send" : "overview")}><ArrowLeft size={20}/></button>}
+        <h2 id="wallet-heading">{headings[screen]}</h2>
+        <span className="wallet-network">{walletNetwork}</span>
+        <button type="button" className="icon-button" aria-label="Close wallet" disabled={busy} onClick={() => dialog.current?.close()}><X size={20}/></button>
+      </header>
+      {error && <p className="wallet-alert" role="alert">{error}</p>}
+      {feedback && <p className="wallet-status fine" role="status">{feedback}</p>}
+      {loading ? <p className="empty" role="status">Opening wallet…</p> : storageFailed ? <p className="wallet-alert" role="alert">Wallet storage is unavailable in this browser.</p>
+        : !signer ? <section className="wallet-create">
+          <span className="wallet-symbol"><Wallet size={22}/></span>
+          <h3>Create a test wallet</h3>
+          <p className="muted">Send and receive test SOL inside Odds. Access lives in this browser and clears with site data.</p>
+          <button type="button" className="primary-button" disabled={busy} onClick={makeWallet}>{busy ? "Creating…" : "Create test wallet"}</button>
+        </section>
+        : screen === "overview" ? <>
+          <section className="wallet-balance">
+            <div className="wallet-balance-label"><span>Test SOL balance</span>
+              <button className="icon-button" type="button" aria-label="Refresh wallet" onClick={() => refresh((value) => value + 1)}><RefreshCw size={17}/></button>
+            </div>
+            <strong>{typeof balance === "bigint" ? formatSol(balance) : "—"} <span>SOL</span></strong>
+            {rpcFailed && <p className="fine">Solana is unreachable. Refresh to try again.</p>}
+            {!rpcFailed && snapshot && balance === null && <p className="fine">Balance currently unavailable.</p>}
+            <button type="button" className="wallet-address-line" onClick={() => copy(signer.address, "Address")} title={signer.address}>{shortAddress(signer.address)}<Copy size={14}/></button>
+          </section>
+          <div className="wallet-actions">
+            <button type="button" onClick={() => open("receive")}><ArrowDownLeft size={18}/> Receive</button>
+            <button type="button" disabled={Boolean(pending)} onClick={() => open("send")}><ArrowUpRight size={18}/> Send</button>
+          </div>
+          {pending && <p className="wallet-status fine" role="status">Transfer awaiting confirmation · {shortAddress(pending.signature)}</p>}
+          <section className="wallet-activity">
+            <h3>Activity</h3>
+            {snapshot?.activity?.length ? <ul>{snapshot.activity.map((entry) => {
+              const description = entry.err ? "Failed transaction" : entry.confirmationStatus === "finalized" ? "Finalized" : "Confirmed";
+              const link = explorerLink("tx", entry.signature);
+              const label = <><span><strong>{description}</strong><small>{entry.blockTime ? clock(Number(entry.blockTime) * 1000) : shortAddress(entry.signature)}</small></span>
+                {link ? <ExternalLink size={14}/> : <Copy size={14}/>}</>;
+              return <li key={entry.signature}>{link ? <a href={link} target="_blank" rel="noreferrer">{label}</a>
+                : <button type="button" title={entry.signature} onClick={() => copy(entry.signature, "Signature")}>{label}</button>}</li>;
+            })}</ul> : <p className="fine">{snapshot?.activity ? "No transactions yet." : "Activity unavailable."}</p>}
+          </section>
+        </> : screen === "receive" ? <section className="wallet-receive">
+          <p className="muted">Use this address on {walletNetwork} for test SOL.</p>
+          <code>{signer.address}</code>
+          <div className="wallet-actions">
+            <button type="button" onClick={() => copy(signer.address, "Address")}><Copy size={17}/> Copy address</button>
+            {explorer && <a href={explorer} target="_blank" rel="noreferrer">Explorer <ExternalLink size={15}/></a>}
+          </div>
+          {localWallet ? <button className="text-button" type="button" disabled={busy} onClick={() => void run(async () => {
+            await fundLocalWallet(signer.address);
+            setFeedback("Test SOL requested.");
+            refresh((value) => value + 1);
+          }, "The local faucet is unavailable.")}>{busy ? "Requesting…" : "Request 1 test SOL"}</button>
+            : <a className="outbound" href="https://faucet.solana.com/" target="_blank" rel="noreferrer">Solana devnet faucet <ExternalLink size={14}/></a>}
+        </section> : screen === "send" ? <form onSubmit={quote} className="wallet-send">
+          <label className="compose-label"><span>Recipient address</span><input name="recipient" required autoComplete="off" spellCheck={false} value={recipient}
+            onChange={(event) => setRecipient(event.target.value)} placeholder="Solana address" maxLength={60}/></label>
+          <label className="compose-label"><span>Amount (test SOL)</span><input name="amount" required inputMode="decimal" autoComplete="off" value={amount}
+            onChange={(event) => setAmount(event.target.value)} placeholder="0.01" maxLength={21}/></label>
+          <button className="primary-button" type="submit" disabled={busy || Boolean(pending)}>{busy ? "Checking network…" : "Review transfer"}<ChevronRight size={16}/></button>
+        </form> : review && <section className="wallet-review">
+          <dl>
+            <div><dt>To</dt><dd><code>{review.recipient}</code></dd></div>
+            <div><dt>Network</dt><dd>{review.network}</dd></div>
+            <div><dt>Amount</dt><dd>{formatSol(review.amount)} SOL</dd></div>
+            <div><dt>Estimated network fee</dt><dd>{formatSol(review.fee)} SOL</dd></div>
+            <div className="wallet-total"><dt>Total</dt><dd>{formatSol(review.amount + review.fee)} SOL</dd></div>
+          </dl>
+          <button className="primary-button" type="button" onClick={send} disabled={busy || Boolean(pending)}>{busy ? "Submitting…" : "Sign and send"}</button>
+        </section>}
+    </div>
+  </dialog>;
+}
