@@ -1,9 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="432" viewBox="0 0 1440 432" role="img" aria-labelledby="title description">
   <title id="title">Odds</title>
-  <desc id="description">Prediction markets and odds perps on Solana.</desc>
-  <rect width="1200" height="300" fill="#000"/>
-  <rect width="1200" height="4" fill="#1d9bf0"/>
-  <path d="M83 163l25-25 18 16 40-40m-24 0h24v24" fill="none" stroke="#1d9bf0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="206" y="173" fill="#f7f9f9" font-family="Arial, Helvetica, sans-serif" font-size="104" font-weight="700" letter-spacing="-4">Odds</text>
-  <text x="212" y="217" fill="#a5afb8" font-family="Arial, Helvetica, sans-serif" font-size="26">Prediction markets and odds perps on Solana</text>
+  <desc id="description">The live desk for prediction markets. News, markets and odds perps on Solana.</desc>
+  <defs>
+    <radialGradient id="glow" cx=".78" cy=".5" r=".65">
+      <stop stop-color="#052139"/>
+      <stop offset=".54" stop-color="#050c13"/>
+      <stop offset="1"/>
+    </radialGradient>
+    <linearGradient id="plot" x1="0" x2="1">
+      <stop stop-color="#1d9bf0" stop-opacity="0"/>
+      <stop offset=".42" stop-color="#1d9bf0"/>
+      <stop offset="1" stop-color="#8bd5ff"/>
+    </linearGradient>
+    <linearGradient id="area" x2="0" y2="1">
+      <stop stop-color="#1d9bf0" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#1d9bf0" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="38" height="38" patternUnits="userSpaceOnUse" x="12" y="13">
+      <path d="M38 0H0v38" fill="none" stroke="#a5d6ff" stroke-opacity=".085"/>
+    </pattern>
+    <linearGradient id="fade"><stop/><stop offset=".24" stop-color="#fff"/><stop offset=".88" stop-color="#fff"/><stop offset="1"/></linearGradient>
+    <mask id="grid-mask"><path fill="url(#fade)" d="M632 46h786v340H632z"/></mask>
+  </defs>
+  <rect width="1440" height="432" fill="#000"/>
+  <rect width="1440" height="432" fill="url(#glow)"/>
+  <rect x=".5" y=".5" width="1439" height="431" fill="none" stroke="#25313b"/>
+  <path fill="url(#grid)" mask="url(#grid-mask)" d="M630 48h790v338H630z"/>
+  <path d="M640 343h721M640 209h721M640 76h721" fill="none" stroke="#2e4c64" stroke-opacity=".65" stroke-dasharray="3 8"/>
+  <path d="M640 290h50l35 12 48-15 38 14 29-23 36 13 38-32 44 9 28-32 40 14 39-49 33 16 32-51 36 13 28-41 39 11 35-44h58v258H640Z" fill="url(#area)"/>
+  <path d="M640 290h50l35 12 48-15 38 14 29-23 36 13 38-32 44 9 28-32 40 14 39-49 33 16 32-51 36 13 28-41 39 11 35-44h58" fill="none" stroke="#1d9bf0" stroke-width="12" opacity=".13" stroke-linejoin="round"/>
+  <path d="M640 290h50l35 12 48-15 38 14 29-23 36 13 38-32 44 9 28-32 40 14 39-49 33 16 32-51 36 13 28-41 39 11 35-44h58" fill="none" stroke="url(#plot)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M640 316l86-7 43 10 42-3 30 11 36-14 35 10 46-5 40 12 34-13 42 9 24-31 42 9 62-19 32 7 39-18h46" fill="none" stroke="#668aa7" stroke-opacity=".65" stroke-width="1.5"/>
+  <path d="M1065 122v211m128-241v241" fill="none" stroke="#82c9f6" stroke-opacity=".42" stroke-dasharray="3 7"/>
+  <g fill="#79cdff" stroke="#0c3756" stroke-width="4">
+    <circle cx="1065" cy="201" r="5"/><circle cx="1192" cy="138" r="5"/><circle cx="1324" cy="105" r="6"/>
+  </g>
+  <circle cx="1324" cy="105" r="16" fill="none" stroke="#66c0fa" stroke-opacity=".45"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <g transform="translate(85 103) scale(2.15)">
+      <path fill="#f7f9f9" d="M25 9.5a14.5 14.5 0 1 0 12.5 21.8L32 28.1a8.15 8.15 0 1 1-7-12.25c1.9 0 3.64.66 5.03 1.76l4.7-4.38A14.43 14.43 0 0 0 25 9.5Z"/>
+      <path fill="#1d9bf0" d="M22 22.6h5.7l9.45-8.77 4.33 4.67-11.28 10.5H22z"/>
+    </g>
+    <text x="198" y="180" fill="#f7f9f9" font-size="86" font-weight="700" letter-spacing="-5">Odds</text>
+    <text x="98" y="256" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">The live desk for</text>
+    <text x="98" y="305" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">prediction markets.</text>
+    <path d="M98 345h28" stroke="#1d9bf0" stroke-width="3"/>
+    <text x="140" y="351" fill="#aab9c6" font-size="18">News, markets and odds perps on Solana</text>
+  </g>
 </svg>

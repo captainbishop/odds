@@ -1,9 +1,10 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Odds. Prediction markets and odds perps on Solana." width="100%">
+  <img src="docs/banner.svg" alt="Odds, the live desk for prediction markets" width="100%">
 </p>
 
 <p align="center">
-  <a href="#first-build">First build</a> ·
+  <a href="#what-works-today">What works today</a> ·
+  <a href="web/README.md#run-locally">Run locally</a> ·
   <a href="#repository-layout">Repository layout</a> ·
   <a href="#integrations">Integrations</a> ·
   <a href="https://hackathons.solana.com/hackathons/perps-and-prediction-markets">Hackathon</a>
@@ -11,33 +12,31 @@
 
 # Odds
 
-Odds brings live events, prediction-market data and trading into one app. The first build follows one event through a sourced market update, a wallet-approved odds-perp trade and a verifiable settlement on Solana devnet.
+Odds puts live headlines, prediction-market activity and order review in one timeline. Follow a story to its source or open a market to see the exact contract, venue evidence and exposure to a price jump.
 
-This repository starts with the project layout. The first execution target is Solana devnet.
+## What works today
 
-## First build
+- Browse publisher headlines and active Kalshi and Polymarket contracts. Follow publishers and save headlines in the current browser.
+- See a Kalshi volume rush when a completed hour trades at least 100 contracts and at least three times the median of the previous 12 hours.
+- Inspect venue price history, the reference order book and resolution rules. Review hypothetical upside or downside exposure, including loss if the tracked outcome price jumps to zero or one dollar. The review uses visible reference depth and excludes fees and funding.
 
-1. Link a sourced event update to the exact market and its resolution rules.
-2. Present an order for wallet approval with the quote, cost limits and terms of any funded protection.
-3. Verify that the Solana program counts the funded claim in its margin check and that the closing receipt reconciles collateral and costs.
+The current app reads public data and previews exposure. The first execution milestone is a wallet-approved odds position on Solana devnet, with funded protection enforced by the program and a closing receipt that reconciles collateral and costs.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| [`web/`](web/) | Odds interface, market views and order review |
+| [`web/`](web/) | Timeline, market views and exposure review |
 | [`contracts/`](contracts/) | Solana programs for positions, margin and settlement |
-| [`test/`](test/) | Integration tests for market identity, order approval and settlement |
-| [`scripts/`](scripts/) | Reproducible development, deployment and verification tooling |
+| [`test/`](test/) | Tests for market review and settlement |
+| [`scripts/`](scripts/) | Development, deployment and verification tooling |
 | [`integrations/`](integrations/) | Market data, event sources and venue adapters |
 | [`docs/`](docs/) | Architecture, integration references and demo evidence |
 
 ## Integrations
 
-| Integration | Planned role |
+| Integration | Role |
 | --- | --- |
-| [Solana devnet](https://solana.com/docs) | Verify wallet-approved trades, margin state and settlement |
-| [Kalshi](https://docs.kalshi.com/) and [Polymarket](https://docs.polymarket.com/) | Reference markets, rules and market data |
-| Official event sources | Establish what happened and when |
-
-The repository layout follows the conventions in [Cowrie](https://github.com/captainbishop/cowrie).
+| [Kalshi](https://docs.kalshi.com/) and [Polymarket](https://docs.polymarket.com/) | Reference markets, rules, charts and order books |
+| Publisher and official-source feeds | Poll public headline feeds and link back to the publisher |
+| [Solana devnet](https://solana.com/docs) | Target for wallet-approved trading, margin and settlement |

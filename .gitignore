@@ -19,6 +19,7 @@ out/
 dist/
 coverage/
 *.tsbuildinfo
+next-env.d.ts
 target/
 .anchor/
 test-ledger/

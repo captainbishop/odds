@@ -1,0 +1,21 @@
+import { readMarkets } from "../../../lib/markets";
+import { readNews } from "../../../lib/news";
+import type { Feed } from "../../../lib/types";
+
+export async function GET() {
+  const [venues, publishers] = await Promise.all([readMarkets(), readNews()]);
+  const seen = new Set<string>();
+  const stories = publishers.flatMap((source) => source.items)
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .filter((story) => {
+      if (seen.has(story.url)) return false;
+      seen.add(story.url);
+      return true;
+    });
+  const feed: Feed = {
+    markets: venues.flatMap((venue) => venue.items),
+    stories,
+    sources: [...venues, ...publishers].map(({ name, state }) => ({ name, state })),
+  };
+  return Response.json(feed, { headers: { "Cache-Control": "no-store" } });
+}

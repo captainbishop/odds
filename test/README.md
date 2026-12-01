@@ -1,3 +1,3 @@
 # Tests
 
-End-to-end checks belong here. Start with wallet approval, a stale quote, an adverse odds jump, funded protection and a closing receipt that reconciles collateral and fees.
+Run `npm --prefix web test` from the repository root. The market-review tests exercise book depth, snapshot freshness, price-boundary loss and the volume-rush threshold.
