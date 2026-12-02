@@ -88,7 +88,7 @@ export function useAgentChat(polyWallet: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
-          headline: turn.context.story?.title, previousLookup,
+          headline: turn.context.story?.title, previousLookup, explain: true,
         }),
         signal: AbortSignal.timeout(20_000),
       });

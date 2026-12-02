@@ -7,6 +7,7 @@ export type AgentReply = {
   points: string[];
   evidence: { label: string; url: string }[];
   markets?: MarketMatch[];
+  explanationEngine?: "qwen";
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);
 

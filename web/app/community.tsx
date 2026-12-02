@@ -148,6 +148,7 @@ export function PostRow({ post, now, liked, toggleLike, thread, openMarket, chil
 export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarket?: (market: MarketRef) => void }) {
   return <>
     <strong>{answer.title}</strong>
+    {answer.explanationEngine === "qwen" && <p className="fine">Evidence ordered with Qwen</p>}
     <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>
     {answer.markets && answer.markets.length > 0 && <ul className="agent-market-results">
       {answer.markets.map(({ venue, id, title, url, outcome, rule }, index) => <li key={venue + ":" + id}>

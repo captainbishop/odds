@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../web/lib/odds-agent.ts";
 import { marketLookupPrompt, marketLookupQuery, rankMarkets, wantsMarketLookup } from "../web/lib/market-discovery.ts";
 import { validateDraft } from "../web/lib/community.ts";
+import { connectionFacts, explainWithQwen, explanationQuestion, protectionFacts } from "../web/lib/agent-explanation.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
 const market = {
@@ -69,4 +70,35 @@ test("forecast and self-reported bet require an exact market with rules", () => 
   assert.match(validateDraft({ ...draft, attachment: { ...draft.attachment, rulesVersion: undefined } }), /rules/);
   assert.match(validateDraft({ ...draft, attachment: { ...draft.attachment, probability: 101 } }), /probability/);
   assert.equal(validateDraft({ type: "Bet", body: "", attachment: { market, rulesVersion: "verified", side: "no", entry: 57.5 } }), null);
+});
+
+test("Qwen orders only verified evidence and invalid model output falls back", async (t) => {
+  const original = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:3180/v1/chat/completions";
+  t.after(() => { if (original === undefined) delete process.env.ODDS_QWEN_URL; else process.env.ODDS_QWEN_URL = original; });
+  let content = '["coverage","margin"]';
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    assert.equal(url.hostname, "127.0.0.1");
+    const payload = JSON.parse(request.body);
+    assert.deepEqual(JSON.parse(payload.messages[1].content), { topic: "funded protection", facts: protectionFacts });
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  const reply = { title: "Protection", points: [], evidence: [] };
+  const selected = await explainWithQwen(reply, "funded protection", protectionFacts, 5000);
+  assert.equal(selected.explanationEngine, "qwen");
+  assert.equal(selected.points[0], protectionFacts[1].text);
+  assert.deepEqual(new Set(selected.points), new Set(protectionFacts.map(({ text }) => text)));
+  content = '["coverage","guaranteed returns"]';
+  const rejected = await explainWithQwen(reply, "funded protection", protectionFacts, 5000);
+  assert.deepEqual(rejected, { ...reply, points: protectionFacts.map(({ text }) => text) });
+});
+
+test("headline and protection explanations have separate evidence", () => {
+  assert.equal(explanationQuestion("Why does this headline match a market?"), "market connection");
+  assert.equal(explanationQuestion("What does funded protection cover?"), "funded protection");
+  assert.equal(explanationQuestion("Find markets for this headline"), null);
+  const facts = connectionFacts({ source: "Decrypt", title: "Why GTA 6's Unofficial PC Ports Only Run Well" },
+    { ...market, title: "Will the PC version of GTA 6 be released?", rule: "Only an official Rockstar Games PC release qualifies." });
+  assert.match(facts.find(({ id }) => id === "subject").text, /GTA 6/);
+  assert.match(facts.find(({ id }) => id === "rule").text, /official Rockstar Games PC release/);
 });
