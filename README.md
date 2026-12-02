@@ -30,7 +30,7 @@ See a headline, ask **@Odds** whether there’s a market for it, and review what
 2. Open **Markets** to browse events, see their outcomes and save individual contracts. Use **Load more markets** to fetch the next page from the venues.
 3. Choose **Long** or **Short** to preview a position. The ticket estimates the entry from visible bids or asks and shows how much collateral would cover a jump to the worst possible price, including your cost reserve.
 
-The app supports test SOL transfers. Positions are previews in the browser. The Solana program has settled funded positions at both price boundaries on a local validator. Public deployment and position signing are pending. [Settlement program](contracts/README.md)
+The app supports test SOL transfers and wallet-signed protected positions on Localnet. The Solana program has settled funded positions at both price boundaries on a local validator. Public deployment is pending. [Settlement program](contracts/README.md)
 
 ## Repository layout
 

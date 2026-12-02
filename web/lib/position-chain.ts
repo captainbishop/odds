@@ -6,7 +6,7 @@ import { marketDigest, openingCollateral, openingTransaction, POSITION_SIZE, QUO
 import type { PositionQuote, PositionRequest } from "./position-protocol";
 import { localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { readWallet } from "./wallet-store";
-import type { LocalPosition, PositionState } from "./wallet-store";
+import type { LocalPosition, PositionStatus } from "./wallet-store";
 
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
 export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
@@ -83,13 +83,14 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
     wire: getBase64EncodedWireTransaction(signed), state: "pending" };
 }
 
-export async function localPositionState(position: LocalPosition): Promise<PositionState> {
+export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus> {
   const { terms } = position;
-  if (await verifiedGenesis() !== position.genesis) return "old-network";
+  if (await verifiedGenesis() !== position.genesis) return { state: "old-network" };
   const { value } = await rpc.getAccountInfo(position.vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
   if (!value) {
+    if (position.state !== "pending") throw new Error("The verified position vault is unavailable.");
     const status = await transferStatus(position);
-    return status === "confirmed" ? position.state : status;
+    return { state: status === "confirmed" ? position.state : status };
   }
   const data = getBase64Encoder().encode(value.data[0]);
   if (value.owner !== terms.program || data.length !== Number(POSITION_SIZE)) throw new Error("The vault account could not be verified.");
@@ -105,8 +106,17 @@ export async function localPositionState(position: LocalPosition): Promise<Posit
     throw new Error("The vault terms do not match your position.");
   }
   const state = view.getUint8(0);
-  if (state === 1 && value.lamports >= proposed.trader + proposed.maker + proposed.protection) return "open";
-  if (state === 2) return "settled";
-  if (state === 3) return "refunded";
+  const total = proposed.trader + proposed.maker + proposed.protection;
+  if (state === 1 && value.lamports >= total) return { state: "open" };
+  if (state === 2 || state === 3) {
+    const mark = view.getUint16(220, true);
+    const traderPayout = view.getBigUint64(222, true);
+    const makerPayout = view.getBigUint64(230, true);
+    const protectionReturned = view.getBigUint64(238, true);
+    if (mark > 10_000 || protectionReturned > proposed.protection || traderPayout + makerPayout + protectionReturned !== total) {
+      throw new Error("The settlement amounts could not be verified.");
+    }
+    return { state: state === 2 ? "settled" : "refunded", settlement: { mark, traderPayout, protectionReturned } };
+  }
   throw new Error("The position state could not be verified.");
 }

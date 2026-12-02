@@ -596,6 +596,11 @@ dialog::backdrop { background: #1d293384; }
 .local-position-receipt details { color: var(--muted); font-size: 13px; }
 .local-position-receipt summary { cursor: pointer; }
 .local-position-receipt code { display: block; overflow-wrap: anywhere; font-size: 11px; }
+.portfolio-odds { display: grid; gap: 12px; padding-block: 14px; border-bottom: 1px solid var(--line); }
+.portfolio-odds h2 { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; }
+.portfolio-odds h2 small { color: var(--muted); font-size: 12px; }
+.portfolio-odds h3 { font-size: 15px; }
+.portfolio-odds .local-position-receipt { margin-top: 6px; }
 .portfolio-top h1 { flex: 1; }
 .portfolio-inner { padding: 14px 16px 24px; min-width: 0; }
 .portfolio-connections { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 15px; }

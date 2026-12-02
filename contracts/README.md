@@ -6,7 +6,7 @@ The price runs from 0 to 10,000 ticks. A long at 4,000 loses 4,000 ticks if the 
 
 An early close requires the trader and the price signer. After maturity, the designated price signer can submit a fresh mark during the 60-second settlement window. After that window, anyone can trigger refunds of the original deposits. A settled or refunded account retains its rent and receipt so the position cannot be settled twice.
 
-The program trusts the signer selected for that position to supply a valid mark. The market hash binds a position to agreed market terms. The program checks signature and timestamp, while the signer supplies the mark and market interpretation. The current version uses SOL for test collateral, a finite term and a fixed fee. Continuous funding, rollover and wallet signing for these positions are pending. The [web wallet](../web/README.md#in-app-wallet) supports test SOL transfers.
+The program trusts the signer selected for that position to supply a valid mark. The market hash binds a position to agreed market terms. The program checks signature and timestamp, while the signer supplies the mark and market interpretation. The current version uses SOL for test collateral, a finite term and a fixed fee. The [web app](../docs/x-interface.md#protected-positions-on-localnet) supports wallet signing on Localnet. Continuous funding and rollover are pending.
 
 ## Verify locally
 

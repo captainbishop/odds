@@ -13,6 +13,9 @@ import type { Selection } from "./market-workspace";
 import { KalshiKeyImport, PolymarketOrderAccess } from "./venue-account-connect";
 import { saveKalshiKey } from "../lib/wallet-store";
 import type { KalshiKeyConnection } from "../lib/venue-connection";
+import { localPositionsEnabled } from "../lib/position-chain";
+import { walletNetwork } from "../lib/wallet-chain";
+import { PositionReceipt, usePositionReceipts } from "./position-receipt";
 
 const venues = ["Polymarket", "Kalshi"] as const;
 const tabs = { positions: "Positions", closed: "Closed", activity: "Activity" } as const;
@@ -52,6 +55,7 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
   const [localKey, setLocalKey] = useState<Pick<KalshiKeyConnection, "canTrade" | "network"> | null>(null);
   const [entries, setEntries] = useState<Partial<Record<Venue, Entry>>>({});
   const [revision, refresh] = useState(0);
+  const positionReceipts = usePositionReceipts(localPositionsEnabled, revision);
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -197,13 +201,22 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
         </div>
       </section>
       {notice && <p className="notice" role="status">{notice}</p>}
+      {(positionReceipts.records.length > 0 || positionReceipts.statusError) && <section className="portfolio-odds" aria-label="Odds positions">
+        <h2>Odds positions <small>{walletNetwork}</small></h2>
+        {positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh the latest position status.</p>}
+        {positionReceipts.records.map((position) => <article key={position.signature}>
+          <h3>{position.title ?? position.terms.id}</h3>
+          <p className="fine">{position.terms.venue} · {position.terms.outcome}</p>
+          <PositionReceipt position={position}/>
+        </article>)}
+      </section>}
       <div className="topics portfolio-tabs" role="group" aria-label="Portfolio views">
         {portfolioViews.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{tabs[item]}</button>)}
       </div>
       {connected.length > 1 && <div className="topics portfolio-venues" role="group" aria-label="Portfolio venue">
         {(["All", ...venues] as const).map((venue) => <button type="button" key={venue} aria-pressed={filter === venue} onClick={() => setFilter(venue)}>{venue}</button>)}
       </div>}
-      {connected.length === 0 && <div className="portfolio-empty"><ChartPie size={30} aria-hidden="true"/>
+      {connected.length === 0 && positionReceipts.records.length === 0 && <div className="portfolio-empty"><ChartPie size={30} aria-hidden="true"/>
         <h2>See your positions here</h2><p>Add a venue above to see its positions and activity.</p></div>}
       {visible.some(({ entry }) => !entry || (entry.busy && !entry.page)) && <p className="empty" role="status">Loading {tabs[view].toLowerCase()}…</p>}
       {ready && selected.length > 0 && items.length === 0 && <p className="empty">No {tabs[view].toLowerCase()} returned by the selected venues.</p>}

@@ -77,12 +77,14 @@ export function releaseTransfer(scope: string, signature: Signature) {
 }
 
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
+export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint };
+export type PositionStatus = { state: PositionState; settlement?: PositionSettlement };
 export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
   terms: PositionTerms;
-  state: PositionState;
+  title?: string;
   reviewUntil: number;
   wire?: Base64EncodedWireTransaction;
-};
+} & PositionStatus;
 
 const positionKey = (owner: string) => "positions:localnet:" + owner;
 
@@ -100,7 +102,7 @@ export async function reserveLocalPosition(position: LocalPosition) {
   return reserved;
 }
 
-export async function recordPositionState(position: LocalPosition, state: PositionState) {
+export async function recordPositionState(position: LocalPosition, status: PositionStatus) {
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
-    item.signature === position.signature && item.state === position.state ? { ...item, state, wire: undefined } : item));
+    item.signature === position.signature && item.state === position.state ? { ...item, ...status, wire: undefined } : item));
 }

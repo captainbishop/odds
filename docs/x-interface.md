@@ -22,7 +22,7 @@ For an attached market, Odds can report price history, quote the venue rules and
 
 ## Protected positions on Localnet
 
-The Localnet ticket can open a position with test SOL. **Review Localnet position** shows the exact price, deposits, fees and maturity. **Sign and open position** submits the approved transaction after the maker, protection provider and price signer have signed the same terms. The receipt shows the vault and transaction signature after Odds verifies the deposited protection against the vault account.
+The Localnet ticket can open a position with test SOL. **Review Localnet position** shows the exact price, deposits, fees and maturity. **Sign and open position** submits the approved transaction after the maker, protection provider and price signer have signed the same terms. The verified receipt also appears under **Odds positions** in Portfolio. After settlement, it shows the closing mark, protection used and your payout from the vault record.
 
 Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Use three distinct test accounts, fund the maker and protector on the validator, and keep the file outside the repository. The trader opens and funds their own test wallet in Odds.
 
@@ -44,4 +44,4 @@ For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS orig
 
 ## Remaining surfaces
 
-Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Odds-position signing, finalized trade receipts and funded protection in the web app remain separate from social actions.
+Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Public Devnet position signing and venue order submission are pending.
