@@ -11,9 +11,9 @@ import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
 import { cents } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
 
-export function LocalPosition({ detail, side, contracts, canQuote, now, openWallet }: {
+export function LocalPosition({ detail, side, contracts, canQuote, now }: {
   detail: MarketDetail; side: PositionRequest["side"] | null; contracts: number;
-  canQuote: boolean; now: number; openWallet: () => void;
+  canQuote: boolean; now: number;
 }) {
   const action = useRef(false);
   const [quote, setQuote] = useState<PositionQuote | null>(null);
@@ -43,7 +43,7 @@ export function LocalPosition({ detail, side, contracts, canQuote, now, openWall
     run(async () => {
       setQuote(null);
       const signer = await localTrader();
-      if (!signer) throw new Error("Create and fund your Localnet wallet before opening a position.");
+      if (!signer) throw new Error("Create a Localnet wallet from Wallet to continue.");
       setQuote(await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
         trader: signer.address, side, contracts }));
     });
@@ -64,7 +64,6 @@ export function LocalPosition({ detail, side, contracts, canQuote, now, openWall
 
   return <section className="local-position" aria-label="Open protected Localnet position">
     <h3><ShieldCheck size={17} aria-hidden="true"/> Protected position <span>Localnet</span></h3>
-    <p className="fine">Test SOL backs both sides. Each contract moves by one lamport per price tick.</p>
     {active && amounts ? <>
       <dl className="ticket perp-breakdown" aria-label="Localnet position quote">
         <div><dt>Entry · {active.terms.side === "up" ? "Long" : "Short"} {active.terms.contracts}</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
@@ -92,6 +91,5 @@ export function LocalPosition({ detail, side, contracts, canQuote, now, openWall
           setRefresh((value) => value + 1);
         })}>Resend signed transaction</button>}
     </PositionReceipt>)}
-    <button type="button" className="text-button perp-wallet" onClick={openWallet}>Get test SOL</button>
   </section>;
 }

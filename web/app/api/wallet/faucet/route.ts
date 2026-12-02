@@ -1,12 +1,17 @@
 import { isAddress } from "@solana/kit";
-import { FaucetError, faucetConfigured, faucetOriginAllowed, grantTestSol } from "../../../../lib/wallet-faucet";
+import { FaucetError, faucetClaimed, faucetConfigured, faucetOriginAllowed, grantTestSol } from "../../../../lib/wallet-faucet";
 
 const pending = new Set<string>();
 const headers = { "Cache-Control": "no-store" };
 let nextAttempt = 0;
 
-export function GET() {
-  return Response.json({ configured: faucetConfigured() }, { headers });
+export async function GET(request: Request) {
+  const configured = faucetConfigured();
+  const owner = new URL(request.url).searchParams.get("owner");
+  if (!configured || owner === null) return Response.json({ configured }, { headers });
+  if (!isAddress(owner)) return Response.json({ error: "Choose a valid Solana wallet." }, { status: 400, headers });
+  const claimed = await faucetClaimed(owner).catch(() => null);
+  return Response.json({ configured, claimed }, { headers });
 }
 
 export async function POST(request: Request) {

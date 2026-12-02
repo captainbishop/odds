@@ -3,7 +3,8 @@ export const compact = new Intl.NumberFormat("en", { notation: "compact", maximu
 export const money = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4,
 });
-export const cents = (price: number | null) => price === null ? "—" : count.format(price * 100) + "¢";
+const price = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+export const cents = (value: number | null) => value === null ? "—" : price.format(value * 100) + "¢";
 
 export function relativeTime(then: string, now: number) {
   const minutes = Math.max(0, Math.floor((now - Date.parse(then)) / 60_000));

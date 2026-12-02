@@ -10,11 +10,11 @@ Publisher profiles show source posts and a follow control. Your profile shows po
 
 ## Markets
 
-Browse events from both venues in a card grid. Use **More** for additional market categories. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Open an outcome for its contract details or choose **Long** or **Short** for a private preview. Bookmark a contract to find it under **Watching**.
+Browse events from both venues in a card grid. Use **More** for additional market categories. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Choose **Long** or **Short** to open trading with that side selected. Bookmark a contract to find it under **Watching**.
 
 ## Market and agent
 
-The market detail shows the venue’s chart, reference order book and settlement rules. On desktop the position preview sits beside them. On smaller screens **Trade odds** takes you to the preview.
+Trading brings together the outcome-price chart, reference depth ladder and order ticket. On smaller screens **Order ticket** jumps to the trade controls. The ticket shows an entry estimate, trader margin and the required protection deposit.
 
 Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
 
@@ -28,7 +28,7 @@ Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `N
 
 ## Wallet
 
-Wallet opens from navigation and stays inside the desk. **Get test SOL** in the trade ticket opens Receive and keeps the draft open. The sponsor faucet sends 0.01 test SOL to the wallet and confirms the increase in Odds. The default Localnet setup requests funds from the validator. Devnet can use the official Solana faucet when the sponsor faucet is disabled. The test wallet is tied to the current browser and the selected network.
+Wallet opens from navigation and stays inside the desk. Tap **+** beside the balance to request starter SOL. The sponsor faucet sends 0.01 test SOL and hides the icon when the wallet’s grant is confirmed. The default Localnet setup requests funds from the validator. Devnet can use the official Solana faucet when the sponsor faucet is disabled. The test wallet is tied to the current browser and the selected network.
 
 ## Portfolio
 

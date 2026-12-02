@@ -49,7 +49,8 @@ const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
 const noMarkets: Market[] = [];
 type View = typeof nav[number]["name"];
-type Location = { view: View; market: Selection | null; publisher?: string; story?: string; post?: string };
+type TradeSide = NonNullable<PositionDraft["side"]>;
+type Location = { view: View; market: Selection | null; side?: TradeSide; publisher?: string; story?: string; post?: string };
 
 function readLocation(): Location {
   const params = new URLSearchParams(window.location.search);
@@ -57,8 +58,10 @@ function readLocation(): Location {
   const view = nav.find((item) => item.name.toLowerCase() === requested)?.name ?? "Home";
   const venue = params.get("venue");
   const id = params.get("market");
+  const direction = params.get("side");
   return {
     view, market: id && (venue === "Kalshi" || venue === "Polymarket") ? { venue, id } : null,
+    side: direction === "long" ? "up" : direction === "short" ? "down" : undefined,
     publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
     post: params.get("post")?.slice(0, 60),
   };
@@ -236,7 +239,7 @@ export function Desk() {
   const [posts, setPosts] = useLocal("odds.posts", noPosts);
   const [composer, compose] = useState<ComposeRequest | null>(null);
   const replyEditor = useRef<ReplyEditor>(null);
-  const [walletScreen, setWalletScreen] = useState<"overview" | "receive" | null>(null);
+  const [walletOpen, setWalletOpen] = useState(false);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const privateChat = useAgentChat(polyWallet);
@@ -273,9 +276,9 @@ export function Desk() {
     window.scrollTo(0, 0);
   }
 
-  function open(selection: Selection) {
+  function open(selection: Selection, side?: TradeSide) {
     if (!market) origin.current = { location, scroll: window.scrollY };
-    navigate({ view, publisher, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
+    navigate({ view, publisher, side, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
   }
   function goBack() {
     const restore = origin.current;
@@ -415,7 +418,7 @@ export function Desk() {
   const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
     onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
 
-  return <div className={"shell" + (showingCatalog ? " catalog-shell" : "")}>
+  return <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
       <div className="side-inner">
@@ -423,7 +426,7 @@ export function Desk() {
         <nav aria-label="Primary">
           {nav.map(({ name, icon: Icon }) => <button key={name} className={"nav-button" + (name === "Portfolio" ? " nav-portfolio" : "")}
             aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
-          <button type="button" className="nav-button" onClick={() => setWalletScreen("overview")}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
+          <button type="button" className="nav-button" onClick={() => setWalletOpen(true)}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
         </nav>
         <button type="button" className="primary-button sidebar-compose" onClick={() => compose({ type: "Post" })}><PenLine size={18}/><span>Post</span></button>
         <details className="appearance">
@@ -435,9 +438,9 @@ export function Desk() {
       </div>
     </aside>
 
-    {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
+    {market ? <MarketWorkspace key={[market.venue, market.id, location.side].join(":")} selection={market} initialSide={location.side} goBack={goBack} onCompose={compose}
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
-      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletScreen("receive")}/> : <>
+      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
         <SocialHeader title={storyId ? "Story" : "Post"} back={backSocial}>{themeButton}</SocialHeader>
@@ -467,7 +470,7 @@ export function Desk() {
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
-          href={(item) => pagePath({ view, market: item })} onReview={(item, side) => setPositionDraft({ market: marketRef(item), side, contracts: null })}
+          href={(item) => pagePath({ view, market: item })} onReview={open}
           loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size}>
           {themeButton}
         </MarketCatalog>
@@ -529,17 +532,18 @@ export function Desk() {
     {composer && <Composer key={composer.market?.id ?? "new"}
       request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft}/>}
     {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)}
-      watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch} openWallet={() => setWalletScreen("receive")}/>}
-    {walletScreen && <WalletPanel initialScreen={walletScreen} close={() => setWalletScreen(null)}/>}
+      watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch}/>}
+    {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
   </div>;
 }
 
-function pagePath({ view, market, publisher, story, post }: Location) {
+function pagePath({ view, market, side, publisher, story, post }: Location) {
   const params = new URLSearchParams();
   if (view !== "Home") params.set("view", view.toLowerCase());
   if (market) {
     params.set("venue", market.venue);
     params.set("market", market.id);
+    if (side) params.set("side", side === "up" ? "long" : "short");
   }
   if (publisher) params.set("publisher", publisher);
   if (story) params.set("story", story);

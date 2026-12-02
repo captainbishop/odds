@@ -9,11 +9,10 @@ import { PerpTicket } from "./perp-ticket";
 import { LoadingMark } from "./loading-mark";
 import { useClock, useRemote } from "./use-odds";
 
-export function FeedPositionReview({ draft, watching, toggleWatch, openWallet, close }: {
+export function FeedPositionReview({ draft, watching, toggleWatch, close }: {
   draft: PositionDraft;
   watching: boolean;
   toggleWatch: (market: Market) => void;
-  openWallet: () => void;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,7 +27,7 @@ export function FeedPositionReview({ draft, watching, toggleWatch, openWallet, c
 
   return <dialog ref={dialog} className="feed-trade-dialog" aria-labelledby="feed-review-title" onClose={close}>
     <header className="feed-trade-head">
-      <div><p className="fine">Private draft</p><h2 id="feed-review-title">Review position</h2></div>
+      <h2 id="feed-review-title">Review position</h2>
       <button className="icon-button" type="button" aria-label="Close position review" onClick={() => dialog.current?.close()}><X size={20}/></button>
     </header>
     <section className="feed-trade-market">
@@ -43,6 +42,6 @@ export function FeedPositionReview({ draft, watching, toggleWatch, openWallet, c
     </section>
     {request.loading && <LoadingMark label="Checking market rules and reference depth" compact/>}
     {request.error && <p className="notice" role="status">Market data is unavailable. <button className="text-button" type="button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
-    {detail && <PerpTicket detail={detail} book={book} now={now} openWallet={openWallet} draft={draft}/>}
+    {detail && <PerpTicket detail={detail} book={book} now={now} draft={draft}/>}
   </dialog>;
 }

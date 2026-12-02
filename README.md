@@ -28,7 +28,7 @@ See a headline, ask **@Odds** whether there’s a market for it, and review what
 
 1. Open a headline on **Home** and reply with `@Odds is there a market for this?` Odds searches for open contracts and links to the results. You can keep talking in **Agent** and attach a result to ask about its rules or order book.
 2. Open **Markets** to browse events, see their outcomes and save individual contracts. Use **Load more markets** to fetch the next page from the venues.
-3. Choose **Long** or **Short** to preview a position. The ticket estimates the entry from visible bids or asks and shows how much collateral would cover a jump to the worst possible price, including your cost reserve.
+3. Choose **Long** or **Short** to open the trading workspace. Enter a size to see the estimated entry, your margin for price loss, and the required protection deposit.
 
 The app supports test SOL transfers and wallet-signed protected positions on Localnet. The Solana program has settled funded positions at both price boundaries on a local validator. Public deployment is pending. [Settlement program](contracts/README.md)
 

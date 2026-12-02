@@ -31,7 +31,7 @@ export function faucetOriginAllowed(request: Request) {
 
 export class FaucetError extends Error {}
 
-export async function grantTestSol(owner: Address) {
+async function faucetAccounts(owner: Address) {
   const endpoint = !localWallet && process.env.ODDS_DEVNET_RPC_URL ? new URL(process.env.ODDS_DEVNET_RPC_URL) : null;
   if (endpoint && endpoint.protocol !== "https:") throw new Error("Devnet RPC must use HTTPS.");
   const rpc = endpoint ? createSolanaRpc(endpoint.href) : walletRpc;
@@ -48,6 +48,16 @@ export async function grantTestSol(owner: Address) {
   const seed = createHash("sha256").update("odds-faucet:" + owner).digest("base64url").slice(0, 32);
   const receipt = await createAddressWithSeed({ baseAddress: sponsor.address, programAddress: sponsor.address, seed });
   const readReceipt = () => rpc.getAccountInfo(receipt, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
+  return { rpc, sponsor, seed, receipt, readReceipt };
+}
+
+export async function faucetClaimed(owner: Address) {
+  const { sponsor, readReceipt } = await faucetAccounts(owner);
+  return (await readReceipt()).value?.owner === sponsor.address;
+}
+
+export async function grantTestSol(owner: Address) {
+  const { rpc, sponsor, seed, receipt, readReceipt } = await faucetAccounts(owner);
   const [{ value: prior }, { value: block }, { value: balance }, rent] = await Promise.all([
     readReceipt(), rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(sponsor.address, { commitment: "confirmed" }).send(rpcOptions()),

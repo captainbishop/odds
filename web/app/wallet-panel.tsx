@@ -22,10 +22,10 @@ const headings: Record<Screen, string> = { overview: "Wallet", receive: "Receive
 
 const shortAddress = (value: string) => value.slice(0, 8) + "…" + value.slice(-6);
 
-export function WalletPanel({ close, initialScreen }: { close: () => void; initialScreen: "overview" | "receive" }) {
+export function WalletPanel({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef(false);
-  const [screen, setScreen] = useState<Screen>(initialScreen);
+  const [screen, setScreen] = useState<Screen>("overview");
   const [signer, setSigner] = useState<KeyPairSigner | null>(null);
   const [loading, setLoading] = useState(true);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -34,6 +34,7 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [funding, setFunding] = useState<Funding | null>(null);
+  const [grantConfirmed, setGrantConfirmed] = useState(false);
   const [rpcFailed, setRpcFailed] = useState(false);
   const [pending, setPending] = useState<PendingTransfer | null>(null);
   const [revision, refresh] = useState(0);
@@ -41,8 +42,15 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
   const [amount, setAmount] = useState("");
   const [review, setReview] = useState<TransferReview | null>(null);
   const receiving = screen === "receive";
-  const faucetStatus = useRemote<{ configured: boolean }>(signer ? "/api/wallet/faucet" : null, null);
+  const pollGrant = receiving && funding && !funding.handoff && !grantConfirmed && (!localWallet || funding.received === null);
+  const faucetStatus = useRemote<{ configured: boolean; claimed?: boolean | null }>(signer
+    ? "/api/wallet/faucet?" + new URLSearchParams({ owner: signer.address }) : null, pollGrant ? 4_000 : null, revision);
   const sponsored = faucetStatus.value?.configured === true;
+  const claimed = grantConfirmed || faucetStatus.value?.claimed === true;
+
+  useEffect(() => {
+    if (faucetStatus.value?.claimed === true) setGrantConfirmed(true);
+  }, [faucetStatus.value?.claimed]);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -176,14 +184,17 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
       startFunding(false, baseline);
       try {
         if (sponsored && await requestFaucetGrant(owner)) {
+          setGrantConfirmed(true);
           setFunding(null);
           setFeedback("This wallet has already received its Odds grant.");
-        } else if (!sponsored) await fundLocalWallet(owner);
+        } else if (!sponsored) {
+          await fundLocalWallet(owner);
+          setFeedback("Test SOL requested.");
+        }
       } catch (cause) {
         setFunding(null);
         throw cause;
       }
-      if (!sponsored) setFeedback("Test SOL requested.");
       refresh((value) => value + 1);
     }, "The Odds faucet is temporarily unavailable.");
   }
@@ -223,6 +234,7 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
   const explorer = signer && explorerLink("address", signer.address);
   const balance = snapshot?.balance;
   const faucet = signer && !localWallet ? "https://faucet.solana.com/?" + new URLSearchParams({ walletAddress: signer.address, cluster: "devnet" }) : null;
+  const canRequestGrant = sponsored ? !claimed : localWallet && funding?.received == null && !faucetStatus.loading;
   return <dialog ref={dialog} className="wallet-dialog" aria-labelledby="wallet-heading" onClose={close}
     onCancel={(event) => { if (action.current) event.preventDefault(); }}>
     <div className="wallet-panel">
@@ -244,17 +256,19 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
         : screen === "overview" ? <>
           <section className="wallet-balance">
             <div className="wallet-balance-label"><span>Test SOL balance</span>
-              <button className="icon-button" type="button" aria-label="Refresh wallet" onClick={() => refresh((value) => value + 1)}><RefreshCw size={17}/></button>
+              <div className="wallet-balance-tools">
+                {canRequestGrant && <button type="button" className="icon-button wallet-faucet-action" aria-label="Get test SOL" title="Get test SOL" disabled={busy}
+                  onClick={() => { open("receive"); requestTestSol(signer.address); }}><Plus size={18} aria-hidden="true"/></button>}
+                {faucetStatus.value?.configured === false && faucet && <a className="icon-button wallet-faucet-action" href={faucet} target="_blank" rel="noreferrer"
+                  aria-label="Open Solana faucet" title="Open Solana faucet" onClick={() => { open("receive"); startFunding(true); }}><Plus size={18} aria-hidden="true"/></a>}
+                <button className="icon-button" type="button" aria-label="Refresh wallet" title="Refresh wallet" onClick={() => refresh((value) => value + 1)}><RefreshCw size={17}/></button>
+              </div>
             </div>
             <strong>{typeof balance === "bigint" ? formatSol(balance) : "—"} <span>SOL</span></strong>
             {rpcFailed && <p className="fine">Solana is unreachable. Refresh to try again.</p>}
             {!rpcFailed && snapshot && balance === null && <p className="fine">Balance currently unavailable.</p>}
             <button type="button" className="wallet-address-line" onClick={() => copy(signer.address, "Address")} title={signer.address}>{shortAddress(signer.address)}<Copy size={14}/></button>
           </section>
-          <button type="button" className="primary-button wallet-faucet-action" disabled={busy || (!localWallet && faucetStatus.loading)}
-            onClick={() => { open("receive"); if (sponsored || localWallet) requestTestSol(signer.address); }}>
-            <Plus size={17} aria-hidden="true"/> Get test SOL
-          </button>
           <div className="wallet-actions">
             <button type="button" onClick={() => open("receive")}><ArrowDownLeft size={18}/> Receive</button>
             <button type="button" disabled={Boolean(pending)} onClick={() => open("send")}><ArrowUpRight size={18}/> Send</button>
@@ -283,20 +297,11 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
               <span className="fine">Test SOL balance</span>
               <strong>{typeof balance === "bigint" ? `${formatSol(balance)} SOL` : "—"}</strong>
             </div>
-            {sponsored || localWallet ? <button className="primary-button" type="button" disabled={busy}
-              onClick={() => requestTestSol(signer.address)}>{busy ? "Requesting…" : sponsored ? "Request 0.01 test SOL" : "Request 1 test SOL"}</button>
-              : !faucetStatus.loading && faucet && <a className="primary-button" href={faucet} target="_blank" rel="noreferrer"
-                onClick={() => startFunding(true)}>Open Solana faucet <ExternalLink size={15}/></a>}
-            {funding?.received != null ? <p className="wallet-funded fine" role="status">{formatSol(funding.received)} test SOL received.</p>
-              : <p className="fine" role="status">{rpcFailed || (snapshot && balance === null) ? "The balance is temporarily unavailable. Check again shortly."
-                : funding ? funding.handoff ? "Complete the request in the faucet tab. Odds checks your balance when you return." : "Checking for confirmation…"
-                  : sponsored ? "One starter grant per wallet."
-                    : localWallet ? "Get test SOL from the local validator."
-                      : faucetStatus.loading ? "Checking the faucet…" : "The faucet opens in a new tab with your Devnet address filled in."}</p>}
+            {funding && (claimed || (!sponsored && funding.received != null)) ? <p className="wallet-funded fine" role="status">
+              {sponsored ? "Starter grant confirmed." : `${formatSol(funding.received!)} test SOL received.`}</p>
+              : funding && <p className="fine" role="status">{funding.handoff ? "Finish the request in the faucet tab." : "Waiting for confirmation…"}</p>}
             <div className="wallet-funding-links">
               <button className="text-button" type="button" onClick={() => refresh((value) => value + 1)}>Check balance</button>
-              {initialScreen === "receive" && <button className="text-button" type="button" disabled={busy}
-                onClick={() => dialog.current?.close()}>Back to position</button>}
             </div>
           </div>
         </section> : screen === "send" ? <form onSubmit={quote} className="wallet-send">

@@ -1,129 +1,172 @@
 "use client";
 
-import { LoadingMark } from "./loading-mark";
-
 import { ArrowLeft, Bell, BellRing, ExternalLink, Radio, ShieldCheck } from "lucide-react";
-import { useState } from "react";
-import type { Level, Market, MarketDetail, Point, Venue } from "../lib/types";
-import { findVolumeRush, reviewDepth } from "../lib/review";
-import { cents, clock, compact, count } from "./display";
-import { PerpTicket } from "./perp-ticket";
-import type { ComposeRequest } from "./community";
+import { useId, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import { marketRef } from "../lib/community";
+import type { PositionDraft } from "../lib/position-intent";
+import { findVolumeRush, reviewDepth } from "../lib/review";
+import type { Market, MarketDetail, Point, Venue } from "../lib/types";
+import type { ComposeRequest } from "./community";
+import { cents, clock, compact, count } from "./display";
+import { LoadingMark } from "./loading-mark";
+import { PerpTicket } from "./perp-ticket";
 import { useClock, useRemote } from "./use-odds";
 
 export type Selection = { venue: Venue; id: string };
 
-
 function PriceChart({ history, outcome, venue }: { history: Point[]; outcome: string; venue: Venue }) {
+  const fill = useId();
+  const [cursor, setCursor] = useState<number | null>(null);
   const prices = history.filter((point): point is Point & { price: number } => point.price !== null);
-  if (prices.length < 2) return <p className="empty compact-empty">This venue hasn’t returned enough price history.</p>;
-  const min = Math.max(0, Math.floor(Math.min(...prices.map((point) => point.price)) * 100 - 1) / 100);
-  const max = Math.min(1, Math.ceil(Math.max(...prices.map((point) => point.price)) * 100 + 1) / 100);
+  if (prices.length < 2) return <p className="fine trade-empty">Price history unavailable.</p>;
+  const min = Math.max(0, Math.floor(Math.min(...prices.map(({ price }) => price)) * 100 - 1) / 100);
+  const max = Math.min(1, Math.ceil(Math.max(...prices.map(({ price }) => price)) * 100 + 1) / 100);
   const start = prices[0].time;
   const end = prices.at(-1)!.time;
-  const points = prices.map(({ price, time }) => [
-    7 + ((time - start) / Math.max(1, end - start)) * 480,
-    17 + ((max - price) / (max - min)) * 131,
-  ]);
-  const line = points.map(([x, y]) => x.toFixed(2) + "," + y.toFixed(2)).join(" ");
-  const last = points.at(-1)!;
+  const points = prices.map(({ price, time }) => ({ x: 8 + ((time - start) / Math.max(1, end - start)) * 502,
+    y: 19 + ((max - price) / (max - min)) * 199 }));
+  const line = points.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+  const selected = Math.min(cursor ?? points.length - 1, points.length - 1);
+  const point = points[selected];
+  const change = prices.at(-1)!.price - prices[0].price;
+
+  function inspect(event: PointerEvent<SVGSVGElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * 565 / bounds.width;
+    setCursor(points.reduce((nearest, point, index) => Math.abs(point.x - x) < Math.abs(points[nearest].x - x) ? index : nearest, 0));
+  }
+  function move(event: KeyboardEvent<SVGSVGElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    setCursor(Math.max(0, Math.min(points.length - 1, selected + (event.key === "ArrowLeft" ? -1 : 1))));
+  }
+
   return <figure className="price-chart">
-    <svg viewBox="0 0 550 165" role="img" aria-label={outcome + " price history, ending at " + cents(prices.at(-1)!.price)}>
-      <defs><linearGradient id="price-fill" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".2"/><stop offset="1" stopColor="currentColor" stopOpacity="0"/></linearGradient></defs>
+    <div className="chart-readout"><strong>{cents(prices[selected].price)}</strong>
+      {cursor === null ? <span data-move={Math.sign(change)}>{change > 0 ? "+" : change < 0 ? "−" : ""}{cents(Math.abs(change))} in range</span>
+        : <time dateTime={new Date(prices[selected].time * 1000).toISOString()}>{clock(prices[selected].time * 1000)}</time>}</div>
+    <svg viewBox="0 0 565 235" role="img" aria-label={`${outcome} price history, ${cents(prices[selected].price)}. Use arrow keys to inspect.`} tabIndex={0}
+      onPointerMove={inspect} onPointerDown={inspect} onPointerLeave={() => setCursor(null)} onKeyDown={move} onBlur={() => setCursor(null)}>
+      <defs><linearGradient id={fill} x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".23"/><stop offset="1" stopColor="currentColor" stopOpacity="0"/></linearGradient></defs>
       {[max, (max + min) / 2, min].map((value, index) => <g key={index}>
-        <path className="chart-grid" d={"M7 " + (17 + index * 65.5) + "H489"} />
-        <text x="502" y={21 + index * 65.5}>{cents(value)}</text>
+        <path className="chart-grid" d={`M8 ${19 + index * 99.5}H510`}/>
+        <text x="521" y={23 + index * 99.5}>{cents(value)}</text>
       </g>)}
-      <polygon points={"7,148 " + line + " 487,148"} fill="url(#price-fill)" />
-      <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinejoin="round" />
-      <circle cx={last[0]} cy={last[1]} r="4" fill="currentColor" />
+      <polygon points={`8,218 ${line} 510,218`} fill={`url(#${fill})`}/>
+      <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinejoin="round"/>
+      {cursor !== null && <path className="chart-crosshair" d={`M${point.x} 19V218`}/>}
+      <circle cx={point.x} cy={point.y} r="4" fill="currentColor"/>
     </svg>
-    <figcaption><span>{clock(start * 1000)}</span><span>{venue === "Kalshi" ? "Hourly trade close" : "CLOB price history"}</span><span>{clock(end * 1000)}</span></figcaption>
+    <figcaption><span>{clock(start * 1000)}</span><span>{venue === "Kalshi" ? "Hourly closes" : "CLOB history"}</span><span>{clock(end * 1000)}</span></figcaption>
   </figure>;
 }
 
-function BookSide({ title, rows, side }: { title: string; rows: Level[]; side: "bid" | "ask" }) {
-  const visible = rows.slice(0, 5);
-  const max = Math.max(1, ...visible.map(({ size }) => size));
-  return <div className={"book-side " + side}>
-    <div className="book-label"><span>{title}</span><span>Size</span></div>
-    {visible.map(({ price, size }, index) => <div className="book-level" key={price + ":" + index}>
-      <span className="book-bar" style={{ width: (size / max * 100) + "%" }} />
-      <strong>{cents(price)}</strong><span>{count.format(size)}</span>
-    </div>)}
-    {visible.length === 0 && <p className="empty compact-empty">No levels returned.</p>}
-  </div>;
+function DepthLadder({ book, now }: { book: MarketDetail["book"]; now: number }) {
+  if (!book) return <p className="fine trade-empty">Order book unavailable.</p>;
+  const asks = book.asks.slice(0, 5);
+  const bids = book.bids.slice(0, 5);
+  const max = Math.max(1, ...[asks, bids].map((levels) => levels.reduce((depth, level) => depth + level.size, 0)));
+  const spread = bids[0] && asks[0] && asks[0].price > bids[0].price ? asks[0].price - bids[0].price : null;
+  const status = now ? reviewDepth(book, "up", 1, now).status : null;
+  function rows(levels: typeof asks, side: "bid" | "ask") {
+    let depth = 0;
+    const entries = levels.map(({ price, size }, index) => {
+      depth += size;
+      return <div role="row" className={`ladder-level ${side}`} key={`${price}:${index}`}>
+        <span className="ladder-bar" style={{ width: `${depth / max * 100}%` }} aria-hidden="true"/>
+        <strong role="cell">{cents(price)}</strong><span role="cell">{count.format(size)}</span><span role="cell">{compact.format(depth)}</span>
+      </div>;
+    });
+    return levels.length ? side === "ask" ? entries.reverse() : entries
+      : <div className="ladder-empty" role="row"><span role="cell">No {side === "ask" ? "asks" : "bids"}</span></div>;
+  }
+  return <>
+    {status === "stale" && <p className="fine trade-empty">Snapshot is stale.</p>}
+    {status === "crossed" && <p className="fine trade-empty">Waiting for a consistent spread.</p>}
+    <div className="ladder" role="table" aria-label="Reference order book in contracts">
+      <div className="ladder-label" role="row"><span role="columnheader">Price</span><span role="columnheader">Size</span><span role="columnheader">Total</span></div>
+      {rows(asks, "ask")}
+      <div className="ladder-spread" role="row"><span role="cell">Spread</span><strong role="cell">{cents(spread)}</strong></div>
+      {rows(bids, "bid")}
+    </div>
+  </>;
 }
 
-export function MarketWorkspace({ selection, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch, openWallet }: {
-  selection: Selection; goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
-  watching: boolean; onWatch: (market: Market) => void; openWallet: () => void;
+export function MarketWorkspace({ selection, initialSide, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch }: {
+  selection: Selection; initialSide?: PositionDraft["side"]; goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
+  watching: boolean; onWatch: (market: Market) => void;
 }) {
   const [revision, retry] = useState(0);
-
   const now = useClock();
   const query = new URLSearchParams(selection).toString();
   const result = useRemote<MarketDetail>("/api/market?" + query, 8_000, revision);
   const detail = result.value;
+  const market = detail?.market;
   const book = result.error ? null : detail?.book ?? null;
-  const rush = detail?.market.venue === "Kalshi" && now ? findVolumeRush(detail.history, now) : null;
-  const probe = reviewDepth(book, "up", 1, now);
-  return <>
-    <main id="main" className="center market-center">
+  const rush = market?.venue === "Kalshi" && detail && now ? findVolumeRush(detail.history, now) : null;
+
+  function ask(side: PositionDraft["side"], contracts: number | null) {
+    if (!market) return;
+    const direction = side === "down" ? "short" : "long";
+    const size = contracts ? ` for ${contracts} contracts` : "";
+    onCompose({ type: "Post", market: marketRef(market), prompt: side
+      ? `@Odds What would invalidate this ${direction}${size}? Check the settlement rules and liquidity.` : "@Odds What’s the thesis here?" });
+  }
+
+  return <main id="main" className={`center market-terminal${initialSide ? " market-terminal-entry" : ""}`}>
     <header className="top-bar market-top">
-      <button className="icon-button" onClick={goBack} aria-label={backLabel}><ArrowLeft size={22}/></button>
-      <div><h1>Market</h1><span>{selection.venue}</span></div>
-      {detail && <a className="primary-button market-jump" href="#trade-ticket">Trade odds</a>}
+      <button className="icon-button" type="button" onClick={goBack} aria-label={backLabel}><ArrowLeft size={22}/></button>
+      <h1>Trading</h1>
+      {detail && <a className="primary-button market-jump" href="#trade-ticket">Order ticket</a>}
     </header>
     {result.loading && <LoadingMark label="Loading market details"/>}
     {result.error && <p role="status" className="notice">{result.error} <button className="text-button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
-    {detail && <>
-      <section className="market-intro">
-        <p className="fine">{detail.market.venue} · {detail.market.category}</p>
-        <h2>{detail.market.title}</h2>
-        <div className="market-stats">
-          <div><strong>{cents(detail.market.price)}</strong><span>{detail.market.outcome} · Venue {detail.market.venue === "Kalshi" ? "last price" : "indicative price"}</span></div>
-          <div><strong>{detail.market.volumeUnit === "USD" ? "$" : ""}{compact.format(detail.market.volume24h)}</strong><span>24h {detail.market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>
-
+    {detail && market && <>
+      <section className="market-intro terminal-intro">
+        <p className="fine">{market.venue} · {market.category}</p>
+        <h2>{market.title}</h2>
+        <div className="market-stats terminal-stats">
+          <div><strong>{cents(market.price)}</strong><span>{market.outcome} · {market.venue === "Kalshi" ? "Last trade" : "Indicative"}</span></div>
+          <div><strong>{cents(book?.bids[0]?.price ?? null)} <small>/</small> {cents(book?.asks[0]?.price ?? null)}</strong><span>Bid / ask</span></div>
+          <div><strong>{market.volumeUnit === "USD" ? "$" : ""}{compact.format(market.volume24h)}</strong><span>24h {market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>
+          {market.closeAt && <div><strong>{clock(market.closeAt)}</strong><span>Venue-listed end</span></div>}
         </div>
       </section>
-      <div className="market-social">
-        <button type="button" className="text-button" onClick={() => onCompose({ type: "Forecast", market: marketRef(detail.market) })}>Forecast</button>
-        <button type="button" className="text-button" onClick={() => onCompose({ type: "Bet", market: marketRef(detail.market) })}>Share bet</button>
-        <button type="button" className="text-button" onClick={() => onCompose({ type: "Post", market: marketRef(detail.market), prompt: "@Odds What’s the thesis here?" })}>Ask @Odds</button>
-        <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => onWatch(detail.market)}>
-          {watching ? <BellRing size={15}/> : <Bell size={15}/>} {watching ? "Watching" : "Watch"}
-        </button>
+
+      <div className="terminal-layout">
+        <div className="terminal-data">
+          <section className="terminal-chart">
+            <div className="section-heading"><h3>{market.outcome} price</h3><span>{market.venue}</span></div>
+            <PriceChart history={detail.history} outcome={market.outcome} venue={market.venue}/>
+          </section>
+          <section className="terminal-book">
+            <div className="section-heading"><h3>Order book</h3><span>Reference</span></div>
+            <DepthLadder book={book} now={now}/>
+          </section>
+        </div>
+        <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
+          <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} ask={ask}/>
+        </aside>
+        <div className="terminal-context">
+          <div className="market-social">
+            <button type="button" className="text-button" onClick={() => onCompose({ type: "Forecast", market: marketRef(market) })}>Forecast</button>
+            <button type="button" className="text-button" onClick={() => onCompose({ type: "Bet", market: marketRef(market) })}>Share bet</button>
+            <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => onWatch(market)}>
+              {watching ? <BellRing size={15}/> : <Bell size={15}/>} {watching ? "Watching" : "Watch"}
+            </button>
+          </div>
+          {rush && <section className="market-section evidence">
+            <div className="section-heading"><h3><Radio size={17}/> Volume rush</h3><time dateTime={new Date(rush.end * 1000).toISOString()}>{clock(rush.end * 1000)}</time></div>
+            <p>{count.format(rush.latest)} contracts traded in one hour, {count.format(rush.ratio)}× the prior 12-hour median.</p>
+          </section>}
+          <section className="market-section rules" id="market-rules">
+            <div className="section-heading"><h3><ShieldCheck size={17}/> Settlement rules</h3><a className="outbound" href={market.url} target="_blank" rel="noreferrer">{market.venue} <ExternalLink size={14}/></a></div>
+            <p>{detail.rules || "Venue rules unavailable."}</p>
+            {detail.resolutionSources.map((source) => <a key={source.url} className="outbound" href={source.url} target="_blank" rel="noreferrer">{source.name} <ExternalLink size={14}/></a>)}
+          </section>
+        </div>
       </div>
-      <section className="market-section">
-        <h3>Price history</h3><PriceChart history={detail.history} outcome={detail.market.outcome} venue={detail.market.venue}/>
-      </section>
-      <section className="market-section">
-        <div className="section-heading"><h3>Reference order book</h3>{book && <time dateTime={book.publishedAt ?? book.fetchedAt}>{book.publishedAt ? "Snapshot" : "Received"} {clock(book.publishedAt ?? book.fetchedAt)}</time>}</div>
-        {book ? <>
-          {probe.status === "stale" && <p className="notice">This snapshot is stale. Exposure estimates are paused.</p>}
-          <div className="book"><BookSide title="Bids" rows={book.bids} side="bid"/><BookSide title="Asks" rows={book.asks} side="ask"/></div>
-        </> : <p className="empty compact-empty">Order book unavailable.</p>}
-      </section>
-      <section className="market-section evidence">
-        <div className="section-heading"><h3><Radio size={18}/> Odds Agent</h3><span>Venue evidence</span></div>
-        {rush ? <p><strong>Volume rush.</strong> The hour ending {clock(rush.end * 1000)} traded {count.format(rush.latest)} contracts, {count.format(rush.ratio)}× the median of the previous 12 hours.</p>
-          : <p>{detail.market.venue === "Kalshi" ? "A rush is flagged when a completed hour trades at least 100 contracts and reaches 3× the previous 12-hour median." : "Polymarket supplies 24-hour volume for this market. An hourly rush label requires comparable hourly trade counts."}</p>}
-        <p className="muted">Volume alone gives no evidence of direction, cause, or trader identity.</p>
-        {detail.resolutionSources.map((source) => <a key={source.url} className="outbound" href={source.url} target="_blank" rel="noreferrer">{source.name} <ExternalLink size={14}/></a>)}
-        {detail.resolutionSources.length === 0 && <p className="fine">Open the venue rules for resolution-source details.</p>}
-      </section>
-      <section className="market-section rules">
-        <div className="section-heading"><h3><ShieldCheck size={18}/> Resolution rules</h3><a className="outbound" href={detail.market.url} target="_blank" rel="noreferrer">{detail.market.venue} <ExternalLink size={14}/></a></div>
-        {detail.market.closeAt && <p className="fine">Venue-listed end {clock(detail.market.closeAt)}</p>}
-        <p>{detail.rules || "Rules unavailable from the venue."}</p>
-        <p className="contract-id">{detail.market.id}</p>
-      </section>
     </>}
-    </main>
-    {detail && <aside className="trade-rail" id="trade-ticket" aria-label="Trade odds">
-      <PerpTicket detail={detail} book={book} now={now} openWallet={openWallet}/>
-    </aside>}
-  </>;
+  </main>;
 }

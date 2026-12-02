@@ -32,10 +32,10 @@ function Directions({ market, onReview, compactButtons }: {
   market: Market; onReview: (market: Market, side: Side) => void; compactButtons?: boolean;
 }) {
   return <div className={"catalog-directions" + (compactButtons ? " catalog-directions-small" : "")} aria-label="Position preview" role="group">
-    <button type="button" data-side="up" aria-label={"Preview long: " + market.title} onClick={() => onReview(market, "up")}>
+    <button type="button" data-side="up" aria-label={"Trade long: " + market.title} onClick={() => onReview(market, "up")}>
       {!compactButtons && <ArrowUpRight size={17} aria-hidden="true"/>} Long
     </button>
-    <button type="button" data-side="down" aria-label={"Preview short: " + market.title} onClick={() => onReview(market, "down")}>
+    <button type="button" data-side="down" aria-label={"Trade short: " + market.title} onClick={() => onReview(market, "down")}>
       {!compactButtons && <ArrowDownRight size={17} aria-hidden="true"/>} Short
     </button>
   </div>;

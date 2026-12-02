@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewDepth, findVolumeRush, previewMargin } from "../web/lib/review.ts";
+import { reviewDepth, findVolumeRush } from "../web/lib/review.ts";
+import { openingCollateral } from "../web/lib/position-protocol.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
 const book = {
@@ -31,16 +32,11 @@ test("order review withholds terms when book depth or freshness is insufficient"
   assert.equal(reviewDepth(crossed, "up", 10, now).status, "crossed");
 });
 
-test("margin preview prices the stress mark and reserves the worst-case loss plus costs", () => {
-  const long = reviewDepth(book, "up", 20, now);
-  const short = reviewDepth(book, "down", 20, now);
-  assert.deepEqual(previewMargin(long, "up", 20, 0.6, 5, 0.4), {
-    pnl: 2.9, maxLoss: 9.1, marginNeeded: 9.5, shortfall: 4.5,
-  });
-  assert.deepEqual(previewMargin(short, "down", 20, 1, 12, 0.4), {
-    pnl: -11.6, maxLoss: 11.6, marginNeeded: 12, shortfall: 0,
-  });
-  assert.equal(previewMargin(long, "up", 20, 0, -1, 0), null);
+test("weighted entry determines both sides of the protection estimate", () => {
+  const long = openingCollateral(Math.round(reviewDepth(book, "up", 20, now).average * 10_000), "up", 20);
+  const short = openingCollateral(Math.round(reviewDepth(book, "down", 20, now).average * 10_000), "down", 20);
+  assert.deepEqual(long, { trader: 50_500n, protection: 45_500n, maker: 109_000n, closeFee: 5_000n });
+  assert.deepEqual(short, { trader: 63_000n, protection: 58_000n, maker: 84_000n, closeFee: 5_000n });
 });
 
 test("a rush uses a completed, contiguous hour and a twelve-hour venue baseline", () => {
