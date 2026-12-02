@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, House,
+  Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
   Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -14,6 +14,7 @@ import type { Draft, Post } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
+import { CategoryBar } from "./category-bar";
 import { useAgentChat } from "./use-agent-chat";
 import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -149,9 +150,10 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
     <h2 id="story-title">{story.title}</h2>
     {article.value ? <div className="story-text">{article.value.map(renderStoryText)}</div> : <>
       {story.excerpt && <p className="story-excerpt">{story.excerpt}</p>}
-      {story.fullTextAvailable ? article.error ? <p className="fine" role="status">Full text couldn’t load. <button className="text-button" type="button"
-        onClick={() => retry((value) => value + 1)}>Try again</button></p> : <p className="fine" role="status">Loading full article…</p>
-        : <p className="fine story-coverage">{story.excerpt ? "Publisher excerpt. Full text is unavailable in Odds." : "Publisher text is unavailable in Odds."}</p>}
+      {story.fullTextAvailable && !article.error ? <p className="fine" role="status">Loading full article…</p> : <div className="story-source-actions">
+        <a className="story-source" href={story.url} target="_blank" rel="noreferrer">Read full story at {story.source}<ExternalLink size={15}/></a>
+        {article.error && <button className="text-button" type="button" onClick={() => retry((value) => value + 1)}>Try loading in Odds again</button>}
+      </div>}
     </>}
     <div className="story-actions">
       <button className="text-button" type="button" onClick={reply}><MessageCircle size={18}/> Reply</button>
@@ -479,11 +481,8 @@ export function Desk() {
           {ownPosts.slice(0, 8).map(postRow)}
         </>}
         {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
-        {view === "Explore" && <div className="topics" aria-label="Categories" role="group">
-          {categories.map((item) =>
-            <button key={item} aria-pressed={topic === item} onClick={() => setTopic(item)}>{item}</button>
-          )}
-        </div>}
+        {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
+          selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
         {view !== "Bookmarks" && feed.loading && <p className="empty" role="status">Loading headlines and markets…</p>}
         {view !== "Bookmarks" && feed.error && <p className="notice" role="status">{feed.error} <button className="text-button" onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
         {view === "Explore" && (query || topic !== "All") && shownMarkets.length > 0 && <>

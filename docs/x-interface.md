@@ -2,7 +2,7 @@
 
 ## Timeline and discovery
 
-Home has For you and Following. Open a headline to read and reply inside Odds. The reader shows full text from NASA’s official news feed and labels excerpts when the publisher supplies only a short version. The discovery rail surfaces measured market activity and opens the exact contract. Explore searches loaded headlines and markets. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
+Home has For you and Following. Open a headline to read and reply inside Odds. The reader shows full text from NASA’s official news feed and links to the publisher when only an excerpt is supplied. The discovery rail surfaces measured market activity and opens the exact contract. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 ## Accounts and conversation
 
@@ -10,7 +10,7 @@ Publisher profiles show source posts and a follow control. Your profile shows po
 
 ## Markets
 
-Browse events from both venues in a card grid. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Open an outcome for its contract details or choose **Long** or **Short** for a private preview. Bookmark a contract to find it under **Watching**.
+Browse events from both venues in a card grid. Use **More** for additional market categories. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Open an outcome for its contract details or choose **Long** or **Short** for a private preview. Bookmark a contract to find it under **Watching**.
 
 ## Market and agent
 

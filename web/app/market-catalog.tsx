@@ -7,6 +7,7 @@ import type { CSSProperties } from "react";
 import type { Market, MarketCardDetails, Venue, VolumeSignal } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { compact, count } from "./display";
+import { CategoryBar } from "./category-bar";
 
 export type MarketFilters = { query: string; category: string; venue: Venue | "All"; watching: boolean };
 export const defaultMarketFilters: MarketFilters = { query: "", category: "All", venue: "All", watching: false };
@@ -126,10 +127,9 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
         {children}
       </div>
     </div>
-    {categories.length > 0 && <div className="catalog-topics" aria-label="Market categories" role="group">
-      {["All", ...categories].map((item) => <button type="button" key={item} aria-pressed={category === item}
-        onClick={() => onFilter({ ...filters, category: item })}>{item}</button>)}
-    </div>}
+    {categories.length > 0 && <CategoryBar categories={["All", ...categories]} featured={["All", "Crypto", "Sports", "Politics", "Business", "Economics"]}
+      wideOnly={["Business", "Economics"]} selected={category} select={(item) => onFilter({ ...filters, category: item })}
+      label="Market categories" moreLabel="More market categories" className="catalog-topics"/>}
     {loading && <p className="empty" role="status">Loading markets…</p>}
     {!loading && results.length === 0 && <p className="empty" role="status">{filters.watching && !watching.length
       ? "Bookmark an outcome to find it here." : "No listed markets match these filters."}</p>}
