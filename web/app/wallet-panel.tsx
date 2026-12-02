@@ -2,7 +2,7 @@
 
 import { createSignerFromKeyPair } from "@solana/kit";
 import type { KeyPairSigner } from "@solana/kit";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronRight, Copy, ExternalLink, RefreshCw, Wallet, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronRight, Copy, ExternalLink, Plus, RefreshCw, Wallet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -41,7 +41,7 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
   const [amount, setAmount] = useState("");
   const [review, setReview] = useState<TransferReview | null>(null);
   const receiving = screen === "receive";
-  const faucetStatus = useRemote<{ configured: boolean }>(signer && receiving ? "/api/wallet/faucet" : null, null);
+  const faucetStatus = useRemote<{ configured: boolean }>(signer ? "/api/wallet/faucet" : null, null);
   const sponsored = faucetStatus.value?.configured === true;
 
   useEffect(() => {
@@ -164,15 +164,16 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
     })();
   }
 
-  function startFunding(handoff: boolean) {
-    setFunding({ baseline: snapshot?.balance ?? null, received: null, handoff });
+  function startFunding(handoff: boolean, baseline = snapshot?.balance ?? null) {
+    setFunding({ baseline, received: null, handoff });
     setError("");
     setFeedback("");
   }
 
   function requestTestSol(owner: KeyPairSigner["address"]) {
     void run(async () => {
-      startFunding(false);
+      const baseline = snapshot?.balance ?? (await readWalletSnapshot(owner).catch(() => null))?.balance ?? null;
+      startFunding(false, baseline);
       try {
         if (sponsored && await requestFaucetGrant(owner)) {
           setFunding(null);
@@ -250,6 +251,10 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
             {!rpcFailed && snapshot && balance === null && <p className="fine">Balance currently unavailable.</p>}
             <button type="button" className="wallet-address-line" onClick={() => copy(signer.address, "Address")} title={signer.address}>{shortAddress(signer.address)}<Copy size={14}/></button>
           </section>
+          <button type="button" className="primary-button wallet-faucet-action" disabled={busy || (!localWallet && faucetStatus.loading)}
+            onClick={() => { open("receive"); if (sponsored || localWallet) requestTestSol(signer.address); }}>
+            <Plus size={17} aria-hidden="true"/> Get test SOL
+          </button>
           <div className="wallet-actions">
             <button type="button" onClick={() => open("receive")}><ArrowDownLeft size={18}/> Receive</button>
             <button type="button" disabled={Boolean(pending)} onClick={() => open("send")}><ArrowUpRight size={18}/> Send</button>
