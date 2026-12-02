@@ -6,6 +6,7 @@ import type { PositionDraft } from "../lib/position-intent";
 import type { Market, MarketDetail } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { PerpTicket } from "./perp-ticket";
+import { LoadingMark } from "./loading-mark";
 import { useClock, useRemote } from "./use-odds";
 
 export function FeedPositionReview({ draft, watching, toggleWatch, openWallet, close }: {
@@ -40,7 +41,7 @@ export function FeedPositionReview({ draft, watching, toggleWatch, openWallet, c
         <a className="outbound" href={detail.market.url} target="_blank" rel="noreferrer">Venue rules</a>
       </div>}
     </section>
-    {request.loading && <p className="empty" role="status">Checking this market’s rules and reference depth…</p>}
+    {request.loading && <LoadingMark label="Checking market rules and reference depth" compact/>}
     {request.error && <p className="notice" role="status">Market data is unavailable. <button className="text-button" type="button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
     {detail && <PerpTicket detail={detail} book={book} now={now} openWallet={openWallet} draft={draft}/>}
   </dialog>;

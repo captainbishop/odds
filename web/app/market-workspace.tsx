@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingArticle } from "./loading-shapes";
+import { LoadingMark } from "./loading-mark";
 
 import { ArrowLeft, Bell, BellRing, ExternalLink, Radio, ShieldCheck } from "lucide-react";
 import { useState } from "react";
@@ -76,7 +76,7 @@ export function MarketWorkspace({ selection, goBack, backLabel = "Back to timeli
       <div><h1>Market</h1><span>{selection.venue}</span></div>
       {detail && <a className="primary-button market-jump" href="#trade-ticket">Trade odds</a>}
     </header>
-    {result.loading && <LoadingArticle kind="market"/>}
+    {result.loading && <LoadingMark label="Loading market details"/>}
     {result.error && <p role="status" className="notice">{result.error} <button className="text-button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
     {detail && <>
       <section className="market-intro">

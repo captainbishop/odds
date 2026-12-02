@@ -13,6 +13,7 @@ import type { TransferReview, WalletSnapshot } from "../lib/wallet-chain";
 import { createWallet, readPending, readWallet, releaseTransfer, reserveTransfer } from "../lib/wallet-store";
 import type { PendingTransfer } from "../lib/wallet-store";
 import { clock } from "./display";
+import { LoadingMark } from "./loading-mark";
 import { useRemote } from "./use-odds";
 
 type Screen = "overview" | "receive" | "send" | "review";
@@ -232,7 +233,7 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
       </header>
       {error && <p className="wallet-alert" role="alert">{error}</p>}
       {feedback && <p className="wallet-status fine" role="status">{feedback}</p>}
-      {loading ? <p className="empty" role="status">Opening wallet…</p> : storageFailed ? <p className="wallet-alert" role="alert">Wallet storage is unavailable in this browser.</p>
+      {loading ? <LoadingMark label="Opening wallet" compact/> : storageFailed ? <p className="wallet-alert" role="alert">Wallet storage is unavailable in this browser.</p>
         : !signer ? <section className="wallet-create">
           <span className="wallet-symbol"><Wallet size={22}/></span>
           <h3>Create a test wallet</h3>

@@ -16,6 +16,7 @@ import type { KalshiKeyConnection } from "../lib/venue-connection";
 import { localPositionsEnabled } from "../lib/position-chain";
 import { walletNetwork } from "../lib/wallet-chain";
 import { PositionReceipt, usePositionReceipts } from "./position-receipt";
+import { LoadingMark } from "./loading-mark";
 
 const venues = ["Polymarket", "Kalshi"] as const;
 const tabs = { positions: "Positions", closed: "Closed", activity: "Activity" } as const;
@@ -218,7 +219,7 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
       </div>}
       {connected.length === 0 && positionReceipts.records.length === 0 && <div className="portfolio-empty"><ChartPie size={30} aria-hidden="true"/>
         <h2>See your positions here</h2><p>Add a venue above to see its positions and activity.</p></div>}
-      {visible.some(({ entry }) => !entry || (entry.busy && !entry.page)) && <p className="empty" role="status">Loading {tabs[view].toLowerCase()}…</p>}
+      {visible.some(({ entry }) => !entry || (entry.busy && !entry.page)) && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
       {ready && selected.length > 0 && items.length === 0 && <p className="empty">No {tabs[view].toLowerCase()} returned by the selected venues.</p>}
       <div aria-label={tabs[view]}>
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}

@@ -15,7 +15,7 @@ import type { PositionDraft } from "../lib/position-intent";
 import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
-import { LoadingArticle, LoadingRows } from "./loading-shapes";
+import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
 import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -151,7 +151,7 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
     <h2 id="story-title">{story.title}</h2>
     {article.value ? <div className="story-text">{article.value.map(renderStoryText)}</div> : <>
       {story.excerpt && <p className="story-excerpt">{story.excerpt}</p>}
-      {story.fullTextAvailable && !article.error ? <LoadingArticle kind="body"/> : <div className="story-source-actions">
+      {story.fullTextAvailable && !article.error ? <LoadingMark label="Loading the article" compact/> : <div className="story-source-actions">
         <a className="story-source" href={story.url} target="_blank" rel="noreferrer">Read full story at {story.source}<ExternalLink size={15}/></a>
         {article.error && <button className="text-button" type="button" onClick={() => retry((value) => value + 1)}>Try loading in Odds again</button>}
       </div>}
@@ -438,7 +438,7 @@ export function Desk() {
           {postRow(threadPost)}
           <div className="inline-compose"><button type="button" className="text-button"
             onClick={() => compose({ type: "Post", replyTo: threadPost.id, story: threadPost.story, market: threadPost.market })}>Reply</button></div>
-        </> : storyId && headlines.loading ? <LoadingArticle kind="story"/>
+        </> : storyId && headlines.loading ? <LoadingMark label="Opening the story"/>
           : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable in this browser."}</p>}
         {threadReplies.map(postRow)}
       </> : view === "Profile" ? <>
@@ -448,7 +448,7 @@ export function Desk() {
           openPortfolio={() => changeView("Portfolio")}>
           {publisher ? allStories.filter((story) => story.source === publisher).map(row) : posts.map(postRow)}
           {publisher ? !allStories.some((story) => story.source === publisher) && (headlines.loading
-            ? <LoadingRows label="Loading publisher posts" kind="timeline" count={3}/> : <p className="empty">No current posts from this publisher.</p>)
+            ? <LoadingMark label="Loading publisher posts"/> : <p className="empty">No current posts from this publisher.</p>)
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Profile")} onOpen={open}
@@ -494,7 +494,7 @@ export function Desk() {
           {shownMarkets.slice(0, 4).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
         </>}
         {view === "Explore" && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
-        {view !== "Bookmarks" && headlines.loading && <LoadingRows label="Loading headlines" kind="timeline" count={4}/>}
+        {view !== "Bookmarks" && headlines.loading && <LoadingMark label="Loading headlines"/>}
         {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>} {row(story)}</Fragment>)}
         {homeNews.length < 2 && !headlines.loading && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>}
         {homeNews.length === 0 && (view === "Bookmarks" || (!headlines.loading && !headlines.error)) &&
@@ -508,7 +508,7 @@ export function Desk() {
         <section className="happening" aria-labelledby="happening">
           <h2 id="happening">What’s happening</h2>
           {discoveries.slice(0, 5).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)} askMarket={view === "Home" ? askMarket : undefined}/>)}
-          {allMarkets.length === 0 && (marketFeed.loading ? <LoadingRows label="Loading market activity" kind="market" count={3}/>
+          {allMarkets.length === 0 && (marketFeed.loading ? !headlines.loading && <LoadingMark label="Loading market activity" compact/>
             : <p className="empty compact-empty">Markets unavailable. {marketFeed.error && <button type="button" className="text-button" onClick={() => retryMarkets((value) => value + 1)}>Retry</button>}</p>)}
           {allMarkets.length > 0 && <button className="show-market" onClick={() => changeView("Markets")}>Show more markets</button>}
         </section>
