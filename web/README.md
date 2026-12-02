@@ -1,27 +1,34 @@
-# Web
+# Odds web app
 
-Odds reads public prediction market data from Kalshi and Polymarket. The timeline links to publishers across world news, politics, sports, economics, business, culture, science and crypto. Open a publisher profile from the feed, follow the publisher and open a story to reply. Use Post to write a take, forecast a market or share a self-reported bet. Forecast and bet attachments record their market, outcome and a hash of the venue rules at posting. Profiles, posts, likes, follows and bookmarks are stored on this device.
+Odds brings headlines, prediction markets and position review into one app. A headline can lead you to a contract, its settlement rules and an estimate of what a price move would cost.
 
 ## Run locally
 
-Use Node.js 22.18 or newer.
+Use Node.js 22.18 or newer. Run these commands from the repository root.
 
 ```sh
+cd web
 npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The feed polls public sources about every 45 seconds. Market screens refresh independently. Unavailable providers, missing history and stale order books have visible states.
+Open the app. The Home feed refreshes about every 45 seconds. Market detail and the trade ticket refresh separately. [Local Odds app](http://localhost:3000)
 
-Tag **@Odds** in a post or reply for a rules-based answer using the attached reference market or headline. Open **Agent** to chat privately with market context, sourced replies and position drafts. Chat history stays in this browser. The desk checks watched markets under **Markets → Watching** while it is open.
+## Try it
 
-The market screen pairs the venue chart, order book and resolution rules with the trade preview. Pick **Long** to gain when the tracked outcome price rises or **Short** to gain when it falls. Enter contracts, move the scenario mark and enter proposed margin and a fee and funding reserve. The ticket shows the estimated reference entry and the collateral required to cover the adverse boundary. The gap shows how much additional funded protection would be needed. Odds-position signing is pending.
+- **Home.** Open a headline and reply `@Odds is there a market for this?` Follow a publisher to see it in your timeline. Post a take, a forecast or a self-reported bet.
+- **Markets.** Browse open events from Kalshi and Polymarket. Search the events and outcomes already loaded, or use **Load more markets** to keep browsing. Bookmark a contract to find it under **Watching**.
+- **Agent.** Ask for a market by name, or choose **Continue privately** on a reply. Use a result in chat to ask how it resolves or to draft a position. Odds uses venue search, published rules and order-book data. It can report observed price and volume changes. General news research and trade execution are outside its current scope.
+
+Choose **Long** when you want to see what happens if the tracked outcome price rises. Choose **Short** for exposure in the other direction. Enter the number of contracts, your proposed margin and your cost reserve. The ticket uses visible depth to estimate an entry, then shows the remaining margin gap at the worst price. It pauses the estimate when rules or fresh depth are unavailable.
+
+Posts, forecasts, bets, follows, bookmarks and chat history stay in this browser. A forecast or bet records the contract, outcome and version of the rules at the time of posting.
 
 ## In-app wallet
 
-Open **Wallet** from navigation or **Open wallet** in the trade ticket. The wallet shows the balance and network activity, lets you copy the receive address, and asks you to review the recipient, amount and estimated fee before signing a transfer. The default network is Solana Devnet.
+Open **Wallet** from the navigation or the trade ticket. You can copy a receive address, send test SOL and check confirmed activity. The transfer review shows the recipient, amount and estimated fee before you sign.
 
-The browser generates and keeps the signing key in its own storage. Access is tied to the current browser and origin. Clearing site data removes access. Use test SOL with this wallet. Account login, recovery and odds-position signing are pending.
+The wallet uses Solana Devnet by default. The signing key lives in the browser for this site. Clearing site data removes access to the wallet. Recovery and browser signing for odds positions are pending.
 
 For a local run, start a Solana test validator at `127.0.0.1:8896` using `solana-test-validator --bind-address 127.0.0.1 --rpc-port 8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` before starting or building the web app, then request test SOL from **Receive**. Localnet and Devnet wallets are stored separately.
 

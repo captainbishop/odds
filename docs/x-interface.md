@@ -8,9 +8,17 @@ Home has For you and Following. Publisher posts link to the publisher’s profil
 
 Publisher profiles show source posts and a follow control. Your profile shows posts and followed publishers. A headline can be liked, bookmarked, opened at its source or discussed in a thread. The composer supports a post, a probability forecast and a self-reported bet. Search by title, ticker or venue to attach a market inside the composer. Forecasts and bets retain the contract, tracked outcome and version of the rules. Posts, profiles and interactions are stored in the current browser.
 
+## Markets
+
+Browse events from both venues in a card grid. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Open an outcome for its contract details or choose **Long** or **Short** for a private preview. Bookmark a contract to find it under **Watching**.
+
 ## Market and agent
 
-The market screen keeps the chart, book and settlement evidence together. On desktop the odds-perp preview sits alongside them. On smaller screens **Trade odds** jumps to the ticket. Tag **@Odds** in a post or reply to ask about a price move, a market’s resolution, its depth or the loss on a jump. The reply cites the venue and named sources. Use **Ask @Odds** on a Home market card to attach its exact contract. A command such as “@Odds open a short for 100 contracts” sends the direction and size to a private position review on Home. Review reads the venue’s current rules and reference depth. **Agent** opens private chat with browser-local history. Attach a market once to ask follow-up questions, or choose **Continue privately** under a public Odds reply to bring its conversation and context into chat. Position requests lead to the existing review. Find watched markets under **Markets → Watching** and market signals on Home. Copying requires a verified fill. Trade execution and shared receipts are pending.
+The market detail shows the venue’s chart, reference order book and settlement rules. On desktop the position preview sits beside them. On smaller screens **Trade odds** takes you to the preview.
+
+Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
+
+For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private preview with the requested direction and size. Trade execution and shared fills are pending.
 
 ## Wallet
 

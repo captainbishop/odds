@@ -5,7 +5,8 @@
 <p align="center">
   <a href="web/"><img src="https://img.shields.io/badge/Next.js-16-0f1419?style=flat-square&amp;logo=next.js" alt="Next.js 16"></a>
   <a href="#integrations"><img src="https://img.shields.io/badge/Market%20data-Kalshi%20%2B%20Polymarket-0b79b8?style=flat-square" alt="Live Kalshi and Polymarket data"></a>
-  <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-mentions%20%2B%20private%20chat-0b79b8?style=flat-square" alt="Odds Agent mentions and private chat"></a>
+  <a href="docs/x-interface.md#markets"><img src="https://img.shields.io/badge/Markets-cards%20%2B%20watchlist-0b79b8?style=flat-square" alt="Market cards and watchlist"></a>
+  <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-market%20lookup-0b79b8?style=flat-square" alt="Odds Agent market lookup"></a>
   <a href="web/README.md#in-app-wallet"><img src="https://img.shields.io/badge/Wallet-in--app%20test%20SOL-0b79b8?style=flat-square" alt="In-app wallet for test SOL"></a>
   <a href="contracts/README.md#verify-locally"><img src="https://img.shields.io/badge/Solana%20settlement-local%20validator-6247aa?style=flat-square&amp;logo=solana" alt="Solana settlement verified on a local validator"></a>
 </p>
@@ -21,16 +22,15 @@
 
 # Odds
 
-Odds puts live headlines, prediction-market activity and order review in one timeline. Follow a story to its source or open a market to see the exact contract, venue evidence and exposure to a price jump.
+See a headline, ask **@Odds** whether there’s a market for it, and review what you’d gain or lose if its price moves. Odds brings together publisher feeds and public market data from Kalshi and Polymarket.
 
 ## What works today
 
-- Open publisher profiles, follow their updates and discuss stories. Post a take, record a forecast or share a self-reported bet. Posts, follows, likes and bookmarks are stored in the current browser.
-- Tag @Odds for sourced analysis or ask in private chat. Ask from a Home market card or in chat to bring its contract into a private long or short review. Track watched markets under Markets. A Kalshi rush requires at least 100 contracts in a completed hour and three times the median of the previous 12 hours.
-- Open a market beside its long and short ticket. The ticket walks visible reference depth, shows the estimated entry and stress-tests a price jump against your proposed margin and cost reserve.
-- Create a test wallet inside Odds. Copy its address, receive test SOL, review and sign a transfer, and see confirmed network activity. The key is stored in the current browser.
+1. Open a headline on **Home** and reply with `@Odds is there a market for this?` Odds searches for open contracts and links to the results. You can keep talking in **Agent** and attach a result to ask about its rules or order book.
+2. Open **Markets** to browse events, see their outcomes and save individual contracts. Use **Load more markets** to fetch the next page from the venues.
+3. Choose **Long** or **Short** to preview a position. The ticket estimates the entry from visible bids or asks and shows how much collateral would cover a jump to the worst possible price, including your cost reserve.
 
-The web app reads public data and previews exposure. The [Solana program](contracts/README.md) locks funded protection and reconciles collateral in a closing receipt. Funded boundary settlements have been verified on a local validator. Public settlement deployment and browser signing for odds positions are pending.
+The app supports test SOL transfers. Positions are previews in the browser. The Solana program has settled funded positions at both price boundaries on a local validator. Public deployment and position signing are pending. [Settlement program](contracts/README.md)
 
 ## Repository layout
 
