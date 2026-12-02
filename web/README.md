@@ -26,9 +26,9 @@ Posts, forecasts, bets, follows, bookmarks and chat history stay in this browser
 
 ## In-app wallet
 
-Open **Wallet** from the navigation or the trade ticket. You can copy a receive address, send test SOL and check confirmed activity. The transfer review shows the recipient, amount and estimated fee before you sign.
+Open **Wallet** from the navigation to send or receive test SOL and check confirmed activity. The transfer review shows the recipient, amount and estimated fee before you sign. **Get test SOL** in the trade ticket opens Receive directly and keeps the draft open underneath.
 
-The wallet uses Solana Devnet by default. The signing key lives in the browser for this site. Clearing site data removes access to the wallet. Recovery and browser signing for odds positions are pending.
+The wallet uses Solana Devnet by default. **Open Solana faucet** opens the official faucet with your wallet address and network filled in. Complete the request there and return to Odds to see the balance update. The signing key lives in the browser for this site. Clearing site data removes access to the wallet. Wallet recovery and public Devnet position signing are pending.
 
 For a local run, start a Solana test validator at `127.0.0.1:8896` using `solana-test-validator --bind-address 127.0.0.1 --rpc-port 8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` before starting or building the web app, then request test SOL from **Receive**. Localnet and Devnet wallets are stored separately.
 

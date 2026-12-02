@@ -220,7 +220,7 @@ export function Desk() {
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const [posts, setPosts] = useLocal("odds.posts", noPosts);
   const [composer, compose] = useState<ComposeRequest | null>(null);
-  const [walletOpen, setWalletOpen] = useState(false);
+  const [walletScreen, setWalletScreen] = useState<"overview" | "receive" | null>(null);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const privateChat = useAgentChat(polyWallet);
@@ -398,7 +398,7 @@ export function Desk() {
         <nav aria-label="Primary">
           {nav.map(({ name, icon: Icon }) => <button key={name} className={"nav-button" + (name === "Portfolio" ? " nav-portfolio" : "")}
             aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
-          <button type="button" className="nav-button" onClick={() => setWalletOpen(true)}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
+          <button type="button" className="nav-button" onClick={() => setWalletScreen("overview")}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
         </nav>
         <button type="button" className="primary-button sidebar-compose" onClick={() => compose({ type: "Post" })}><PenLine size={18}/><span>Post</span></button>
         <details className="appearance">
@@ -412,7 +412,7 @@ export function Desk() {
 
     {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
-      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/> : <>
+      watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletScreen("receive")}/> : <>
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
         <SocialHeader title={storyId ? "Story" : "Post"} back={backSocial}>{themeButton}</SocialHeader>
@@ -508,8 +508,8 @@ export function Desk() {
     {composer && <Composer key={composer.story?.url ?? composer.replyTo ?? composer.market?.id ?? "new"}
       request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft}/>}
     {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)}
-      watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/>}
-    {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
+      watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch} openWallet={() => setWalletScreen("receive")}/>}
+    {walletScreen && <WalletPanel initialScreen={walletScreen} close={() => setWalletScreen(null)}/>}
   </div>;
 }
 

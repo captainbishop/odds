@@ -15,14 +15,15 @@ import type { PendingTransfer } from "../lib/wallet-store";
 import { clock } from "./display";
 
 type Screen = "overview" | "receive" | "send" | "review";
+type Funding = { baseline: bigint | null; received: bigint | null };
 const headings: Record<Screen, string> = { overview: "Wallet", receive: "Receive test SOL", send: "Send test SOL", review: "Review transfer" };
 
 const shortAddress = (value: string) => value.slice(0, 8) + "…" + value.slice(-6);
 
-export function WalletPanel({ close }: { close: () => void }) {
+export function WalletPanel({ close, initialScreen }: { close: () => void; initialScreen: "overview" | "receive" }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef(false);
-  const [screen, setScreen] = useState<Screen>("overview");
+  const [screen, setScreen] = useState<Screen>(initialScreen);
   const [signer, setSigner] = useState<KeyPairSigner | null>(null);
   const [loading, setLoading] = useState(true);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -30,12 +31,14 @@ export function WalletPanel({ close }: { close: () => void }) {
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
+  const [funding, setFunding] = useState<Funding | null>(null);
   const [rpcFailed, setRpcFailed] = useState(false);
   const [pending, setPending] = useState<PendingTransfer | null>(null);
   const [revision, refresh] = useState(0);
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
   const [review, setReview] = useState<TransferReview | null>(null);
+  const receiving = screen === "receive";
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -58,13 +61,25 @@ export function WalletPanel({ close }: { close: () => void }) {
     if (!signer) return;
     const owner = signer.address;
     let active = true;
+    let checking = false;
     let timer: number;
     async function load() {
-      let nextPoll = 20_000;
+      if (checking) return;
+      checking = true;
+      window.clearTimeout(timer);
+      let nextPoll = receiving && document.visibilityState === "visible" ? 5_000 : 20_000;
       const [network, record] = await Promise.allSettled([readWalletSnapshot(owner), readPending(walletScope)]);
       if (!active) return;
       setSnapshot(network.status === "fulfilled" ? network.value : null);
       setRpcFailed(network.status === "rejected");
+      if (network.status === "fulfilled" && network.value.balance !== null) {
+        const confirmed = network.value.balance;
+        setFunding((current) => {
+          if (!current || current.received !== null) return current;
+          if (current.baseline === null) return { ...current, baseline: confirmed };
+          return confirmed > current.baseline ? { ...current, received: confirmed - current.baseline } : current;
+        });
+      }
       if (record.status === "fulfilled") {
         const transfer = record.value;
         setPending(transfer ?? null);
@@ -87,11 +102,22 @@ export function WalletPanel({ close }: { close: () => void }) {
           }
         }
       }
+      checking = false;
       if (active) timer = window.setTimeout(load, nextPoll);
     }
+    function onReturn() { if (document.visibilityState === "visible") void load(); }
     void load();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [signer, revision]);
+    if (receiving) {
+      window.addEventListener("focus", onReturn);
+      document.addEventListener("visibilitychange", onReturn);
+    }
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [signer, revision, receiving]);
 
   async function run(task: () => Promise<void>, fallback: string) {
     if (action.current) return;
@@ -134,6 +160,12 @@ export function WalletPanel({ close }: { close: () => void }) {
     })();
   }
 
+  function startFunding() {
+    setFunding({ baseline: snapshot?.balance ?? null, received: null });
+    setError("");
+    setFeedback("");
+  }
+
   function quote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!signer || pending) return;
@@ -168,6 +200,7 @@ export function WalletPanel({ close }: { close: () => void }) {
 
   const explorer = signer && explorerLink("address", signer.address);
   const balance = snapshot?.balance;
+  const faucet = signer && !localWallet ? "https://faucet.solana.com/?" + new URLSearchParams({ walletAddress: signer.address, cluster: "devnet" }) : null;
   return <dialog ref={dialog} className="wallet-dialog" aria-labelledby="wallet-heading" onClose={close}
     onCancel={(event) => { if (action.current) event.preventDefault(); }}>
     <div className="wallet-panel">
@@ -219,12 +252,30 @@ export function WalletPanel({ close }: { close: () => void }) {
             <button type="button" onClick={() => copy(signer.address, "Address")}><Copy size={17}/> Copy address</button>
             {explorer && <a href={explorer} target="_blank" rel="noreferrer">Explorer <ExternalLink size={15}/></a>}
           </div>
-          {localWallet ? <button className="text-button" type="button" disabled={busy} onClick={() => void run(async () => {
-            await fundLocalWallet(signer.address);
-            setFeedback("Test SOL requested.");
-            refresh((value) => value + 1);
-          }, "The local faucet is unavailable.")}>{busy ? "Requesting…" : "Request 1 test SOL"}</button>
-            : <a className="outbound" href="https://faucet.solana.com/" target="_blank" rel="noreferrer">Solana devnet faucet <ExternalLink size={14}/></a>}
+          <div className="wallet-funding">
+            <div className="wallet-funding-balance">
+              <span className="fine">Test SOL balance</span>
+              <strong>{typeof balance === "bigint" ? `${formatSol(balance)} SOL` : "—"}</strong>
+            </div>
+            {localWallet ? <button className="primary-button" type="button" disabled={busy} onClick={() => void run(async () => {
+              startFunding();
+              try { await fundLocalWallet(signer.address); }
+              catch (cause) { setFunding(null); throw cause; }
+              setFeedback("Test SOL requested.");
+              refresh((value) => value + 1);
+            }, "The local faucet is unavailable.")}>{busy ? "Requesting…" : "Request 1 test SOL"}</button>
+              : faucet && <a className="primary-button" href={faucet} target="_blank" rel="noreferrer" onClick={startFunding}>Open Solana faucet <ExternalLink size={15}/></a>}
+            {funding?.received != null ? <p className="wallet-funded fine" role="status">{formatSol(funding.received)} test SOL received.</p>
+              : <p className="fine" role="status">{rpcFailed || (snapshot && balance === null) ? "The balance is temporarily unavailable. Check again shortly."
+                : localWallet ? funding ? "Checking for confirmation…" : "Get test SOL from the local validator."
+                  : funding ? "Complete the request in the faucet tab. Odds checks your balance when you return."
+                    : "The faucet opens in a new tab with your Devnet address filled in."}</p>}
+            <div className="wallet-funding-links">
+              <button className="text-button" type="button" onClick={() => refresh((value) => value + 1)}>Check balance</button>
+              {initialScreen === "receive" && <button className="text-button" type="button" disabled={busy}
+                onClick={() => dialog.current?.close()}>Back to position</button>}
+            </div>
+          </div>
         </section> : screen === "send" ? <form onSubmit={quote} className="wallet-send">
           <label className="compose-label"><span>Recipient address</span><input name="recipient" required autoComplete="off" spellCheck={false} value={recipient}
             onChange={(event) => setRecipient(event.target.value)} placeholder="Solana address" maxLength={60}/></label>

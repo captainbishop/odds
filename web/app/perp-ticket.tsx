@@ -82,7 +82,7 @@ export function PerpTicket({ detail, book, now, openWallet, draft }: {
     {localPositionsEnabled ? <LocalPosition detail={detail} side={side} contracts={Number(size)} canQuote={exposure?.status === "ready" && Boolean(detail.rulesVersion)}
       now={now} openWallet={openWallet}/> : <>
       <p className="fine perp-footer">This preview uses the outcome order book. Public position signing and funded protection are pending.</p>
-      <button type="button" className="text-button perp-wallet" onClick={openWallet}>Open wallet</button>
+      <button type="button" className="text-button perp-wallet" onClick={openWallet}>Get test SOL</button>
     </>}
   </div>;
 }

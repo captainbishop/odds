@@ -92,6 +92,6 @@ export function LocalPosition({ detail, side, contracts, canQuote, now, openWall
           setRefresh((value) => value + 1);
         })}>Resend signed transaction</button>}
     </PositionReceipt>)}
-    <button type="button" className="text-button perp-wallet" onClick={openWallet}>Open wallet</button>
+    <button type="button" className="text-button perp-wallet" onClick={openWallet}>Get test SOL</button>
   </section>;
 }

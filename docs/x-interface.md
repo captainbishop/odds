@@ -28,7 +28,7 @@ Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `N
 
 ## Wallet
 
-Wallet opens from navigation or the trade ticket and stays inside the desk. It shows test SOL balance, a receive address, activity and a transfer review before signing. The test wallet is tied to the current browser and the selected network.
+Wallet opens from navigation and stays inside the desk. **Get test SOL** in the trade ticket opens Receive and keeps the draft open. On Devnet, the Solana faucet opens in a new tab with the wallet address and network filled in. Odds checks the balance when the user returns. Localnet requests test SOL directly from the validator. The test wallet is tied to the current browser and the selected network.
 
 ## Portfolio
 
