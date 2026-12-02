@@ -5,7 +5,7 @@
 <p align="center">
   <a href="web/"><img src="https://img.shields.io/badge/Next.js-16-0f1419?style=flat-square&amp;logo=next.js" alt="Next.js 16"></a>
   <a href="#integrations"><img src="https://img.shields.io/badge/Market%20data-Kalshi%20%2B%20Polymarket-0b79b8?style=flat-square" alt="Live Kalshi and Polymarket data"></a>
-  <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-sourced%20replies%20%2B%20trade%20drafts-0b79b8?style=flat-square" alt="Odds Agent sourced replies and private trade drafts"></a>
+  <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-mentions%20%2B%20private%20chat-0b79b8?style=flat-square" alt="Odds Agent mentions and private chat"></a>
   <a href="web/README.md#in-app-wallet"><img src="https://img.shields.io/badge/Wallet-in--app%20test%20SOL-0b79b8?style=flat-square" alt="In-app wallet for test SOL"></a>
   <a href="contracts/README.md#verify-locally"><img src="https://img.shields.io/badge/Solana%20settlement-local%20validator-6247aa?style=flat-square&amp;logo=solana" alt="Solana settlement verified on a local validator"></a>
 </p>
@@ -26,7 +26,7 @@ Odds puts live headlines, prediction-market activity and order review in one tim
 ## What works today
 
 - Open publisher profiles, follow their updates and discuss stories. Post a take, record a forecast or share a self-reported bet. Posts, follows, likes and bookmarks are stored in the current browser.
-- Tag @Odds for sourced analysis. Ask from a Home market card to bring its contract into a private long or short review. Watch markets in the Agent tab. A Kalshi rush requires at least 100 contracts in a completed hour and three times the median of the previous 12 hours.
+- Tag @Odds for sourced analysis or ask in private chat. Ask from a Home market card or in chat to bring its contract into a private long or short review. Track watched markets under Markets. A Kalshi rush requires at least 100 contracts in a completed hour and three times the median of the previous 12 hours.
 - Open a market beside its long and short ticket. The ticket walks visible reference depth, shows the estimated entry and stress-tests a price jump against your proposed margin and cost reserve.
 - Create a test wallet inside Odds. Copy its address, receive test SOL, review and sign a transfer, and see confirmed network activity. The key is stored in the current browser.
 

@@ -1,0 +1,102 @@
+"use client";
+
+import { ArrowUp, History, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { marketRef } from "../lib/community";
+import type { PositionDraft } from "../lib/position-intent";
+import type { Market } from "../lib/types";
+import { marketKey } from "../lib/types";
+import { OddsAnswer } from "./community";
+import { MarketPicker } from "./market-picker";
+import type { MarketChoice } from "./market-picker";
+import type { useAgentChat } from "./use-agent-chat";
+
+const suggestions = ["What moved this market?", "How does this market resolve?", "Open a short for 100 contracts"];
+
+export function AgentChat({ chat, markets, reviewPosition }: {
+  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void;
+}) {
+  const [input, setInput] = useState("");
+  const log = useRef<HTMLDivElement>(null);
+  const prompt = useRef<HTMLTextAreaElement>(null);
+  const historyMenu = useRef<HTMLDetailsElement>(null);
+  const active = chat.active;
+  const market = active?.context.market;
+  const story = active?.context.story;
+  const turns = active?.turns;
+  const busy = turns?.some((turn) => chat.pending.includes(turn.id)) ?? false;
+  const choices: MarketChoice[] = [...markets];
+  if (market && !choices.some((item) => marketKey(item) === marketKey(market))) choices.push(market);
+
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [turns]);
+
+  function send() {
+    if (chat.send(input)) {
+      setInput("");
+      prompt.current?.focus();
+    }
+  }
+
+  return <>
+    <header className="top-bar"><div className="top-heading">
+      <h1>Odds Agent</h1>
+      <div className="chat-controls">
+        {chat.history.some((conversation) => conversation.turns.length > 0) && <details className="chat-history" ref={historyMenu}>
+          <summary className="icon-button" aria-label="Chat history" title="Chat history"><History size={19}/></summary>
+          <div className="chat-history-menu">
+            {chat.history.filter((conversation) => conversation.turns.length > 0).map((conversation) => (
+              <button type="button" key={conversation.id} aria-current={active?.id === conversation.id ? "true" : undefined}
+                onClick={() => { chat.open(conversation.id); setInput(""); if (historyMenu.current) historyMenu.current.open = false; }}>
+                {conversation.turns[0].text}
+              </button>
+            ))}
+          </div>
+        </details>}
+        <button className="icon-button" type="button" aria-label="New chat" title="New chat" onClick={() => { chat.start(); setInput(""); prompt.current?.focus(); }}><Plus size={22}/></button>
+      </div>
+    </div></header>
+
+    <div className="chat-scroll" ref={log} role="log" aria-label="Private conversation">
+      <div className="chat-thread">
+        {!turns?.length && <div className="chat-empty">
+          <img src="/odds-mark.svg" alt="" width={56} height={56}/>
+          <h2>Ask Odds</h2>
+          <div className="chat-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => { setInput(text); prompt.current?.focus(); }}>{text}</button>)}</div>
+        </div>}
+        {turns?.map((turn) => <div className="chat-turn" key={turn.id}>
+          <div className="chat-user"><p>{turn.text}</p>{turn.context.market && <small>{turn.context.market.venue} · {turn.context.market.title}</small>}</div>
+          <div className="chat-answer">
+            <img src="/odds-mark.svg" alt="" width={29} height={29}/>
+            <div>
+              <span className="chat-author">Odds Agent</span>
+              {turn.reply?.kind === "answer" ? <OddsAnswer answer={turn.reply.value}/>
+                : turn.reply?.kind === "draft" ? <><p>Review current venue prices and your exposure before taking a position.</p>
+                  <button type="button" className="primary-button" onClick={() => {
+                    if (turn.reply?.kind === "draft") reviewPosition(turn.reply.value);
+                  }}>Review position</button></>
+                : turn.reply?.kind === "message" ? <p>{turn.reply.value}</p>
+                : chat.pending.includes(turn.id) ? <p className="muted">Checking evidence…</p>
+                : <><p>{turn.error ?? "The reply was interrupted."}</p>
+                  <button type="button" className="text-button" onClick={() => active && void chat.reply(active.id, turn)}>Retry reply</button></>}
+            </div>
+          </div>
+        </div>)}
+      </div>
+    </div>
+
+    <form className="chat-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
+      {story && <p className="fine chat-story">{story.source} · {story.title}</p>}
+      <MarketPicker label="Market context" value={market} markets={choices} onChange={(next) => chat.setMarket(next && marketRef(next))}/>
+      <div className="chat-input">
+        <textarea ref={prompt} rows={2} maxLength={500} aria-label="Ask Odds privately" placeholder="Ask Odds privately…" value={input}
+          onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
+          }}/>
+        <button type="submit" className="icon-button chat-send" aria-label="Send message" disabled={busy || !input.trim()}><ArrowUp size={20}/></button>
+      </div>
+      <p className="fine chat-privacy">Chat history stays in this browser.</p>
+    </form>
+  </>;
+}

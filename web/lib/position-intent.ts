@@ -8,7 +8,7 @@ export function positionIntent(text: string): PositionIntent | null {
   if (!mentionsOdds(text)) return null;
   const command = text.replace(/(?:^|[^\w@])@odds(?:agent)?\b/gi, " ").trim().replace(/^[,:\s]+/, "");
   const start = command.replace(/^(?:(?:can|could|would) you\s+|please\s+|help me\s+|i (?:want|would like) to\s+|i['’]d like to\s+)+/i, "");
-  if (/^(?:copy|mirror)\b/i.test(start)) return { kind: "copy" };
+  if (/^(?:copy(?:trade)?|mirror)\b/i.test(start)) return { kind: "copy" };
 
   const directions = [...new Set([...start.matchAll(/\b(long|short)\b/gi)].map((match) => match[1].toLowerCase()))];
   const units = [...start.matchAll(/([+-]?\d[\d,.]*)\s*[- ]?\s*(?:contracts?|units?)\b/gi)];

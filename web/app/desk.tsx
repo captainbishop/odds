@@ -13,6 +13,8 @@ import { marketRef } from "../lib/community";
 import type { Draft, Post } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { FeedPositionReview } from "./feed-position-review";
+import { AgentChat } from "./agent-chat";
+import { useAgentChat } from "./use-agent-chat";
 import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
 import type { AgentReply } from "../lib/odds-agent";
@@ -171,6 +173,7 @@ export function Desk() {
   const [composer, compose] = useState<ComposeRequest | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
+  const privateChat = useAgentChat();
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const feed = useRemote<Feed>("/api/feed", 45_000, revision);
@@ -296,6 +299,7 @@ export function Desk() {
     .find(({ url }) => url === storyId) : undefined;
   const threadPost = postId ? posts.find(({ id }) => id === postId) : undefined;
   const discussion = Boolean(storyId || postId);
+  const showingChat = view === "Agent" && !discussion;
   const threadReplies = discussion ? posts.filter((post) => storyId ? post.story?.url === storyId && !post.replyTo : post.replyTo === postId) : [];
   const ownPosts = posts.filter((post) => !post.replyTo && !post.story);
   const shownStories = view === "Bookmarks" ? bookmarks
@@ -309,7 +313,12 @@ export function Desk() {
     onSave={() => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items])}/>;
   const postRow = (post: Post) => <PostRow key={post.id} post={post} now={feed.received ?? Date.parse(post.createdAt)}
     liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}>
-    {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}/>}
+    {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}
+      continuePrivately={() => {
+        if (!post.agent) return;
+        privateChat.start({ market: post.market, story: post.story }, { text: post.body, answer: post.agent });
+        changeView("Agent");
+      }}/>}
   </PostRow>;
 
   return <div className="shell">
@@ -333,7 +342,7 @@ export function Desk() {
 
     {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/> : <>
-    <main id="main" className="center">
+    <main id="main" className={showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
         <SocialHeader title="Post" back={backSocial}/>
         {threadStory ? row(threadStory) : threadPost ? postRow(threadPost) : <p role="status" className="empty">{feed.loading ? "Loading post…" : "This post is unavailable in this browser."}</p>}
@@ -350,32 +359,7 @@ export function Desk() {
           {publisher ? !allStories.some((story) => story.source === publisher) && <p className="empty">{feed.loading ? "Loading posts…" : "No current posts from this publisher."}</p>
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
-      </> : view === "Agent" ? <>
-        <header className="top-bar"><div className="top-heading"><h1>Odds Agent</h1></div></header>
-        <section className="agent-intro">
-          <Mark size={44}/>
-          <h2>Ask about a market</h2>
-          <p className="muted">Tag @Odds in a post or reply. Attach a market and ask what moved, how it resolves, or what a jump would do to a position.</p>
-          <button className="primary-button" onClick={() => compose({ type: "Post", prompt: "@Odds " })}>Ask @Odds</button>
-        </section>
-        <h2 className="social-tab">Watching</h2>
-        {watching.length === 0 && <p className="empty">Watch a market to see it here and check for new signals.</p>}
-        {watching.map((saved) => {
-          const item = allMarkets.find((candidate) => marketKey(candidate) === marketKey(saved));
-          const signal = currentSignals.get(saved.id);
-          return <div className="watch-row" key={marketKey(saved)}>
-            {item ? <MarketRow market={item} view={view} open={open} signal={signal}/> : <MarketLink market={saved} view={view} open={open} className="market-row">
-              <span><small>{saved.venue}</small><strong>{saved.title}</strong>
-                {signal && <small className="rush-label">Volume rush · {count.format(signal.ratio)}× baseline</small>}
-              </span></MarketLink>}
-            <button type="button" className="text-button" onClick={() => toggleWatch(saved)} aria-label={"Unwatch " + saved.title}>Unwatch</button>
-          </div>;
-        })}
-        <h2 className="social-tab">Current signals</h2>
-        {discoveries.filter((item) => currentSignals.has(item.id)).slice(0, 5).map((item) =>
-          <AgentRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
-        {!discoveries.some((item) => currentSignals.has(item.id)) && <p className="empty">{signals.loading ? "Checking venue activity…" : signals.error ? "Venue signals are temporarily unavailable." : "No current volume rush met the threshold."}</p>}
-      </> : <>
+      </> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : <>
         <header className="top-bar">
           <div className="top-heading"><h1>{view}</h1><button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme} onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button></div>
           {view === "Home" && <div className="tabs" aria-label="Home timeline">
@@ -391,6 +375,21 @@ export function Desk() {
           {ownPosts.slice(0, 8).map(postRow)}
         </>}
         {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
+        {view === "Markets" && <details className="watchlist">
+          <summary>Watching{watching.length > 0 && " (" + watching.length + ")"}</summary>
+          {watching.length === 0 && <p className="empty">Watch a market to track it here.</p>}
+          {watching.map((saved) => {
+            const item = allMarkets.find((candidate) => marketKey(candidate) === marketKey(saved));
+            const signal = currentSignals.get(saved.id);
+            return <div className="watch-row" key={marketKey(saved)}>
+              {item ? <MarketRow market={item} view={view} open={open} signal={signal}/> : <MarketLink market={saved} view={view} open={open} className="market-row">
+                <span><small>{saved.venue}</small><strong>{saved.title}</strong>
+                  {signal && <small className="rush-label">Volume rush · {count.format(signal.ratio)}× baseline</small>}
+                </span></MarketLink>}
+              <button type="button" className="text-button" onClick={() => toggleWatch(saved)} aria-label={"Unwatch " + saved.title}>Unwatch</button>
+            </div>;
+          })}
+        </details>}
         {(view === "Explore" || view === "Markets") && <div className="topics" aria-label="Categories">
           {categories.filter((item) => view === "Explore" || item === "All" || allMarkets.some((contract) => contract.category === item)).map((item) =>
             <button key={item} aria-pressed={topic === item} onClick={() => setTopic(item)}>{item}</button>
@@ -413,7 +412,7 @@ export function Desk() {
       </>}
     </main>
 
-    <aside className="rail" aria-label="Discover">
+    {!showingChat && <aside className="rail" aria-label="Discover">
       <div className="rail-inner">
         <SearchForm submit={search}/>
         <section className="happening" aria-labelledby="happening">
@@ -424,7 +423,7 @@ export function Desk() {
         </section>
         {feed.value && <SourceStatus feed={feed.value} localError={feed.error}/>}
       </div>
-    </aside>
+    </aside>}
     </>}
     {composer && <Composer key={composer.story?.url ?? composer.replyTo ?? composer.market?.id ?? "new"}
       request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft}/>}

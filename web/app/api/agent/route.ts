@@ -4,7 +4,7 @@ import { readNews } from "../../../lib/news";
 import { httpsLink } from "../../../lib/upstream";
 
 export async function POST(request: Request) {
-  let input: { prompt?: unknown; market?: { venue?: unknown; id?: unknown }; story?: unknown } | null = null;
+  let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown }; story?: unknown } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
     if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
@@ -15,8 +15,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "Enter a valid prompt." }, { status: 400 });
   }
   const prompt = input?.prompt;
-  if (typeof prompt !== "string" || prompt.length > 500 || !mentionsOdds(prompt)) {
-    return Response.json({ error: "Tag @Odds in a post of up to 500 characters." }, { status: 400 });
+  const privateChat = input?.mode === "private";
+  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 500 || (!privateChat && !mentionsOdds(prompt))) {
+    const error = privateChat ? "Enter a message of up to 500 characters." : "Tag @Odds in a post of up to 500 characters.";
+    return Response.json({ error }, { status: 400 });
   }
   const { id, venue } = input?.market ?? {};
   const storyUrl = httpsLink(input?.story);

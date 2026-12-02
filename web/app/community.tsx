@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { marketRef, validateDraft } from "../lib/community";
 import { positionIntent } from "../lib/position-intent";
+import type { AgentReply } from "../lib/odds-agent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Draft, MarketRef, Post, PostContext, PostType } from "../lib/community";
 import type { Market, MarketDetail } from "../lib/types";
@@ -143,15 +144,22 @@ export function PostRow({ post, now, liked, toggleLike, thread, openMarket, chil
   </article>;
 }
 
-export function AgentThreadReply({ post, asking, retry }: { post: Post; asking: boolean; retry: () => void }) {
+export function OddsAnswer({ answer }: { answer: AgentReply }) {
+  return <>
+    <strong>{answer.title}</strong>
+    <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>
+    {answer.evidence.map(({ label, url }, index) => <a className="outbound" key={index} href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={13}/></a>)}
+  </>;
+}
+
+export function AgentThreadReply({ post, asking, retry, continuePrivately }: {
+  post: Post; asking: boolean; retry: () => void; continuePrivately: () => void;
+}) {
   return <aside className="agent-reply" aria-label="Odds Agent reply">
     <div className="post-meta"><Radio size={16}/><strong>Odds Agent</strong></div>
-    {post.agent ? <>
-      <strong>{post.agent.title}</strong>
-      <ul>{post.agent.points.map((point) => <li key={point}>{point}</li>)}</ul>
-      {post.agent.evidence.map(({ label, url }) => <a className="outbound" key={label + url} href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={13}/></a>)}
-    </> : asking ? <p className="fine" role="status">Checking the available evidence…</p>
+    {post.agent ? <OddsAnswer answer={post.agent}/> : asking ? <p className="fine" role="status">Checking the available evidence…</p>
       : <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>}
+    {post.agent && <button className="text-button agent-continue" type="button" onClick={continuePrivately}>Continue privately</button>}
   </aside>;
 }
 
