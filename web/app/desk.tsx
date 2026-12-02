@@ -9,7 +9,10 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, Story, VolumeSignal } from "../lib/types";
 import { marketKey } from "../lib/types";
+import { marketRef } from "../lib/community";
 import type { Draft, Post } from "../lib/community";
+import type { PositionDraft } from "../lib/position-intent";
+import { FeedPositionReview } from "./feed-position-review";
 import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
 import type { AgentReply } from "../lib/odds-agent";
@@ -104,6 +107,7 @@ function StoryRow({ story, now, liked, saved, followed, onLike, onSave, onFollow
 }
 
 type MarketTarget = { market: Market; view: View; open: (market: Market) => void; signal?: VolumeSignal };
+type AskMarket = { askMarket?: (market: Market) => void };
 
 function MarketLink({ market, view, open, className, children }: MarketTarget & { className: string; children: ReactNode }) {
   function follow(event: MouseEvent<HTMLAnchorElement>) {
@@ -114,8 +118,8 @@ function MarketLink({ market, view, open, className, children }: MarketTarget & 
   return <a className={className} href={pagePath({ view, market })} onClick={follow}>{children}</a>;
 }
 
-function MarketRow({ market, view, open, signal }: MarketTarget) {
-  return <MarketLink market={market} view={view} open={open} className="market-row">
+function MarketRow({ market, view, open, signal, askMarket }: MarketTarget & AskMarket) {
+  const row = <MarketLink market={market} view={view} open={open} className="market-row">
     <span>
       <small>{market.category} · {market.venue}</small><strong>{market.title}</strong>
       {signal ? <small className="rush-label"><Radio size={12}/> Volume rush · {count.format(signal.ratio)}× baseline</small>
@@ -123,9 +127,12 @@ function MarketRow({ market, view, open, signal }: MarketTarget) {
     </span>
     <span className="row-price"><strong>{cents(market.price)}</strong><small>{market.outcome}</small></span>
   </MarketLink>;
+  return askMarket ? <div className="discover-market">{row}
+    <button type="button" className="icon-button" aria-label={"Ask Odds about " + market.title} title="Ask @Odds" onClick={() => askMarket(market)}><Radio size={16}/></button>
+  </div> : row;
 }
 
-function AgentRow({ market, view, open, signal }: MarketTarget) {
+function AgentRow({ market, view, open, signal, askMarket }: MarketTarget & AskMarket) {
   return <article className="timeline-row agent">
     <Mark size={40} />
     <div className="post-body">
@@ -137,6 +144,7 @@ function AgentRow({ market, view, open, signal }: MarketTarget) {
         <span><small>{market.venue} · {market.category}</small><strong>{market.title}</strong></span>
         <span className="post-market-price">{cents(market.price)}<ChevronRight size={19}/></span>
       </MarketLink>
+      {askMarket && <button className="text-button market-ask" type="button" onClick={() => askMarket(market)}><Radio size={15}/> Ask @Odds</button>}
     </div>
   </article>;
 }
@@ -162,6 +170,7 @@ export function Desk() {
   const [posts, setPosts] = useLocal("odds.posts", noPosts);
   const [composer, compose] = useState<ComposeRequest | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const feed = useRemote<Feed>("/api/feed", 45_000, revision);
@@ -232,6 +241,9 @@ export function Desk() {
   }
   function toggleFollow(source: string) {
     setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
+  }
+  function askMarket(item: Market) {
+    compose({ type: "Post", market: marketRef(item), prompt: "@Odds " });
   }
   function toggleWatch(item: Market) {
     setWatching((items) => items.some((entry) => marketKey(entry) === marketKey(item))
@@ -393,8 +405,8 @@ export function Desk() {
         </>}
         {view !== "Markets" && <>
           {view === "Explore" && !feed.loading && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
-          {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)}/>} {row(story)}</Fragment>)}
-          {homeNews.length < 2 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)}/>}
+          {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>} {row(story)}</Fragment>)}
+          {homeNews.length < 2 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>}
           {homeNews.length === 0 && (view === "Bookmarks" || (!feed.loading && !feed.error)) &&
             <p className="empty">{view === "Bookmarks" ? "Bookmark a headline to find it here." : view === "Home" && tab === "Following" ? "Follow a publisher from a headline to build this timeline." : "No headlines found."}</p>}
         </>}
@@ -406,7 +418,7 @@ export function Desk() {
         <SearchForm submit={search}/>
         <section className="happening" aria-labelledby="happening">
           <h2 id="happening">What’s happening</h2>
-          {discoveries.slice(0, 5).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
+          {discoveries.slice(0, 5).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)} askMarket={view === "Home" ? askMarket : undefined}/>)}
           {allMarkets.length === 0 && <p className="empty compact-empty">{feed.loading ? "Loading markets…" : "Markets unavailable."}</p>}
           {allMarkets.length > 0 && <button className="show-market" onClick={() => changeView("Markets")}>Show more markets</button>}
         </section>
@@ -415,7 +427,9 @@ export function Desk() {
     </aside>
     </>}
     {composer && <Composer key={composer.story?.url ?? composer.replyTo ?? composer.market?.id ?? "new"}
-      request={composer} markets={allMarkets} close={() => compose(null)} submit={publish}/>}
+      request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft}/>}
+    {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)}
+      watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/>}
     {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
   </div>;
 }

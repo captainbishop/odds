@@ -120,7 +120,7 @@ export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatc
       </section>
     </>}
     </main>
-    {detail && <aside className="trade-rail" id="trade-ticket" aria-labelledby="trade-heading">
+    {detail && <aside className="trade-rail" id="trade-ticket" aria-label="Trade odds">
       <PerpTicket detail={detail} book={book} now={now} openWallet={openWallet}/>
     </aside>}
   </>;

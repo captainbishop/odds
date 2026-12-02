@@ -12,7 +12,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "check:references": "node ../scripts/check-references.mjs",
-    "test": "node --disable-warning=ExperimentalWarning --test ../test/market-review.test.mjs ../test/odds-agent.test.mjs ../test/wallet.test.mjs"
+    "test": "node --disable-warning=ExperimentalWarning --test ../test/market-review.test.mjs ../test/odds-agent.test.mjs ../test/wallet.test.mjs ../test/position-intent.test.mjs"
   },
   "dependencies": {
     "@solana-program/system": "0.16.0",

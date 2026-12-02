@@ -4,6 +4,8 @@ import { ArrowLeft, ExternalLink, Heart, MessageCircle, Radio, X } from "lucide-
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { marketRef, validateDraft } from "../lib/community";
+import { positionIntent } from "../lib/position-intent";
+import type { PositionDraft } from "../lib/position-intent";
 import type { Draft, MarketRef, Post, PostContext, PostType } from "../lib/community";
 import type { Market, MarketDetail } from "../lib/types";
 import { marketKey } from "../lib/types";
@@ -16,8 +18,9 @@ export type ComposeRequest = PostContext & { type: PostType; prompt?: string };
 
 const types: PostType[] = ["Post", "Forecast", "Bet"];
 
-export function Composer({ request, markets, close, submit }: {
+export function Composer({ request, markets, close, submit, reviewPosition }: {
   request: ComposeRequest; markets: Market[]; close: () => void; submit: (draft: Draft) => void;
+  reviewPosition: (draft: PositionDraft) => void;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [type, setType] = useState(request.type);
@@ -35,10 +38,24 @@ export function Composer({ request, markets, close, submit }: {
     ? "/api/market?" + new URLSearchParams({ venue: market.venue, id: market.id })
     : null, 60_000);
   const rulesVersion = detail.error ? undefined : detail.value?.rulesVersion;
+  const intent = type === "Post" ? positionIntent(body) : null;
 
   useEffect(() => { panel.current?.showModal(); }, []);
   function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (intent) {
+      if (intent.kind === "copy") {
+        setError("Copying requires a verified fill attached to the post. You can ask to review a new position for this market.");
+        return;
+      }
+      if (!market) {
+        setError("Attach the market you want to trade.");
+        return;
+      }
+      panel.current?.close();
+      reviewPosition({ market: marketRef(market), side: intent.side, contracts: intent.contracts });
+      return;
+    }
     const attachment = market && type !== "Post" ? {
       market: marketRef(market), rulesVersion,
       ...(type === "Forecast" ? { probability: probability === "" ? undefined : Number(probability) }
@@ -64,11 +81,11 @@ export function Composer({ request, markets, close, submit }: {
         {types.map((item) => <button type="button" key={item} aria-pressed={type === item} onClick={() => { setType(item); setError(null); }}>{item}</button>)}
       </div>
       <label className="compose-label"><span>{type === "Post" ? "Post" : "Your thesis (optional)"}</span>
-        <textarea autoComplete="off" name="body" value={body} maxLength={500} rows={3} placeholder="What are you seeing?" onChange={(event) => setBody(event.target.value)}/>
+        <textarea autoComplete="off" name="body" value={body} maxLength={500} rows={3} placeholder="What are you seeing?" onChange={(event) => { setBody(event.target.value); setError(null); }}/>
       </label>
       <div className="mention-bar">
         <button type="button" className="text-button" onClick={() => setBody((value) => (value ? value.trimEnd() + " " : "") + "@Odds ")}>Tag @Odds</button>
-        <span className="fine">Ask for a thesis, rules, or trade risk</span>
+        <span className="fine">{type === "Post" ? (market ? "Try “@Odds open a short for 100 contracts”" : "Ask for a thesis or attach a market to draft a position.") : "Ask for a thesis, rules, or trade risk."}</span>
       </div>
       {(market || type !== "Post" || choices.size > 0) && <MarketPicker
         label={type === "Post" ? "Attach a market (optional)" : "Market"} markets={[...choices.values()]} value={market}
@@ -89,7 +106,11 @@ export function Composer({ request, markets, close, submit }: {
       {market && type !== "Post" && <p className="fine" role="status">{detail.error ? "Couldn’t verify the current rules. Choose another market or wait for refresh."
         : rulesVersion ? "This post records the current version of the venue rules." : "Checking venue rules…"}</p>}
       {error && <p className="compose-error" role="alert">{error}</p>}
-      <div className="compose-foot"><span>Saved in this browser</span><button className="primary-button" type="submit">{type === "Forecast" ? "Post forecast" : type === "Bet" ? "Share bet" : request.replyTo || request.story ? "Reply" : "Post"}</button></div>
+      <div className="compose-foot">
+        <span>{intent ? "Private draft" : "Saved in this browser"}</span>
+        <button className="primary-button" type="submit">{intent ? (intent.kind === "copy" ? "Check receipt" : "Review position")
+          : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Share bet" : request.replyTo || request.story ? "Reply" : "Post"}</button>
+      </div>
     </form>
   </dialog>;
 }

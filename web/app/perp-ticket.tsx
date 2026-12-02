@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowDownRight, ArrowUpRight, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import type { PositionDraft } from "../lib/position-intent";
 import { previewMargin, reviewDepth } from "../lib/review";
 import type { MarketDetail } from "../lib/types";
 import { cents, clock, money } from "./display";
@@ -14,47 +15,50 @@ const blocked = {
   crossed: "Waiting for the venue to return a consistent order book.",
 };
 
-export function PerpTicket({ detail, book, now, openWallet }: {
+export function PerpTicket({ detail, book, now, openWallet, draft }: {
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
   openWallet: () => void;
+  draft?: PositionDraft;
 }) {
-  const [side, setSide] = useState<"up" | "down">("up");
-  const [size, setSize] = useState("100");
+  const stressHeading = useId();
+  const [side, setSide] = useState<"up" | "down" | null>(draft ? draft.side : "up");
+  const [size, setSize] = useState(draft ? draft.contracts?.toString() ?? "" : "100");
   const [margin, setMargin] = useState("");
   const [stress, setStress] = useState<number | null>(null);
   const [costReserve, setCostReserve] = useState("");
   const stressMark = stress ?? (side === "up" ? 0 : 100);
-  const exposure = reviewDepth(book, side, Number(size), now);
-  const payout = exposure.status === "ready" && detail.rules
+  const exposure = side ? reviewDepth(book, side, Number(size), now) : null;
+  const payout = exposure?.status === "ready" && detail.rules && side
     ? previewMargin(exposure, side, Number(size), stressMark / 100, Number(margin), Number(costReserve))
     : null;
   function chooseSide(next: "up" | "down") { setSide(next); setStress(null); }
 
   return <div className="perp-ticket">
     <div className="perp-heading">
-      <h2 id="trade-heading">Trade odds</h2><span>Preview</span>
+      <h2>Trade odds</h2><span>Preview</span>
     </div>
     <p className="fine">{detail.market.outcome} · {detail.market.venue} reference market</p>
     <div className="side-toggle perp-side" aria-label="Position direction">
       <button type="button" aria-pressed={side === "up"} onClick={() => chooseSide("up")}><ArrowUpRight size={17}/> Long</button>
       <button type="button" aria-pressed={side === "down"} onClick={() => chooseSide("down")}><ArrowDownRight size={17}/> Short</button>
     </div>
-    <p className="fine perp-side-hint">{side === "up" ? "Gain when the outcome price rises." : "Gain when the outcome price falls."}</p>
+    <p className="fine perp-side-hint">{side === "up" ? "Gain when the outcome price rises." : side === "down" ? "Gain when the outcome price falls." : "Choose the direction you want to review."}</p>
     <label className="perp-input">
       <span>Contracts</span>
       <input type="number" name="contracts" autoComplete="off" inputMode="numeric" min="1" max="100000" step="1" value={size} onChange={(event) => setSize(event.target.value)} />
     </label>
     {!detail.rules ? <p className="perp-blocked" role="status">Waiting for the venue’s resolution rules.</p>
+      : !exposure ? null
       : exposure.status !== "ready" ? <p className="perp-blocked" role="status">{blocked[exposure.status]}</p>
       : <>
         <dl className="ticket perp-breakdown">
           <div><dt>Estimated reference entry</dt><dd>{cents(exposure.average)}</dd></div>
           <div><dt>Last price level used</dt><dd>{cents(exposure.limit)}</dd></div>
         </dl>
-        <section className="perp-risk" aria-labelledby="stress-heading">
-          <h3 id="stress-heading"><ShieldCheck size={17}/> Liquidation stress test</h3>
+        <section className="perp-risk" aria-labelledby={stressHeading}>
+          <h3 id={stressHeading}><ShieldCheck size={17}/> Liquidation stress test</h3>
           <label className="perp-range">
             <span>Scenario mark <strong>{cents(stressMark / 100)}</strong></span>
             <input type="range" min="0" max="100" value={stressMark} onChange={(event) => setStress(Number(event.target.value))}/>

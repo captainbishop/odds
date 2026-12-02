@@ -10,7 +10,7 @@ Publisher profiles show source posts and a follow control. Your profile shows po
 
 ## Market and agent
 
-The market screen keeps the chart, book and settlement evidence together. On desktop the odds-perp preview sits alongside them. On smaller screens **Trade odds** jumps to the ticket. Tag **@Odds** in a post or reply to ask about a price move, a market’s resolution, its depth or the loss on a jump. The reply cites the venue and named sources. **Watch** adds a market to the Agent tab, where available venue signals appear with the exact contract.
+The market screen keeps the chart, book and settlement evidence together. On desktop the odds-perp preview sits alongside them. On smaller screens **Trade odds** jumps to the ticket. Tag **@Odds** in a post or reply to ask about a price move, a market’s resolution, its depth or the loss on a jump. The reply cites the venue and named sources. Use **Ask @Odds** on a Home market card to attach its exact contract. A command such as “@Odds open a short for 100 contracts” sends the direction and size to a private position review on Home. Review reads the venue’s current rules and reference depth. **Watch market** adds the market to the Agent tab. Requests to copy require a verified fill. Trade execution and shared receipts are pending.
 
 ## Wallet
 
