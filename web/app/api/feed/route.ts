@@ -2,8 +2,12 @@ import { readMarkets } from "../../../lib/markets";
 import { readNews } from "../../../lib/news";
 import type { Feed } from "../../../lib/types";
 
-export async function GET() {
-  const [venues, publishers] = await Promise.all([readMarkets(), readNews()]);
+export async function GET(request: Request) {
+  const section = new URL(request.url).searchParams.get("section");
+  const [venues, publishers] = await Promise.all([
+    section === "headlines" ? [] : readMarkets(),
+    section === "markets" ? [] : readNews(),
+  ]);
   const seen = new Set<string>();
   const stories = publishers.flatMap((source) => source.items)
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))

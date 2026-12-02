@@ -7,6 +7,7 @@ import type { PortfolioRow } from "../lib/portfolio";
 import { findHeadlineMarkets, isHolding, readOpenHoldings } from "../lib/portfolio-agent";
 import type { Story } from "../lib/types";
 import { marketKey } from "../lib/types";
+import { LoadingRows } from "./loading-shapes";
 
 export function StoryMarkets({ story, wallet, openPosition, askPositions }: {
   story: Story; wallet: string; openPosition: (market: MarketMatch) => void; askPositions: () => void;
@@ -58,7 +59,7 @@ export function StoryMarkets({ story, wallet, openPosition, askPositions }: {
     {unavailable ? <p className="fine" role="status">Market search is unavailable. <button className="text-button" type="button" onClick={() => {
       setError(false); setLookup(null); retry((prior) => prior + 1);
     }}>Try again</button></p>
-      : !lookup ? <p className="fine" role="status">Checking Kalshi and Polymarket…</p>
+      : !lookup ? <LoadingRows label="Checking Kalshi and Polymarket" kind="market" count={2}/>
       : !foundMarkets ? <p className="fine" role="status">{lookup.title}.</p>
       : <ul>{lookup.markets?.map((market) => <li key={marketKey(market)}>
         <div><small>{market.venue} · {market.outcome}</small><strong>{market.title}</strong></div>

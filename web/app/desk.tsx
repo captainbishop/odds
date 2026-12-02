@@ -15,6 +15,7 @@ import type { PositionDraft } from "../lib/position-intent";
 import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
+import { LoadingArticle, LoadingRows } from "./loading-shapes";
 import { useAgentChat } from "./use-agent-chat";
 import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -150,7 +151,7 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
     <h2 id="story-title">{story.title}</h2>
     {article.value ? <div className="story-text">{article.value.map(renderStoryText)}</div> : <>
       {story.excerpt && <p className="story-excerpt">{story.excerpt}</p>}
-      {story.fullTextAvailable && !article.error ? <p className="fine" role="status">Loading full article…</p> : <div className="story-source-actions">
+      {story.fullTextAvailable && !article.error ? <LoadingArticle kind="body"/> : <div className="story-source-actions">
         <a className="story-source" href={story.url} target="_blank" rel="noreferrer">Read full story at {story.source}<ExternalLink size={15}/></a>
         {article.error && <button className="text-button" type="button" onClick={() => retry((value) => value + 1)}>Try loading in Odds again</button>}
       </div>}
@@ -221,7 +222,8 @@ export function Desk() {
   const [topic, setTopic] = useState("All");
   const [query, setQuery] = useState("");
   const [marketFilters, setMarketFilters] = useState(defaultMarketFilters);
-  const [revision, setRevision] = useState(0);
+  const [newsRevision, retryNews] = useState(0);
+  const [marketRevision, retryMarkets] = useState(0);
   const [theme, setTheme] = useLocal("odds.appearance", "System");
   const [following, setFollowing] = useLocal("odds.following", noFollows);
   const [bookmarks, setBookmarks] = useLocal("odds.bookmarks", noBookmarks);
@@ -234,10 +236,11 @@ export function Desk() {
   const privateChat = useAgentChat(polyWallet);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
-  const feed = useRemote<Feed>("/api/feed", 45_000, revision);
+  const headlines = useRemote<Feed>("/api/feed?section=headlines", 45_000, newsRevision);
+  const marketFeed = useRemote<Feed>("/api/feed?section=markets", 45_000, marketRevision);
   const watchedKalshi = watching.filter(({ venue }) => venue === "Kalshi").map(({ id }) => id);
   const signalUrl = "/api/signals" + (watchedKalshi.length ? "?" + new URLSearchParams(watchedKalshi.map((id) => ["watch", id])).toString() : "");
-  const signals = useRemote<VolumeSignal[]>(feed.value ? signalUrl : null, 60_000, revision);
+  const signals = useRemote<VolumeSignal[]>(marketFeed.value ? signalUrl : null, 60_000, marketRevision);
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
   const { view, market, publisher, story: storyId, post: postId } = location;
@@ -345,11 +348,11 @@ export function Desk() {
     setTopic("All");
   }
 
-  const observedAt = Math.max(feed.received ?? 0, signals.received ?? 0);
+  const observedAt = Math.max(marketFeed.received ?? 0, signals.received ?? 0);
   const currentSignals = new Map((signals.error ? [] : signals.value ?? [])
     .filter(({ end }) => observedAt - end * 1000 < 7_200_000)
     .map((signal) => [signal.id, signal]));
-  const allMarkets = leadMarkets(feed.value?.markets ?? []);
+  const allMarkets = leadMarkets(marketFeed.value?.markets ?? []);
   const listed = leadMarkets(directory.loaded.flatMap((page) => page.markets));
   const eventKey = (item: Market) => item.venue + ":" + item.eventId;
   const listedByEvent = new Map(listed.map((item) => [eventKey(item), item]));
@@ -358,13 +361,14 @@ export function Desk() {
     const key = eventKey(item);
     if (!catalogMarkets.has(key)) catalogMarkets.set(key, listedByEvent.get(key) ?? item);
   }
-  const catalogCards = Object.assign({}, feed.value?.marketCards, ...directory.loaded.map((page) => page.cards));
+  const catalogCards = Object.assign({}, marketFeed.value?.marketCards, ...directory.loaded.map((page) => page.cards));
   const discoveries = [...allMarkets].sort((a, b) =>
     (currentSignals.get(b.id)?.ratio ?? 0) - (currentSignals.get(a.id)?.ratio ?? 0));
   const normalized = query.toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(normalized);
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
-  const allStories = feed.value?.stories ?? [];
+  const allStories = headlines.value?.stories ?? [];
+  const sources = [...(marketFeed.value?.sources ?? []), ...(headlines.value?.sources ?? [])];
   const threadStory = storyId ? allStories.find(({ url }) => url === storyId) ?? (openedStory?.url === storyId ? openedStory :
     bookmarks.find(({ url }) => url === storyId) ?? posts.find(({ story }) => story?.url === storyId)?.story) : undefined;
   const threadPost = postId ? posts.find(({ id }) => id === postId) : undefined;
@@ -383,9 +387,9 @@ export function Desk() {
     profile: () => openProfile(story.source), onLike: () => toggleLike(story.url), onFollow: () => toggleFollow(story.source),
     onSave: () => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items]),
   });
-  const row = (story: Story) => <StoryRow key={story.url} story={story} now={feed.received ?? Date.parse(story.publishedAt)}
+  const row = (story: Story) => <StoryRow key={story.url} story={story} now={headlines.received ?? Date.parse(story.publishedAt)}
     {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
-  const postRow = (post: Post) => <PostRow key={post.id} post={post} now={feed.received ?? Date.parse(post.createdAt)}
+  const postRow = (post: Post) => <PostRow key={post.id} post={post} now={headlines.received ?? Date.parse(post.createdAt)}
     liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}>
     {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}
       continuePrivately={() => {
@@ -434,8 +438,8 @@ export function Desk() {
           {postRow(threadPost)}
           <div className="inline-compose"><button type="button" className="text-button"
             onClick={() => compose({ type: "Post", replyTo: threadPost.id, story: threadPost.story, market: threadPost.market })}>Reply</button></div>
-        </> : <p role="status" className="empty">{storyId ? feed.loading ? "Loading story…" : "This headline is no longer available here."
-          : "This post is unavailable in this browser."}</p>}
+        </> : storyId && headlines.loading ? <LoadingArticle kind="story"/>
+          : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable in this browser."}</p>}
         {threadReplies.map(postRow)}
       </> : view === "Profile" ? <>
         <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
@@ -443,7 +447,8 @@ export function Desk() {
           toggleFollow={() => { if (publisher) toggleFollow(publisher); }} following={following} open={openProfile}
           openPortfolio={() => changeView("Portfolio")}>
           {publisher ? allStories.filter((story) => story.source === publisher).map(row) : posts.map(postRow)}
-          {publisher ? !allStories.some((story) => story.source === publisher) && <p className="empty">{feed.loading ? "Loading posts…" : "No current posts from this publisher."}</p>
+          {publisher ? !allStories.some((story) => story.source === publisher) && (headlines.loading
+            ? <LoadingRows label="Loading publisher posts" kind="timeline" count={3}/> : <p className="empty">No current posts from this publisher.</p>)
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Profile")} onOpen={open}
@@ -454,7 +459,7 @@ export function Desk() {
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
           href={(item) => pagePath({ view, market: item })} onReview={(item, side) => setPositionDraft({ market: marketRef(item), side, contracts: null })}
-          loading={directory.loading && !catalogMarkets.size}>
+          loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size}>
           {themeButton}
         </MarketCatalog>
         {!marketFilters.watching && <div className="catalog-pagination">
@@ -483,16 +488,16 @@ export function Desk() {
         {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
         {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
           selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
-        {view !== "Bookmarks" && feed.loading && <p className="empty" role="status">Loading headlines and markets…</p>}
-        {view !== "Bookmarks" && feed.error && <p className="notice" role="status">{feed.error} <button className="text-button" onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
+        {view !== "Bookmarks" && headlines.error && <p className="notice" role="status">Headlines couldn’t refresh. <button className="text-button" onClick={() => retryNews((value) => value + 1)}>Retry</button></p>}
         {view === "Explore" && (query || topic !== "All") && shownMarkets.length > 0 && <>
           <h2 className="feed-label">Markets</h2>
           {shownMarkets.slice(0, 4).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
         </>}
-        {view === "Explore" && !feed.loading && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
+        {view === "Explore" && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
+        {view !== "Bookmarks" && headlines.loading && <LoadingRows label="Loading headlines" kind="timeline" count={4}/>}
         {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>} {row(story)}</Fragment>)}
-        {homeNews.length < 2 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>}
-        {homeNews.length === 0 && (view === "Bookmarks" || (!feed.loading && !feed.error)) &&
+        {homeNews.length < 2 && !headlines.loading && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>}
+        {homeNews.length === 0 && (view === "Bookmarks" || (!headlines.loading && !headlines.error)) &&
           <p className="empty">{view === "Bookmarks" ? "Bookmark a headline to find it here." : view === "Home" && tab === "Following" ? "Follow a publisher from a headline to build this timeline." : "No headlines found."}</p>}
       </>}
     </main>
@@ -503,10 +508,11 @@ export function Desk() {
         <section className="happening" aria-labelledby="happening">
           <h2 id="happening">What’s happening</h2>
           {discoveries.slice(0, 5).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)} askMarket={view === "Home" ? askMarket : undefined}/>)}
-          {allMarkets.length === 0 && <p className="empty compact-empty">{feed.loading ? "Loading markets…" : "Markets unavailable."}</p>}
+          {allMarkets.length === 0 && (marketFeed.loading ? <LoadingRows label="Loading market activity" kind="market" count={3}/>
+            : <p className="empty compact-empty">Markets unavailable. {marketFeed.error && <button type="button" className="text-button" onClick={() => retryMarkets((value) => value + 1)}>Retry</button>}</p>)}
           {allMarkets.length > 0 && <button className="show-market" onClick={() => changeView("Markets")}>Show more markets</button>}
         </section>
-        {feed.value && <SourceStatus sources={feed.value.sources} localError={feed.error}/>}
+        {sources.length > 0 && <SourceStatus sources={sources} localError={(headlines.value && headlines.error) || (marketFeed.value && marketFeed.error)}/>}
       </div>
     </aside>}
     </>}

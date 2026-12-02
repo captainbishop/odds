@@ -180,6 +180,34 @@ h1, h2, h3, p, figure { margin: 0; }
 .story-text blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--outline); }
 .story-text table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .story-text :is(th, td) { padding: 5px; border: 1px solid var(--outline); text-align: start; }
+.loading-announcement { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.loading-rows, .loading-article, .loading-catalog { --loading-fill: color-mix(in srgb, var(--line) 70%, var(--soft)); }
+.loading-piece, .loading-reactions i { display: block; background: var(--loading-fill); border-radius: 5px; }
+.loading-avatar { height: 40px; width: 40px; border-radius: 50%; }
+.loading-post { padding-block: 13px 6px; }
+.loading-lines { display: grid; align-content: start; gap: 7px; min-width: 0; }
+.loading-meta { width: min(106px, 45%); height: 10px; }
+.loading-line { width: 92%; height: 13px; }
+.loading-short { width: 60%; }
+.loading-post:nth-child(even) .loading-line:not(.loading-short) { width: 78%; }
+.loading-post:nth-child(even) .loading-short { width: 48%; }
+.loading-reactions { display: flex; align-items: center; gap: 26px; min-height: 32px; }
+.loading-reactions i { width: 13px; height: 13px; border-radius: 50%; }
+.loading-market-row .loading-lines { flex: 1; }
+.loading-price { width: 30px; height: 16px; }
+.story-markets .loading-market-row { padding-inline: 0; }
+.loading-article { padding: 21px 20px; }
+.loading-body-body { padding: 12px 0 4px; }
+.loading-article .loading-lines { gap: 11px; }
+.loading-title { width: 89%; height: 25px; }
+.loading-title.loading-short { width: 66%; margin-bottom: 7px; }
+.loading-chart { height: clamp(140px, 28vw, 245px); margin-top: 15px; }
+.loading-catalog .loading-market-card { padding-bottom: 14px; }
+.loading-card-head { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 10px; }
+.loading-card-icon { width: 44px; height: 44px; border-radius: 10px; }
+.loading-market-card .catalog-directions { margin-block-start: auto; }
+.loading-market-card .catalog-directions i { height: 44px; border-radius: 9px; }
+.loading-market-card > .loading-meta { margin-top: 5px; }
 .story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
 .story-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding-inline: 0; }
 .story-reactions { display: flex; margin-inline-start: auto; color: var(--muted); }
