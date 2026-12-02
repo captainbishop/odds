@@ -11,7 +11,10 @@ export async function compareHeadlineToPortfolio(wallet: string, story?: Pick<St
   const venues = ["Polymarket", "Kalshi"] as const;
   const read = async (venue: Venue): Promise<PortfolioPage | null> => {
     if (venue === "Polymarket" && !wallet) return null;
-    if (venue === "Kalshi" && await fetchKalshiConnection(signal) !== "connected") return null;
+    if (venue === "Kalshi") {
+      const connection = await fetchKalshiConnection(signal);
+      if (connection !== "connected" && connection !== "key") return null;
+    }
     const { page, error } = await fetchPortfolio(venue, "positions", wallet, undefined, signal);
     if (!page) throw new Error(error ?? "Portfolio read failed.");
     return page;

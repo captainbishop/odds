@@ -38,6 +38,10 @@ On a headline, **Ask about my positions** opens a private chat. Odds compares ma
 
 For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS origin and `ODDS_KALSHI_SESSION_KEY` as a private 32-byte base64url key. The app serves the client metadata at `/api/portfolio/kalshi/client`. You can also configure registered `ODDS_KALSHI_CLIENT_ID` and `ODDS_KALSHI_CLIENT_SECRET` values. The current preview keeps connections in this browser and asks users to reconnect when authorization expires.
 
+**Import Kalshi API key** also works with a dedicated Live or Demo key. Choose the file and enter its key ID. Odds uses the file in the browser to sign a read request and verifies that the key has `read`, with optional `write::trade`. The signing key stays in this browser and the account connection reads positions, fills and settlements. Removing the key from Odds clears the local copy. Revoke it in Kalshi to end its authority there.
+
+**Connect Polymarket orders** verifies a Deposit Wallet signer’s read-only API key by retrieving wallet-wide open orders. A successful check gives a sample of the authenticated orders. The public holdings view uses the tracked wallet address. An owner-authorized Polymarket trading session and venue order submission are pending.
+
 ## Remaining surfaces
 
 Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Odds-position signing, finalized trade receipts and funded protection in the web app remain separate from social actions.

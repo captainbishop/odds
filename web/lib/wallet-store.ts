@@ -1,5 +1,6 @@
 import type { Base64EncodedWireTransaction, Signature } from "@solana/kit";
 import type { PositionQuote, PositionTerms } from "./position-protocol";
+import type { KalshiKeyConnection } from "./venue-connection";
 
 export type PendingTransfer = { signature: Signature; genesis: string; lastValidBlockHeight: bigint };
 
@@ -40,6 +41,14 @@ async function storeValue<T>(key: string, update?: (current: T | undefined) => T
 
 export function readWallet(scope: string) {
   return storeValue<CryptoKeyPair>("account:" + scope);
+}
+
+export function readKalshiKey() {
+  return storeValue<KalshiKeyConnection>("connection:kalshi");
+}
+
+export function saveKalshiKey(connection?: KalshiKeyConnection) {
+  return storeValue<KalshiKeyConnection>("connection:kalshi", () => connection);
 }
 
 export async function createWallet(scope: string) {

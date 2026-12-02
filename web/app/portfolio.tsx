@@ -4,12 +4,15 @@ import { ArrowLeft, ChartPie, ChevronRight, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import {
-  fetchKalshiConnection, fetchPortfolio, isPolyWallet, portfolioViews,
+  fetchKalshiConnection, fetchPortfolio, isPolyWallet, localKalshiConnection, portfolioViews,
 } from "../lib/portfolio";
 import type { KalshiConnection, PortfolioPage, PortfolioRow, PortfolioView } from "../lib/portfolio";
 import type { Venue } from "../lib/types";
 import { clock } from "./display";
 import type { Selection } from "./market-workspace";
+import { KalshiKeyImport, PolymarketOrderAccess } from "./venue-account-connect";
+import { saveKalshiKey } from "../lib/wallet-store";
+import type { KalshiKeyConnection } from "../lib/venue-connection";
 
 const venues = ["Polymarket", "Kalshi"] as const;
 const tabs = { positions: "Positions", closed: "Closed", activity: "Activity" } as const;
@@ -46,6 +49,7 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
   const [view, setView] = useState<PortfolioView>("positions");
   const [filter, setFilter] = useState<Venue | "All">("All");
   const [connection, setConnection] = useState<KalshiConnection | null>(null);
+  const [localKey, setLocalKey] = useState<Pick<KalshiKeyConnection, "canTrade" | "network"> | null>(null);
   const [entries, setEntries] = useState<Partial<Record<Venue, Entry>>>({});
   const [revision, refresh] = useState(0);
   const [notice, setNotice] = useState("");
@@ -61,7 +65,10 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
 
   useEffect(() => {
     const abort = new AbortController();
-    void fetchKalshiConnection(abort.signal).then((state) => { if (!abort.signal.aborted) setConnection(state); })
+    void fetchKalshiConnection(abort.signal).then(async (state) => {
+      const key = state === "key" ? await localKalshiConnection() : undefined;
+      if (!abort.signal.aborted) { setConnection(state); setLocalKey(key ? { canTrade: key.canTrade, network: key.network } : null); }
+    })
       .catch(() => { if (!abort.signal.aborted) setConnection("unavailable"); });
     return () => abort.abort();
   }, [revision]);
@@ -75,14 +82,16 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
       setEntries((value) => ({ ...value, [venue]: { key, busy: true } }));
       void fetchPortfolio(venue, view, wallet, undefined, abort.signal).then(({ page, error, status }) => {
         if (abort.signal.aborted) return;
-        if (venue === "Kalshi" && status === 401) { setConnection("disconnected"); setFilter("All"); setNotice(error ?? "Reconnect Kalshi."); return; }
+        if (venue === "Kalshi" && status === 401 && connection === "connected") {
+          setConnection("disconnected"); setFilter("All"); setNotice(error ?? "Reconnect Kalshi."); return;
+        }
         setEntries((value) => ({ ...value, [venue]: { key, busy: false, page: page ?? undefined, error: error ?? undefined } }));
       }).catch(() => {
         if (!abort.signal.aborted) setEntries((value) => ({ ...value, [venue]: { key, busy: false, error: "Couldn’t refresh " + venue + "." } }));
       });
     }
     if (wallet) load("Polymarket");
-    if (connection === "connected") load("Kalshi");
+    if (connection === "connected" || connection === "key") load("Kalshi");
     return () => abort.abort();
   }, [key, wallet, view, connection]);
 
@@ -100,12 +109,21 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
     setWorking(true);
     setNotice("");
     try {
+      if (connection === "key") {
+        await saveKalshiKey();
+        setLocalKey(null);
+        setConnection(null);
+        setFilter("All");
+        window.dispatchEvent(new Event("odds-kalshi-connection-changed"));
+        refresh((value) => value + 1);
+        return;
+      }
       const response = await fetch("/api/portfolio/kalshi/disconnect", { method: "POST" });
       if (!response.ok) throw new Error();
       const { revoked } = await response.json();
       setConnection("disconnected");
       setFilter("All");
-      window.dispatchEvent(new Event("odds-kalshi-disconnected"));
+      window.dispatchEvent(new Event("odds-kalshi-connection-changed"));
       if (!revoked) setNotice("Disconnected here. Kalshi couldn’t confirm revocation. You can remove access in Kalshi settings.");
     } catch { setNotice("Couldn’t disconnect Kalshi. Try again."); }
     finally { setWorking(false); }
@@ -120,7 +138,9 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
     try {
       const result = await fetchPortfolio(venue, view, wallet, cursor, signal);
       if (signal.aborted) return;
-      if (venue === "Kalshi" && result.status === 401) { setConnection("disconnected"); setFilter("All"); setNotice(result.error ?? "Reconnect Kalshi."); return; }
+      if (venue === "Kalshi" && result.status === 401 && connection === "connected") {
+        setConnection("disconnected"); setFilter("All"); setNotice(result.error ?? "Reconnect Kalshi."); return;
+      }
       if (!result.page) throw new Error(result.error ?? "Couldn’t load more activity.");
       const loaded = result.page;
       const combined = [...new Map([...(entry.page?.rows ?? []), ...loaded.rows].map((row) => [row.key, row])).values()];
@@ -131,7 +151,7 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
     } finally { if (!signal.aborted) paging.current.delete(venue); }
   }
 
-  const connected = venues.filter((venue) => venue === "Polymarket" ? Boolean(wallet) : connection === "connected");
+  const connected = venues.filter((venue) => venue === "Polymarket" ? Boolean(wallet) : connection === "connected" || connection === "key");
   const selected = connected.filter((venue) => filter === "All" || venue === filter);
   const visible = selected.map((venue) => ({ venue, entry: entries[venue]?.key === key ? entries[venue] : undefined }));
   const items = visible.flatMap(({ entry }) => entry?.page?.rows ?? []);
@@ -160,13 +180,20 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
                 <button type="submit" className="primary-button">Track wallet</button>
               </div>
             </form>}
+          <PolymarketOrderAccess trackedWallet={wallet}/>
         </div>
         <div>
           <h2>Kalshi</h2>
-          {connection === "connected" ? <div className="portfolio-connected"><span className="fine">Connected · Read only</span>
-            <button type="button" className="text-button" disabled={working} onClick={() => { void disconnect(); }}>Disconnect</button></div>
+          {connection === "connected" || connection === "key" ? <div className="portfolio-connected"><span className="fine">{localKey
+            ? (localKey.network === "demo" ? "Demo key" : "Live key") + (localKey.canTrade ? " · Trade permission verified" : " · Read only")
+            : "Connected · Read only"}</span>
+            <button type="button" className="text-button" disabled={working} onClick={() => { void disconnect(); }}>{connection === "key" ? "Remove key" : "Disconnect"}</button></div>
             : connection === "disconnected" ? <a className="text-button" href="/api/portfolio/kalshi/connect">Connect Kalshi <ChevronRight size={16}/></a>
             : <p className="fine">{connection ? "Kalshi sign-in is unavailable on this deployment." : "Checking connection…"}</p>}
+          {connection && connection !== "connected" && connection !== "key" && <KalshiKeyImport connected={(key) => {
+            setLocalKey({ canTrade: key.canTrade, network: key.network }); setConnection("key"); setFilter("All"); setNotice("");
+            window.dispatchEvent(new Event("odds-kalshi-connection-changed"));
+          }}/>}
         </div>
       </section>
       {notice && <p className="notice" role="status">{notice}</p>}

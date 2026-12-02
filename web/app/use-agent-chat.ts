@@ -29,8 +29,8 @@ export function useAgentChat(polyWallet: string) {
   useEffect(() => {
     function removeOldReplies() { portfolioRevision.current++; setPortfolioReplies({}); }
     removeOldReplies();
-    window.addEventListener("odds-kalshi-disconnected", removeOldReplies);
-    return () => window.removeEventListener("odds-kalshi-disconnected", removeOldReplies);
+    window.addEventListener("odds-kalshi-connection-changed", removeOldReplies);
+    return () => window.removeEventListener("odds-kalshi-connection-changed", removeOldReplies);
   }, [polyWallet]);
 
   function start(context: ChatContext = {}, seed?: { text: string; answer: AgentReply }) {

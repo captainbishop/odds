@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import { compareHeadlineToPortfolio } from "../web/lib/portfolio-agent.ts";
+import { readKalshiWithKey } from "../web/lib/kalshi-key-client.ts";
+import { kalshiKeyScope } from "../web/lib/venue-connection.ts";
 import { kalshiPortfolioPage, readPolyPortfolio } from "../web/lib/portfolio-data.ts";
 import {
   authorizeKalshi, exchangeKalshi, issuer, oauthCookie, openKalshi, readKalshiPortfolio, sealKalshi, sessionCookie,
@@ -9,6 +11,30 @@ import {
 
 const wallet = "0x" + "a".repeat(40);
 const condition = "0x" + "3".repeat(64);
+
+test("the key import accepts only read access and the specific trade permission", () => {
+  assert.deepEqual(kalshiKeyScope(["read"]), { canTrade: false });
+  assert.deepEqual(kalshiKeyScope(["write::trade", "read"]), { canTrade: true });
+  for (const scopes of [["read", "write"], ["read", "write::transfer"], ["write::trade"], [], null]) {
+    assert.equal(kalshiKeyScope(scopes), null);
+  }
+});
+
+test("Kalshi account reads send a path-bound signature and never send the signing key", async (t) => {
+  const keys = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+  const seen = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/portfolio/kalshi-key");
+    const body = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(body).sort(), ["cursor", "id", "network", "signature", "timestamp", "view"]);
+    assert.equal(body.cursor, "page-2");
+    assert.equal(body.network, "demo");
+    const message = new TextEncoder().encode(body.timestamp + "GET/trade-api/v2/portfolio/fills");
+    assert.equal(await crypto.subtle.verify("Ed25519", keys.publicKey, Buffer.from(body.signature, "base64"), message), true);
+    return Response.json({ rows: [] });
+  });
+  await readKalshiWithKey({ signer: keys.privateKey, id: "kalshi-test-key", network: "demo", canTrade: true }, "activity", "page-2");
+  assert.equal(seen.mock.callCount(), 1);
+});
 
 test("Polymarket follows the wallet and cursor and rejects rows for a different wallet", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) => {
