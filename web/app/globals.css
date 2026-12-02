@@ -355,7 +355,7 @@ dialog::backdrop { background: #1d293384; }
 .compose-form { display: grid; gap: 12px; padding: 16px 19px; }
 .compose-head, .compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .compose-head h2 { font-size: 20px; }
-.compose-foot > span { font-size: 12px; color: var(--muted); }
+.compose-foot .text-button { padding-inline: 0; }
 .compose-types { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
 .compose-types button { min-height: 40px; color: var(--muted); border-bottom: 3px solid transparent; }
 .compose-types button[aria-pressed="true"] { border-color: var(--blue); color: var(--ink); font-weight: 700; }
@@ -415,8 +415,6 @@ dialog::backdrop { background: #1d293384; }
 .social-tab { padding: 9px 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .market-social { padding: 8px 11px; display: flex; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); }
 .watch-button { display: inline-flex; align-items: center; gap: 4px; }
-.mention-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.mention-bar .text-button { padding-left: 0; }
 .agent-reply { border-inline-start: 2px solid var(--blue); padding-left: 10px; margin: 5px 0 10px; font-size: 14px; }
 .agent-reply .post-meta svg { color: var(--link); }
 .agent-reply ul { padding-left: 18px; margin: 4px 0 7px; }

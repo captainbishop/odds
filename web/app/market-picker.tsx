@@ -11,8 +11,9 @@ import { cents } from "./display";
 export type MarketChoice = MarketRef & Partial<Pick<Market, "price" | "category">>;
 const venues = ["All", "Kalshi", "Polymarket"] as const;
 
-export function MarketPicker({ label, value, markets, onChange }: {
-  label: string;
+export function MarketPicker({ label, placeholder = "Choose a market", value, markets, onChange }: {
+  label?: string;
+  placeholder?: string;
   value?: MarketChoice;
   markets: MarketChoice[];
   onChange: (market?: MarketChoice) => void;
@@ -74,14 +75,14 @@ export function MarketPicker({ label, value, markets, onChange }: {
   return <div className="market-picker" onKeyDown={(event) => {
     if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); close(); }
   }}>
-    <span id={id + "-label"} className="market-picker-label">{label}</span>
+    {label && <span id={id + "-label"} className="market-picker-label">{label}</span>}
     <div className="market-pick-field">
-      <button type="button" ref={trigger} className="market-pick-trigger" aria-label={value ? "Change market" : "Choose a market"}
-        aria-describedby={id + "-label"} aria-expanded={open} aria-controls={open ? id + "-panel" : undefined}
+      <button type="button" ref={trigger} className="market-pick-trigger" aria-label={value ? "Change market" : placeholder}
+        aria-describedby={label ? id + "-label" : undefined} aria-expanded={open} aria-controls={open ? id + "-panel" : undefined}
         onClick={() => open ? close() : setOpen(true)}>
         <ChartNoAxesCombined size={17} aria-hidden="true"/>
         <span className="market-pick-current">
-          {value ? <><strong>{value.title}</strong><small>{value.venue} · {value.outcome}</small></> : "Choose a market"}
+          {value ? <><strong>{value.title}</strong><small>{value.venue} · {value.outcome}</small></> : placeholder}
         </span>
         <ChevronDown size={16} className="market-pick-chevron" aria-hidden="true"/>
       </button>

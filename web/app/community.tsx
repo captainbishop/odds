@@ -20,12 +20,14 @@ import type { MarketChoice } from "./market-picker";
 export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef };
 
 const types: PostType[] = ["Post", "Forecast", "Bet"];
+const tagOdds = (body: string) => mentionsOdds(body) ? body : (body.trimEnd() ? body.trimEnd() + " " : "") + "@Odds ";
 
 export function Composer({ request, markets, close, submit, reviewPosition }: {
   request: ComposeRequest; markets: Market[]; close: () => void; submit: (draft: Draft) => void;
   reviewPosition: (draft: PositionDraft) => void;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
+  const postText = useRef<HTMLTextAreaElement>(null);
   const [type, setType] = useState(request.type);
   const [body, setBody] = useState(request.prompt ?? "");
   const [market, setMarket] = useState(request.market);
@@ -43,7 +45,7 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
   const rulesVersion = detail.error ? undefined : detail.value?.rulesVersion;
   const intent = type === "Post" ? positionIntent(body) : null;
 
-  useEffect(() => { panel.current?.showModal(); }, []);
+  useEffect(() => { panel.current?.showModal(); postText.current?.focus(); }, []);
   function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (intent) {
@@ -82,15 +84,14 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
       <div className="compose-types" aria-label="Post type">
         {types.map((item) => <button type="button" key={item} aria-pressed={type === item} onClick={() => { setType(item); setError(null); }}>{item}</button>)}
       </div>
-      <label className="compose-label"><span>{type === "Post" ? "Post" : "Your thesis (optional)"}</span>
-        <textarea autoComplete="off" name="body" value={body} maxLength={500} rows={3} placeholder="What are you seeing?" onChange={(event) => { setBody(event.target.value); setError(null); }}/>
+      <label className="compose-label">{type !== "Post" && <span>Thesis (optional)</span>}
+        <textarea ref={postText} autoComplete="off" name="body" aria-label={type === "Post" ? "Post text" : undefined}
+          value={body} maxLength={500} rows={3} placeholder={type === "Post" ? "What’s happening?" : undefined}
+          onChange={(event) => { setBody(event.target.value); setError(null); }}/>
       </label>
-      <div className="mention-bar">
-        <button type="button" className="text-button" onClick={() => setBody((value) => (value ? value.trimEnd() + " " : "") + "@Odds ")}>Tag @Odds</button>
-        <span className="fine">{type === "Post" ? (market ? "Try “@Odds open a short for 100 contracts”" : "Ask for a thesis or attach a market to draft a position.") : "Ask for a thesis, rules, or trade risk."}</span>
-      </div>
       {(market || type !== "Post" || choices.size > 0) && <MarketPicker
-        label={type === "Post" ? "Attach a market (optional)" : "Market"} markets={[...choices.values()]} value={market}
+        label={type === "Post" ? undefined : "Market"} placeholder={type === "Post" ? "Attach a market" : undefined}
+        markets={[...choices.values()]} value={market}
         onChange={(next) => { setMarket(next && marketRef(next)); setError(null); }}/>}
       {type === "Forecast" && <label className="compose-label"><span>Probability {market && "of " + market.outcome} (%)</span>
         <input name="probability" type="number" min="0" max="100" step="1" inputMode="numeric" autoComplete="off" value={probability} onChange={(event) => setProbability(event.target.value)}/>
@@ -105,11 +106,15 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
         </fieldset>
         <label className="compose-label"><span>Entry (¢)</span><input name="entry" type="number" min="0" max="100" step="0.01" inputMode="decimal" autoComplete="off" value={entry} onChange={(event) => setEntry(event.target.value)}/></label>
       </div>}
-      {market && type !== "Post" && <p className="fine" role="status">{detail.error ? "Couldn’t verify the current rules. Choose another market or wait for refresh."
-        : rulesVersion ? "This post records the current version of the venue rules." : "Checking venue rules…"}</p>}
+      {market && type !== "Post" && !rulesVersion && <p className="fine" role="status">{detail.error ? "Venue rules unavailable." : "Checking venue rules…"}</p>}
       {error && <p className="compose-error" role="alert">{error}</p>}
       <div className="compose-foot">
-        <span>{intent ? "Private draft" : "Saved in this browser"}</span>
+        <button type="button" className="text-button" aria-label="Tag @Odds" title="Tag @Odds" onClick={() => {
+          const next = tagOdds(body);
+          if (next.length <= 500) setBody(next);
+          else setError("Leave room for @Odds.");
+          postText.current?.focus();
+        }}>@Odds</button>
         <button className="primary-button" type="submit">{intent ? (intent.kind === "copy" ? "Check receipt" : "Review position")
           : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Share bet" : "Post"}</button>
       </div>
@@ -127,9 +132,9 @@ export function ReplyComposer({ context, editor, submit }: {
   const [error, setError] = useState("");
 
   useImperativeHandle(editor, () => ({
-    focus(tagOdds) {
-      if (tagOdds && !mentionsOdds(body)) {
-        const next = body.trimEnd() ? body.trimEnd() + " @Odds " : "@Odds ";
+    focus(mention) {
+      if (mention) {
+        const next = tagOdds(body);
         if (next.length <= 500) setBody(next);
         else setError("Leave room for @Odds in your reply.");
       }
