@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { positionIntent } from "../web/lib/position-intent.ts";
+import { localnetReviewLink, positionIntent, previewContracts } from "../web/lib/position-intent.ts";
 
 test("a direct mention prepares only the requested direction and size", () => {
   assert.deepEqual(positionIntent("@Odds open a short for 1,250 contracts"), { kind: "review", side: "down", contracts: 1250 });
@@ -22,4 +22,17 @@ test("analysis mentions remain conversations and a copy request needs a receipt"
   assert.equal(positionIntent("@Odds long term thesis?"), null);
   assert.equal(positionIntent("open a long for 100 contracts"), null);
   assert.deepEqual(positionIntent("@odds copy their trade"), { kind: "copy" });
+});
+
+test("Localnet review preserves the exact market, side and size through the preview link", () => {
+  const draft = { market: { venue: "Kalshi", id: "KXNBAGAME-26DEC02DENPHI-PHI" }, side: "down", contracts: 100 };
+  const link = new URL(localnetReviewLink("http://127.0.0.1:3086", draft));
+  assert.equal(link.origin, "http://127.0.0.1:3086");
+  assert.equal(link.searchParams.get("venue"), "Kalshi");
+  assert.equal(link.searchParams.get("market"), draft.market.id);
+  assert.equal(link.searchParams.get("side"), "short");
+  assert.equal(previewContracts(link.searchParams.get("size")), 100);
+  assert.equal(localnetReviewLink("https://example.com", draft), null);
+  assert.equal(localnetReviewLink("http://localhost:3086", { ...draft, contracts: 0 }), null);
+  assert.equal(previewContracts("1e2"), null);
 });

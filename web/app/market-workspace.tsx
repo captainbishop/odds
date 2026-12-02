@@ -93,8 +93,9 @@ function DepthLadder({ book, now }: { book: MarketDetail["book"]; now: number })
   </>;
 }
 
-export function MarketWorkspace({ selection, initialSide, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch }: {
-  selection: Selection; initialSide?: PositionDraft["side"]; goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
+export function MarketWorkspace({ selection, initialSide, initialContracts, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch }: {
+  selection: Selection; initialSide?: PositionDraft["side"]; initialContracts?: number | null;
+  goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
   watching: boolean; onWatch: (market: Market) => void;
 }) {
   const [revision, retry] = useState(0);
@@ -146,7 +147,7 @@ export function MarketWorkspace({ selection, initialSide, goBack, backLabel = "B
           </section>
         </div>
         <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
-          <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} ask={ask}/>
+          <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts} ask={ask}/>
         </aside>
         <div className="terminal-context">
           <div className="market-social">

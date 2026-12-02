@@ -12,6 +12,7 @@ import { diverseBriefs, marketKey, signalLabels } from "../lib/types";
 import { marketRef } from "../lib/community";
 import type { Draft, MarketRef, Post } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
+import { previewContracts } from "../lib/position-intent";
 import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
@@ -50,7 +51,7 @@ const noPosts: Post[] = [];
 const noMarkets: Market[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
-type Location = { view: View; market: Selection | null; side?: TradeSide; publisher?: string; story?: string; post?: string };
+type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; publisher?: string; story?: string; post?: string };
 
 function readLocation(): Location {
   const params = new URLSearchParams(window.location.search);
@@ -62,6 +63,7 @@ function readLocation(): Location {
   return {
     view, market: id && (venue === "Kalshi" || venue === "Polymarket") ? { venue, id } : null,
     side: direction === "long" ? "up" : direction === "short" ? "down" : undefined,
+    contracts: direction === "long" || direction === "short" ? previewContracts(params.get("size")) : null,
     publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
     post: params.get("post")?.slice(0, 60),
   };
@@ -438,7 +440,8 @@ export function Desk() {
       </div>
     </aside>
 
-    {market ? <MarketWorkspace key={[market.venue, market.id, location.side].join(":")} selection={market} initialSide={location.side} goBack={goBack} onCompose={compose}
+    {market ? <MarketWorkspace key={[market.venue, market.id, location.side, location.contracts].join(":")} selection={market}
+      initialSide={location.side} initialContracts={location.contracts} goBack={goBack} onCompose={compose}
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
@@ -537,13 +540,14 @@ export function Desk() {
   </div>;
 }
 
-function pagePath({ view, market, side, publisher, story, post }: Location) {
+function pagePath({ view, market, side, contracts, publisher, story, post }: Location) {
   const params = new URLSearchParams();
   if (view !== "Home") params.set("view", view.toLowerCase());
   if (market) {
     params.set("venue", market.venue);
     params.set("market", market.id);
     if (side) params.set("side", side === "up" ? "long" : "short");
+    if (side && contracts) params.set("size", String(contracts));
   }
   if (publisher) params.set("publisher", publisher);
   if (story) params.set("story", story);

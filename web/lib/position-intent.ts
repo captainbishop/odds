@@ -4,6 +4,22 @@ import type { MarketRef } from "./community.ts";
 export type PositionDraft = { market: MarketRef; side: "up" | "down" | null; contracts: number | null };
 export type PositionIntent = Omit<PositionDraft, "market"> & { kind: "review" } | { kind: "copy" };
 
+export function previewContracts(value: string | null) {
+  const contracts = value && /^\d{1,6}$/.test(value) ? Number(value) : 0;
+  return contracts >= 1 && contracts <= 100_000 ? contracts : null;
+}
+
+export function localnetReviewLink(origin: string | undefined, { market, side, contracts }: PositionDraft) {
+  if (!origin || !side || contracts === null || previewContracts(String(contracts)) === null) return null;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(url.hostname) || url.username || url.password) return null;
+    const query = new URLSearchParams({ view: "markets", venue: market.venue, market: market.id,
+      side: side === "up" ? "long" : "short", size: String(contracts) });
+    return `${url.origin}/?${query}#trade-ticket`;
+  } catch { return null; }
+}
+
 export function positionIntent(text: string): PositionIntent | null {
   if (!mentionsOdds(text)) return null;
   const command = text.replace(/(?:^|[^\w@])@odds(?:agent)?\b/gi, " ").trim().replace(/^[,:\s]+/, "");

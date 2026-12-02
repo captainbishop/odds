@@ -1,6 +1,5 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
 import { openingCollateral } from "../lib/position-protocol";
@@ -10,6 +9,7 @@ import { broadcastTransfer } from "../lib/wallet-chain";
 import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
 import { cents } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
+import { PositionReviewDialog } from "./position-review-dialog";
 
 export function LocalPosition({ detail, side, contracts, canQuote, now }: {
   detail: MarketDetail; side: PositionRequest["side"] | null; contracts: number;
@@ -63,10 +63,14 @@ export function LocalPosition({ detail, side, contracts, canQuote, now }: {
   }
 
   return <section className="local-position" aria-label="Open protected Localnet position">
-    <h3><ShieldCheck size={17} aria-hidden="true"/> Protected position <span>Localnet</span></h3>
-    {active && amounts ? <>
+    <button className="primary-button" type="button" onClick={prepare} disabled={busy || !canQuote || pending}>
+      {busy ? "Checking Localnet…" : "Review order"}
+    </button>
+    {active && amounts && <PositionReviewDialog market={detail.market} mode="Localnet test position" busy={busy} close={() => setQuote(null)}>
       <dl className="ticket perp-breakdown" aria-label="Localnet position quote">
-        <div><dt>Entry · {active.terms.side === "up" ? "Long" : "Short"} {active.terms.contracts}</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
+        <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
+        <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} contracts</dd></div>
+        <div><dt>Quoted entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
         <div><dt>Your margin, including close fee</dt><dd>{sol(amounts.trader)}</dd></div>
         <div><dt>Maker deposit</dt><dd>{sol(amounts.maker)}</dd></div>
         <div><dt>Protection deposit</dt><dd>{sol(amounts.protection)}</dd></div>
@@ -76,13 +80,14 @@ export function LocalPosition({ detail, side, contracts, canQuote, now }: {
         <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.networkFee))}</dd></div>
         <div><dt>Position term</dt><dd>{Math.floor(active.termSeconds / 60)}m {active.termSeconds % 60}s</dd></div>
       </dl>
-      <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Request a fresh review."}</p>
-      <button className="primary-button" type="button" onClick={open} disabled={busy || !seconds || pending}>Sign and open position</button>
-      <button className="text-button" type="button" onClick={() => setQuote(null)} disabled={busy}>Back to terms</button>
-    </> : <button className="primary-button" type="button" onClick={prepare} disabled={busy || !canQuote || pending}>
-      {busy ? "Checking Localnet…" : "Review Localnet position"}
-    </button>}
-    {error && <p role="status" className="perp-blocked">{error}</p>}
+      <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>
+      {error && <p role="status" className="perp-blocked">{error}</p>}
+      <div className="position-review-actions">
+        {seconds ? <button className="primary-button" type="button" onClick={open} disabled={busy || pending}>Sign and open position</button>
+          : <button className="primary-button" type="button" onClick={prepare} disabled={busy || !canQuote || pending}>Refresh quote</button>}
+      </div>
+    </PositionReviewDialog>}
+    {error && !active && <p role="status" className="perp-blocked">{error}</p>}
     {statusError && <p role="status" className="fine">The latest position status is unavailable.</p>}
     {positions.map((position) => <PositionReceipt position={position} key={position.signature}>
       {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}

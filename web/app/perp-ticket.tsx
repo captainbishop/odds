@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowDownRight, ArrowUpRight, ChevronDown, Radio, ShieldCheck } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronDown, ExternalLink, Radio, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import type { PositionDraft } from "../lib/position-intent";
+import { localnetReviewLink } from "../lib/position-intent";
 import { localPositionsEnabled } from "../lib/position-chain";
 import { openingCollateral } from "../lib/position-protocol";
 import { reviewDepth } from "../lib/review";
@@ -10,6 +11,7 @@ import type { MarketDetail } from "../lib/types";
 import { cents, clock } from "./display";
 import { LocalPosition } from "./local-position";
 import { testSol } from "./position-receipt";
+import { PositionReviewDialog } from "./position-review-dialog";
 
 const blocked = {
   size: "Enter 1 to 100,000 whole contracts.",
@@ -20,17 +22,20 @@ const blocked = {
 };
 
 const sizes = [10, 50, 100, 500];
+type OrderEstimate = { side: NonNullable<PositionDraft["side"]>; contracts: number; entry: number };
 
-export function PerpTicket({ detail, book, now, draft, initialSide, ask }: {
+export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, ask }: {
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
   draft?: PositionDraft;
   initialSide?: PositionDraft["side"];
+  initialContracts?: number | null;
   ask?: (side: PositionDraft["side"], contracts: number | null) => void;
 }) {
   const [side, setSide] = useState(draft ? draft.side : initialSide ?? "up");
-  const [size, setSize] = useState(draft?.contracts?.toString() ?? "");
+  const [size, setSize] = useState((draft?.contracts ?? initialContracts)?.toString() ?? "");
+  const [review, setReview] = useState<OrderEstimate | null>(null);
   const contracts = Number(size);
   const validSize = Number.isSafeInteger(contracts) && contracts >= 1 && contracts <= 100_000;
   const exposure = side && now && validSize ? reviewDepth(book, side, contracts, now) : null;
@@ -39,7 +44,6 @@ export function PerpTicket({ detail, book, now, draft, initialSide, ask }: {
     ? openingCollateral(entry, side, contracts) : null;
   const priceLoss = terms ? terms.trader - terms.closeFee + terms.protection : 0n;
   const traderShare = terms ? Number(terms.trader - terms.closeFee) / Number(priceLoss) : 0;
-  const direction = side === "down" ? "short" : "long";
   const adverse = side === "up" ? "0¢" : "100¢";
   const favorable = side === "up" ? "100¢" : "0¢";
   const bookTime = book?.publishedAt ?? book?.fetchedAt;
@@ -96,19 +100,33 @@ export function PerpTicket({ detail, book, now, draft, initialSide, ask }: {
       <p className="fine">Gross price P&amp;L in test SOL, before fees and protection. The position settles at its closing price.</p>
     </details>}
 
-    {localPositionsEnabled ? <LocalPosition detail={detail} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}/> : <>
-      {terms && <details className="perp-preview">
-        <summary className="primary-button">Review {direction} preview</summary>
-        <dl className="ticket perp-breakdown">
-          <div><dt>Your margin incl. close fee</dt><dd>{testSol(terms.trader)}</dd></div>
-          <div><dt>Maker deposit</dt><dd>{testSol(terms.maker)}</dd></div>
-          <div><dt>Close fee</dt><dd>{testSol(terms.closeFee)}</dd></div>
-        </dl>
-        <p className="fine">Illustrative fixed-term Localnet terms. A signed quote and vault receipt confirm actual funding.</p>
-      </details>}
-      <p className="fine perp-footer">Test position signing is available on Localnet.</p>
-    </>}
+    {localPositionsEnabled ? <LocalPosition detail={detail} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}/>
+      : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
+        if (side && entry !== null && terms) setReview({ side, contracts, entry });
+      }}>Review order</button>}
+    {review && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
     {ask && <button className="text-button perp-ask" type="button" onClick={() => ask(side, validSize ? contracts : null)}><Radio size={15}/> Ask Odds about this trade</button>}
     {bookTime && <p className="fine perp-freshness">{detail.market.venue} depth · {clock(bookTime)}</p>}
   </div>;
+}
+
+function EstimateReview({ market, review, close }: { market: MarketDetail["market"]; review: OrderEstimate; close: () => void }) {
+  const { side, contracts, entry } = review;
+  const terms = openingCollateral(entry, side, contracts);
+  const testLink = localnetReviewLink(process.env.NEXT_PUBLIC_ODDS_LOCALNET_PREVIEW_URL, { market, side, contracts });
+  return <PositionReviewDialog market={market} mode="Test SOL estimate" close={close}>
+    <dl className="ticket perp-breakdown" aria-label="Order estimate">
+      <div><dt>Direction</dt><dd>{side === "up" ? "Long" : "Short"} · {market.outcome}</dd></div>
+      <div><dt>Size</dt><dd>{contracts.toLocaleString("en")} contracts</dd></div>
+      <div><dt>Estimated entry</dt><dd>{cents(entry / 10_000)}</dd></div>
+      <div><dt>Your margin incl. close fee</dt><dd>{testSol(terms.trader)}</dd></div>
+      <div><dt>Close fee included above</dt><dd>{testSol(terms.closeFee)}</dd></div>
+      <div><dt>Protection deposit needed</dt><dd>{testSol(terms.protection)}</dd></div>
+    </dl>
+    <div className="position-review-actions">
+      {testLink && <a href={testLink} className="primary-button">Review and sign on Localnet</a>}
+      <a className={testLink ? "text-button" : "primary-button"} href={market.url} target="_blank" rel="noreferrer">Place a bet on {market.venue} <ExternalLink size={14}/></a>
+    </div>
+    {testLink && <p className="fine">Localnet checks a fresh quote before you sign.</p>}
+  </PositionReviewDialog>;
 }
