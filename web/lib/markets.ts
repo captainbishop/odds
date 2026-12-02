@@ -23,6 +23,7 @@ type KalshiMarket = {
   last_price_dollars?: string;
   volume_24h_fp?: string;
   close_time?: string;
+  created_time?: string;
   rules_primary?: string;
   rules_secondary?: string;
 };
@@ -38,6 +39,7 @@ type PolyMarket = {
   groupItemTitle?: string;
   volume24hr?: number;
   endDate?: string;
+  createdAt?: string;
   resolutionSource?: string;
   description?: string;
   events?: { slug: string; tags?: { slug: string }[] }[];
@@ -109,6 +111,7 @@ function kalshiMarket(raw: KalshiMarket, category: string): Market | null {
     volume24h: Math.max(0, numeric(raw.volume_24h_fp) ?? 0),
     volumeUnit: "contracts",
     closeAt: isoTime(raw.close_time),
+    createdAt: isoTime(raw.created_time),
     url: "https://kalshi.com/markets/" + raw.event_ticker.split("-")[0].toLowerCase() + "/" + raw.event_ticker.toLowerCase(),
   };
 }
@@ -127,6 +130,7 @@ function polyMarket(raw: PolyMarket, eventSlug: string, category: string): Marke
     volume24h: Math.max(0, numeric(raw.volume24hr) ?? 0),
     volumeUnit: "USD",
     closeAt: isoTime(raw.endDate),
+    createdAt: isoTime(raw.createdAt),
     url: "https://polymarket.com/event/" + eventSlug,
   };
 }
@@ -201,6 +205,38 @@ function polyChoices(event: PolyEvent, category: string): (Choice & DiscoveryCan
     const market = polyMarket(raw, event.slug, category);
     if (!market || !active(market)) return [];
     return [{ label: typeof raw.groupItemTitle === "string" ? raw.groupItemTitle.trim() : "", market, rule: raw.description }];
+  });
+}
+
+export async function readNewMarkets(now: number) {
+  const current = Math.floor(now / 300_000) * 300;
+  const since = current - 86_400;
+  const recentKalshi = (before: number) => jsonSource<{ markets: KalshiMarket[] }>(kalshi +
+    `/markets?status=open&limit=100&mve_filter=exclude&min_created_ts=${since}&max_created_ts=${before}`, listingTtl)
+    .then(({ value }) => value.markets.flatMap((raw) => {
+      const market = raw.status === "active" ? kalshiMarket(raw, "Markets") : null;
+      return market && active(market) ? [market] : [];
+    }));
+  const batches = await Promise.allSettled([
+    recentKalshi(current - 7200), recentKalshi(current - 28_800),
+    jsonSource<{ events: PolyEvent[] }>(gamma + "/events/keyset?active=true&closed=false&order=createdAt&ascending=false&volume_min=500&limit=45", listingTtl)
+      .then(({ value }) => value.events.flatMap((event) => polyChoices(event, catalogTags.find(([tag]) =>
+        event.tags?.some(({ slug }) => slug === tag))?.[1] ?? "Markets").map(({ market }) => market))),
+  ]);
+  return batches.flatMap((batch) => batch.status === "fulfilled" ? batch.value : []);
+}
+
+export async function readOpenPolyMarkets(ids: string[]) {
+  const query = new URLSearchParams({ active: "true", closed: "false", limit: String(ids.length) });
+  for (const id of ids) if (conditionPattern.test(id)) query.append("condition_ids", id);
+  if (!query.has("condition_ids")) return [];
+  const { value } = await jsonSource<PolyMarket[]>(gamma + "/markets?" + query, listingTtl);
+  const requested = new Set(ids);
+  return value.flatMap((raw) => {
+    if (!requested.has(raw.conditionId) || !raw.active || raw.closed || !raw.acceptingOrders) return [];
+    const event = raw.events?.[0];
+    const market = event && polyMarket(raw, event.slug, catalogTags.find(([tag]) => event.tags?.some(({ slug }) => slug === tag))?.[1] ?? "Markets");
+    return market ? [market] : [];
   });
 }
 
@@ -360,7 +396,10 @@ export async function readVolumeSignals(watched: string[] = []): Promise<VolumeS
   const outcomes = await Promise.allSettled([...seriesById].map(async ([id, seriesId]) => {
     const points = await readKalshiHistory(id, seriesId);
     const signal = findVolumeRush(points, Date.now());
-    return signal ? { id, ...signal } : null;
+    if (!signal) return null;
+    const first = points.find(({ time }) => time === signal.end - 3600)?.price;
+    const last = points.find(({ time }) => time === signal.end)?.price;
+    return { id, ...signal, priceChange: first != null && last != null ? last - first : undefined };
   }));
   return outcomes.flatMap((outcome) => outcome.status === "fulfilled" && outcome.value ? [outcome.value] : [])
     .sort((a, b) => b.ratio - a.ratio);

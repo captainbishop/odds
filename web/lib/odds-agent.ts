@@ -1,5 +1,5 @@
 import { findVolumeRush, reviewDepth } from "./review.ts";
-import type { MarketDetail, Story } from "./types.ts";
+import type { MarketBrief, MarketDetail, Story } from "./types.ts";
 import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 
 export type AgentReply = {
@@ -7,6 +7,8 @@ export type AgentReply = {
   points: string[];
   evidence: { label: string; url: string }[];
   markets?: MarketMatch[];
+  marketLookup?: { query: string; interpretedBy?: "qwen" };
+  briefs?: MarketBrief[];
   explanationEngine?: "qwen";
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);
@@ -19,12 +21,12 @@ const utc = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "
 export function answerMarketLookup(result: DiscoveryResult, story: Story | null): AgentReply {
   const { query, matches, checked, unavailable, related } = result;
   const points = [];
-  if (matches.length && related) points.push("These open contracts reference the subject of the headline. Open a contract to see the exact outcome and settlement rules.");
+  if (matches.length && related) points.push("These open contracts mention the story’s subject. Check each settlement rule to see whether it covers the event reported here.");
   if (checked.length) points.push("Searched " + checked.map((venue) => venue === "Kalshi" ? "Kalshi’s series index" : venue).join(" and ") + " for “" + query + "”.");
   if (unavailable.length) points.push("Search was unavailable on " + unavailable.join(" and ") + ".");
   return {
     title: matches.length ? "Open markets for “" + query + "”" : checked.length ? "No matching open markets found" : "Market lookup unavailable",
-    points, markets: matches,
+    points, markets: matches, marketLookup: { query },
     evidence: story ? [{ label: story.source + " · Original story", url: story.url }] : [],
   };
 }

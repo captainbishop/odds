@@ -11,6 +11,7 @@ export type Market = {
   volume24h: number;
   volumeUnit: "contracts" | "USD";
   closeAt: string | null;
+  createdAt?: string | null;
   url: string;
 };
 
@@ -46,7 +47,27 @@ export type MarketCatalogPage = {
   venues: { name: Venue; state: Feed["sources"][number]["state"]; next: string | null }[];
 };
 
-export type VolumeSignal = { id: string; latest: number; baseline: number; ratio: number; end: number };
+export type VolumeSignal = { id: string; latest: number; baseline: number; ratio: number; end: number; priceChange?: number };
+
+export type SignalKind = "rush" | "unusual" | "trending" | "new" | "wallet";
+export const signalLabels: Record<SignalKind, string> = {
+  rush: "Volume rush", unusual: "Unusual flow", trending: "Trending", new: "New market", wallet: "Ranked wallet trade",
+};
+export type MarketBrief = {
+  id: string;
+  kind: SignalKind;
+  market: Market;
+  observation: string;
+  check: string;
+  source: { label: string; url: string };
+  profile?: string;
+};
+
+export function diverseBriefs(items: MarketBrief[]) {
+  const firstByKind = new Map<SignalKind, MarketBrief>();
+  for (const item of items) if (!firstByKind.has(item.kind)) firstByKind.set(item.kind, item);
+  return [...firstByKind.values(), ...items.filter((item) => item !== firstByKind.get(item.kind))];
+}
 
 export type Level = { price: number; size: number };
 export type Point = { time: number; price: number | null; volume?: number };

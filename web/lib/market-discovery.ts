@@ -1,7 +1,8 @@
 import type { Market, Venue } from "./types.ts";
 
 const mention = /(?:^|[^\w@])@odds(?:agent)?\b/gi;
-const request = /\b(?:is there|are there|which|what|find|search(?: for)?|show me|look up)\s+(?:(?:me|a|an|any|all|the|some|open|related|prediction)\s+)*markets?\b/i;
+const request = /\b(?:is there|are there|which|what|find|search(?: for)?|show me|look up)\s+(?:(?:me|a|an|any|all|the|some|open|active|live|current|listed|tradable|related|prediction)\s+)*markets?\b/i;
+const storyReference = /^(?:(?:this|that|the)\s+)?(?:headline|story|article|report|news)$/i;
 const ignore = new Set("a an the will would who for on to in and of or this that it about how any market markets open related is are question find me today story headline".split(" "));
 const number = /^\d+$/;
 
@@ -22,10 +23,12 @@ function words(text: string) {
 
 export function marketLookupQuery(prompt: string, headline?: string): string | null {
   if (!wantsMarketLookup(prompt)) return null;
-  const named = prompt.match(/[“"]([^”"]+)[”"]/)?.[1] ??
-    prompt.match(/\bmarkets?\s+(?:for this story about|for|on|about|related to|covering)\s+(.+)$/i)?.[1];
-  if (named && words(named).length) return named.trim().replace(/[?!.,]+$/, "").slice(0, 120);
+  const named = (prompt.match(/[“"]([^”"]+)[”"]/)?.[1] ??
+    prompt.match(/\bmarkets?\s+(?:for this story about|for|on|about|related to|covering)\s+(.+)$/i)?.[1])?.trim().replace(/[?!.,]+$/, "");
+  if (named && !storyReference.test(named) && words(named).length) return named.slice(0, 120);
   if (!headline) return null;
+  const leadingTitle = headline.match(/^\s*[“"'‘](.{2,120}?)[”"'’](?=$|[\s,:.!?])/u)?.[1];
+  if (leadingTitle && words(leadingTitle).length) return leadingTitle;
   const numberedTitle = headline.match(/\b(?:GTA\s+VI|[A-Z]{2,}\s+\d{1,2}|\p{Lu}\p{Ll}+\s+20\d{2})\b/u)?.[0];
   if (numberedTitle) return numberedTitle;
   const proper = headline.match(/\b[\p{Lu}][\p{Ll}’'-]+(?:\s+[\p{Lu}][\p{Ll}’'-]+){1,2}\b/gu);

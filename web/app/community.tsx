@@ -10,7 +10,7 @@ import type { AgentReply } from "../lib/odds-agent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Draft, MarketRef, Post, PostContext, PostType } from "../lib/community";
 import type { Market, MarketDetail } from "../lib/types";
-import { marketKey } from "../lib/types";
+import { marketKey, signalLabels } from "../lib/types";
 import { cents, clock, relativeTime } from "./display";
 import { useRemote } from "./use-odds";
 import { MarketPicker } from "./market-picker";
@@ -149,7 +149,19 @@ export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarke
   return <>
     <strong>{answer.title}</strong>
     {answer.explanationEngine === "qwen" && <p className="fine">Evidence ordered with Qwen</p>}
-    <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>
+    {answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
+    {answer.briefs && answer.briefs.length > 0 && <ul className="agent-market-results">
+      {answer.briefs.map(({ id, kind, market, observation, check, source, profile }) => <li key={id}>
+        <small className="fine agent-market-rule">{signalLabels[kind]} · {market.venue}</small>
+        <a href={"/?" + new URLSearchParams({ view: "markets", venue: market.venue, market: market.id })}>{market.title}</a>
+        <p className="agent-copy">{observation}</p>
+        <small className="agent-market-rule">{check}</small>
+        <a className="outbound" href={source.url} target="_blank" rel="noreferrer">{source.label}<ExternalLink size={13} aria-hidden="true"/></a>
+        {profile && <a className="outbound" href={profile} target="_blank" rel="noreferrer">Polymarket profile<ExternalLink size={13} aria-hidden="true"/></a>}
+        {useMarket && <button className="text-button" type="button" aria-label={"Use " + market.title + " in chat"}
+          onClick={() => useMarket(marketRef(market))}>Use in chat</button>}
+      </li>)}
+    </ul>}
     {answer.markets && answer.markets.length > 0 && <ul className="agent-market-results">
       {answer.markets.map(({ venue, id, title, url, outcome, rule }, index) => <li key={venue + ":" + id}>
         <a href={"/?" + new URLSearchParams({ view: "markets", venue, market: id })}>{title}</a>
@@ -172,7 +184,7 @@ export function AgentThreadReply({ post, asking, retry, continuePrivately }: {
       : <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>}
     {post.agent && !asking && <div className="agent-reply-actions">
       <button className="text-button agent-continue" type="button" onClick={continuePrivately}>Continue privately</button>
-      {(post.agent.markets || (post.agent.title === "What to verify" && wantsMarketLookup(post.body))) &&
+      {(post.agent.markets || wantsMarketLookup(post.body)) &&
         <button className="text-button agent-continue" type="button" onClick={retry}>Search markets again</button>}
     </div>}
   </aside>;

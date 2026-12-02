@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../web/lib/odds-agent.ts";
 import { marketLookupPrompt, marketLookupQuery, rankMarkets, wantsMarketLookup } from "../web/lib/market-discovery.ts";
 import { validateDraft } from "../web/lib/community.ts";
-import { connectionFacts, explainWithQwen, explanationQuestion, protectionFacts } from "../web/lib/agent-explanation.ts";
+import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, interpretMarketLookup, protectionFacts } from "../web/lib/agent-explanation.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
 const market = {
@@ -51,6 +51,16 @@ test("a market lookup reports partial venue coverage without claiming the market
   assert.equal(result.title, "No matching open markets found");
   assert.match(result.points[0], /Searched Polymarket/);
   assert.match(result.points[1], /unavailable on Kalshi/);
+});
+
+test("asking for an active market searches for the title from the linked story", () => {
+  const headline = "‘Project Hail Mary’ Named Best Film Of 2026 By National Board Of Review, Also Honored For Director And Screenplay";
+  const question = "is there an active market for this?";
+  assert.equal(marketLookupPrompt(question), question);
+  assert.equal(marketLookupQuery(question, headline), "Project Hail Mary");
+  assert.equal(marketLookupQuery("Are there any live markets for this article?", headline), "Project Hail Mary");
+  assert.equal(marketLookupQuery("Find active markets about Bitcoin", headline), "Bitcoin");
+  assert.equal(marketLookupQuery(question), null);
 });
 
 test("headline searches keep the game or event edition when ranking market matches", () => {
@@ -101,4 +111,29 @@ test("headline and protection explanations have separate evidence", () => {
     { ...market, title: "Will the PC version of GTA 6 be released?", rule: "Only an official Rockstar Games PC release qualifies." });
   assert.match(facts.find(({ id }) => id === "subject").text, /GTA 6/);
   assert.match(facts.find(({ id }) => id === "rule").text, /official Rockstar Games PC release/);
+});
+
+test("natural-language discovery is limited to a grounded query and venue-returned contracts", async (t) => {
+  const original = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:3180/v1/chat/completions";
+  t.after(() => { if (original === undefined) delete process.env.ODDS_QWEN_URL; else process.env.ODDS_QWEN_URL = original; });
+  const headline = "‘Project Hail Mary’ Named Best Film Of 2026 By National Board Of Review";
+  let content = "MARKET_SEARCH";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ choices: [{ message: { content } }] }));
+  assert.equal(wantsMarketLookup("Is anyone pricing this yet?"), false);
+  assert.equal(await interpretMarketLookup("Is anyone pricing this yet?", headline, 5000), "Project Hail Mary");
+  content = "2027 Academy Awards";
+  assert.equal(await interpretMarketLookup("Is anyone pricing this yet?", headline, 5000), null);
+
+  const story = { source: "Deadline", title: headline, url: "https://deadline.com/news" };
+  const awards = { ...market, id: "AWARDS", title: "Will Project Hail Mary win Best Picture at the 99th Academy Awards?" };
+  const revenue = { ...market, id: "REVENUE", title: "Will Project Hail Mary be the top grossing movie of 2026?" };
+  const reply = answerMarketLookup({ query: "Project Hail Mary", matches: [revenue, awards], checked: ["Kalshi"], unavailable: [], related: true }, story);
+  content = '[1,true]';
+  const ranked = await compareStoryMarkets(reply, story, 5000);
+  assert.deepEqual(ranked.markets, [awards, revenue]);
+  assert.match(ranked.points[0], /99th Academy Awards.*different outcome.*Deadline/);
+  assert.deepEqual(ranked.evidence, reply.evidence);
+  content = '[99,true]';
+  assert.deepEqual(await compareStoryMarkets(reply, story, 5000), reply);
 });

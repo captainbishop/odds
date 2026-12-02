@@ -74,9 +74,11 @@ export function useAgentChat(polyWallet: string) {
     const currentPortfolio = portfolioRevision.current;
     const previousTurns = history.find(({ id }) => id === chatId)?.turns ?? [];
     const index = previousTurns.findIndex(({ id }) => id === turn.id);
-    const previousLookup = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse().find(({ context, text }) =>
+    const previousTurn = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse().find(({ context, text, reply }) =>
       context.story?.url === turn.context.story?.url && context.market?.id === turn.context.market?.id &&
-      context.market?.venue === turn.context.market?.venue && wantsMarketLookup(text))?.text;
+      context.market?.venue === turn.context.market?.venue && (wantsMarketLookup(text) || (reply?.kind === "answer" && reply.value.marketLookup)));
+    const previousQuery = previousTurn?.reply?.kind === "answer" ? previousTurn.reply.value.marketLookup?.query : undefined;
+    const previousLookup = previousQuery ? "Find markets for " + previousQuery : previousTurn?.text;
     try {
       if (portfolioQuestion.test(turn.text)) {
         const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story);
@@ -88,7 +90,7 @@ export function useAgentChat(polyWallet: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
-          headline: turn.context.story?.title, previousLookup, explain: true,
+          headline: turn.context.story?.title, previousLookup,
         }),
         signal: AbortSignal.timeout(20_000),
       });

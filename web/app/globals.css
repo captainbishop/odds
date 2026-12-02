@@ -110,6 +110,8 @@ h1, h2, h3, p, figure { margin: 0; }
 .row-actions .icon-button[aria-pressed="true"] { color: var(--link); }
 .agent { padding-bottom: 13px; }
 .agent-copy { margin: 2px 0 10px; }
+.market-brief-check { margin: 8px 0 0; }
+.market-brief-actions { display: flex; align-items: center; flex-wrap: wrap; column-gap: 14px; }
 .post-market { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 0 1px 12px; border-left: 2px solid var(--blue); text-align: left; }
 .post-market > span:first-child { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .post-market small { color: var(--muted); font-size: 12px; }

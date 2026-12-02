@@ -13,7 +13,7 @@ import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import type { useAgentChat } from "./use-agent-chat";
 
-const suggestions = ["Find markets about Bitcoin", "How does this market resolve?", "What does funded protection cover?"];
+const suggestions = ["What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
 
 export function AgentChat({ chat, markets, reviewPosition }: {
   chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void;
@@ -79,7 +79,7 @@ export function AgentChat({ chat, markets, reviewPosition }: {
                   <button type="button" className="text-button" onClick={() => active && !busy && void chat.reply(active.id, turn)}>Retry reply</button></>
                 : turn.reply?.kind === "answer" ? <>
                   <OddsAnswer answer={turn.reply.value} useMarket={(next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
-                  {turn.reply.value.title === "What to verify" && wantsMarketLookup(turn.text) && <button type="button" className="text-button"
+                  {(turn.reply.value.markets || wantsMarketLookup(turn.text)) && <button type="button" className="text-button"
                     onClick={() => active && !busy && void chat.reply(active.id, turn)}>Search markets again</button>}
                 </>
                 : turn.reply?.kind === "draft" ? <><p>Review current venue prices and your exposure before taking a position.</p>
