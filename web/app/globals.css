@@ -558,6 +558,18 @@ dialog::backdrop { background: #1d293384; }
   .catalog-directions button[data-side="down"]:hover { background: color-mix(in srgb,var(--down) 16%,var(--catalog-surface)); }
 }
 .catalog-directions button:active { opacity: .72; }
+.local-position { display: grid; gap: 8px; margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
+.local-position h3 { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+.local-position h3 svg { color: var(--up); }
+.local-position h3 span { margin-inline-start: auto; color: var(--muted); font-size: 12px; font-weight: 600; }
+.local-position .primary-button { width: fit-content; min-height: 44px; margin: 0; }
+.local-position .primary-button:disabled { opacity: .55; cursor: default; }
+.local-position .text-button { justify-self: start; min-height: 35px; text-align: left; }
+.local-position .perp-breakdown { margin: 0; }
+.local-position-receipt { display: grid; gap: 3px; padding: 9px; border: 1px solid var(--line); border-radius: 10px; }
+.local-position-receipt details { color: var(--muted); font-size: 13px; }
+.local-position-receipt summary { cursor: pointer; }
+.local-position-receipt code { display: block; overflow-wrap: anywhere; font-size: 11px; }
 @media (max-width: 1080px) { .shell.catalog-shell { grid-template-columns: 76px minmax(0,1fr); } }
 @media (max-width: 580px) {
   .market-catalog { --catalog-inset: 18px; border: 0; padding-top: 13px; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }

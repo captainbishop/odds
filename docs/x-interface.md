@@ -18,7 +18,13 @@ The market detail shows the venue’s chart, reference order book and settlement
 
 Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
 
-For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private preview with the requested direction and size. Trade execution and shared fills are pending.
+For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private preview with the requested direction and size. Public execution and shared fills are pending.
+
+## Protected positions on Localnet
+
+The Localnet ticket can open a position with test SOL. **Review Localnet position** shows the exact price, deposits, fees and maturity. **Sign and open position** submits the approved transaction after the maker, protection provider and price signer have signed the same terms. The receipt shows the vault and transaction signature after Odds verifies the deposited protection against the vault account.
+
+Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Use three distinct test accounts, fund the maker and protector on the validator, and keep the file outside the repository. The trader opens and funds their own test wallet in Odds.
 
 ## Wallet
 

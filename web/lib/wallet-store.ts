@@ -1,4 +1,5 @@
-import type { Signature } from "@solana/kit";
+import type { Base64EncodedWireTransaction, Signature } from "@solana/kit";
+import type { PositionQuote, PositionTerms } from "./position-protocol";
 
 export type PendingTransfer = { signature: Signature; genesis: string; lastValidBlockHeight: bigint };
 
@@ -64,4 +65,33 @@ export async function reserveTransfer(scope: string, transfer: PendingTransfer) 
 
 export function releaseTransfer(scope: string, signature: Signature) {
   return storeValue<PendingTransfer>("pending:" + scope, (current) => current?.signature === signature ? undefined : current);
+}
+
+export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
+export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
+  terms: PositionTerms;
+  state: PositionState;
+  reviewUntil: number;
+  wire?: Base64EncodedWireTransaction;
+};
+
+const positionKey = (owner: string) => "positions:localnet:" + owner;
+
+export async function readLocalPositions(owner: string) {
+  return await storeValue<LocalPosition[]>(positionKey(owner)) ?? [];
+}
+
+export async function reserveLocalPosition(position: LocalPosition) {
+  let reserved = false;
+  await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items = []) => {
+    if (items.some((item) => item.state === "pending" || item.signature === position.signature)) return items;
+    reserved = true;
+    return [position, ...items];
+  });
+  return reserved;
+}
+
+export async function recordPositionState(position: LocalPosition, state: PositionState) {
+  await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
+    item.signature === position.signature && item.state === position.state ? { ...item, state, wire: undefined } : item));
 }

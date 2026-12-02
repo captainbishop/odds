@@ -15,10 +15,11 @@ export const localWallet = process.env.NEXT_PUBLIC_ODDS_WALLET_NETWORK === "loca
 export const walletNetwork = localWallet ? "Localnet" : "Devnet";
 export const walletScope = localWallet ? "localnet" : "devnet";
 const localRpc = "http://127.0.0.1:8896";
-const rpc = createSolanaRpc(localWallet ? localRpc : "https://api.devnet.solana.com");
+export const walletRpc = createSolanaRpc(localWallet ? localRpc : "https://api.devnet.solana.com");
+const rpc = walletRpc;
 const oneSol = 1_000_000_000n;
 
-const rpcOptions = () => ({ abortSignal: AbortSignal.timeout(8_000) });
+export const rpcOptions = () => ({ abortSignal: AbortSignal.timeout(8_000) });
 
 export function formatSol(value: bigint) {
   const decimal = (value % oneSol).toString().padStart(9, "0").replace(/0+$/, "");

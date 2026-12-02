@@ -1,0 +1,112 @@
+import {
+  assertIsFullySignedTransaction, createSignerFromKeyPair, getAddressEncoder, getBase64Decoder, getBase64EncodedWireTransaction,
+  getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress, partiallySignTransaction,
+} from "@solana/kit";
+import { marketDigest, openingCollateral, openingTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import type { PositionQuote, PositionRequest } from "./position-protocol";
+import { localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
+import { readWallet } from "./wallet-store";
+import type { LocalPosition, PositionState } from "./wallet-store";
+
+const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
+export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
+function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
+  return true;
+}
+const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "contracts"] as const;
+
+export async function localTrader() {
+  if (!localPositionsEnabled) throw new Error("Position signing is available on the Localnet preview.");
+  const keyPair = await readWallet(walletScope);
+  return keyPair ? createSignerFromKeyPair(keyPair) : null;
+}
+
+export async function requestLocalQuote(request: PositionRequest) {
+  const response = await fetch("/api/local-position", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request), signal: AbortSignal.timeout(16_000) });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) throw new Error(payload?.error ?? "The Localnet position service is unavailable.");
+  const quote = payload as PositionQuote;
+  if (!keysOfRequest.every((key) => quote.terms?.[key] === request[key])) throw new Error("The quote does not match your draft.");
+  await verifiedOpening(quote);
+  return quote;
+}
+
+async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds }: PositionQuote) {
+  if (!localPositionsEnabled || terms.program !== program || new Set([terms.trader, terms.maker, terms.protector, terms.oracle]).size !== 4) {
+    throw new Error("Localnet returned unexpected position accounts.");
+  }
+  if (!Number.isSafeInteger(terms.observed) || !Number.isSafeInteger(terms.expires) || !Number.isSafeInteger(reviewUntil) ||
+      reviewUntil > Date.now() + QUOTE_WINDOW * 1000 || !Number.isInteger(termSeconds) || termSeconds < 45 || termSeconds > 900 ||
+      terms.expires - terms.observed < termSeconds || terms.expires - terms.observed > termSeconds + QUOTE_WINDOW) {
+    throw new Error("Localnet returned invalid quote times.");
+  }
+  const expected = await openingTransaction(terms);
+  const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+  if (expected.vault !== vault || !equal(expected.transaction.messageBytes, transaction.messageBytes) || transaction.signatures[terms.trader] ||
+      ![terms.maker, terms.protector, terms.oracle].every((address) => transaction.signatures[address])) {
+    throw new Error("The signed transaction does not match the reviewed position.");
+  }
+  return transaction;
+}
+
+export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosition> {
+  const { terms } = quote;
+  if (Date.now() >= quote.reviewUntil) throw new Error("The venue quote expired. Review a fresh quote.");
+  const [signer, genesis, transaction] = await Promise.all([localTrader(), verifiedGenesis(), verifiedOpening(quote)]);
+  if (!signer || signer.address !== terms.trader || genesis !== quote.genesis) throw new Error("The wallet or Localnet changed. Review again.");
+  const lastValidBlockHeight = BigInt(terms.lastValidBlockHeight);
+  const encoded = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
+  const [height, balance, networkFee, rent, slot] = await Promise.all([
+    rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getFeeForMessage(encoded, { commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getMinimumBalanceForRentExemption(POSITION_SIZE).send(rpcOptions()),
+    rpc.getSlot({ commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  const blockTime = await rpc.getBlockTime(slot).send(rpcOptions());
+  if (height >= lastValidBlockHeight || lastValidBlockHeight - height > 180n || Date.now() >= quote.reviewUntil ||
+      blockTime === null || Number(blockTime) >= terms.observed + QUOTE_WINDOW - 2 || Number(blockTime) >= terms.expires) {
+    throw new Error("The venue quote expired. Review a fresh quote.");
+  }
+  if (networkFee.value === null || networkFee.value !== BigInt(quote.networkFee) || rent !== BigInt(quote.rent)) {
+    throw new Error("The network costs changed. Review a fresh quote.");
+  }
+  if (balance.value < openingCollateral(terms.entry, terms.side, terms.contracts).trader + networkFee.value + rent) {
+    throw new Error("Your test SOL balance changed. Review again.");
+  }
+  const signed = await partiallySignTransaction([signer.keyPair], transaction);
+  assertIsFullySignedTransaction(signed);
+  return { terms, vault: quote.vault, genesis, lastValidBlockHeight, reviewUntil: quote.reviewUntil, signature: getSignatureFromTransaction(signed),
+    wire: getBase64EncodedWireTransaction(signed), state: "pending" };
+}
+
+export async function localPositionState(position: LocalPosition): Promise<PositionState> {
+  const { terms } = position;
+  if (await verifiedGenesis() !== position.genesis) return "old-network";
+  const { value } = await rpc.getAccountInfo(position.vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
+  if (!value) {
+    const status = await transferStatus(position);
+    return status === "confirmed" ? position.state : status;
+  }
+  const data = getBase64Encoder().encode(value.data[0]);
+  if (value.owner !== terms.program || data.length !== Number(POSITION_SIZE)) throw new Error("The vault account could not be verified.");
+  const view = new DataView(Uint8Array.from(data).buffer);
+  const accounts = [terms.trader, terms.maker, terms.protector, terms.oracle];
+  const proposed = openingCollateral(terms.entry, terms.side, terms.contracts);
+  if (!accounts.every((address, index) => equal(data.slice(1 + index * 32, 33 + index * 32), getAddressEncoder().encode(address))) ||
+      view.getBigUint64(129, true) !== BigInt(terms.nonce) || !equal(data.slice(137, 169), await marketDigest(terms)) ||
+      view.getUint8(169) !== Number(terms.side === "down") || view.getUint16(170, true) !== terms.entry ||
+      view.getBigUint64(172, true) !== BigInt(terms.contracts) || view.getBigUint64(180, true) !== proposed.trader ||
+      view.getBigUint64(188, true) !== proposed.closeFee || view.getBigUint64(196, true) !== proposed.maker ||
+      view.getBigUint64(204, true) !== proposed.protection || view.getBigInt64(212, true) !== BigInt(terms.expires)) {
+    throw new Error("The vault terms do not match your position.");
+  }
+  const state = view.getUint8(0);
+  if (state === 1 && value.lamports >= proposed.trader + proposed.maker + proposed.protection) return "open";
+  if (state === 2) return "settled";
+  if (state === 3) return "refunded";
+  throw new Error("The position state could not be verified.");
+}

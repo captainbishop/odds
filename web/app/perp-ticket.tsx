@@ -6,6 +6,8 @@ import type { PositionDraft } from "../lib/position-intent";
 import { previewMargin, reviewDepth } from "../lib/review";
 import type { MarketDetail } from "../lib/types";
 import { cents, clock, money } from "./display";
+import { LocalPosition } from "./local-position";
+import { localPositionsEnabled } from "../lib/position-chain";
 
 const blocked = {
   size: "Enter 1 to 100,000 whole contracts.",
@@ -77,7 +79,10 @@ export function PerpTicket({ detail, book, now, openWallet, draft }: {
         </section>
       </>}
     {book && <p className="fine perp-freshness">Reference {book.publishedAt ? "snapshot" : "received"} {clock(book.publishedAt ?? book.fetchedAt)}</p>}
-    <p className="fine perp-footer">This preview uses the outcome order book. Position signing and funded protection are pending in the browser.</p>
-    <button type="button" className="text-button perp-wallet" onClick={openWallet}>Open wallet</button>
+    {localPositionsEnabled ? <LocalPosition detail={detail} side={side} contracts={Number(size)} canQuote={exposure?.status === "ready" && Boolean(detail.rulesVersion)}
+      now={now} openWallet={openWallet}/> : <>
+      <p className="fine perp-footer">This preview uses the outcome order book. Public position signing and funded protection are pending.</p>
+      <button type="button" className="text-button perp-wallet" onClick={openWallet}>Open wallet</button>
+    </>}
   </div>;
 }
