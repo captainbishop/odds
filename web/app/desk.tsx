@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Bookmark, BookmarkCheck, ChartNoAxesCombined, ChevronRight, Compass, Ellipsis, ExternalLink, House,
+  Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
   Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -21,6 +21,7 @@ import type { AgentReply } from "../lib/odds-agent";
 import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
+import { Portfolio } from "./portfolio";
 import type { Selection } from "./market-workspace";
 import { defaultMarketFilters, MarketCatalog } from "./market-catalog";
 import { useMarketDirectory } from "./use-market-directory";
@@ -34,6 +35,7 @@ const nav = [
   { name: "Markets", icon: ChartNoAxesCombined },
   { name: "Bookmarks", icon: Bookmark },
   { name: "Agent", icon: Radio },
+  { name: "Portfolio", icon: ChartPie },
   { name: "Profile", icon: UserRound },
 ] as const;
 
@@ -176,7 +178,8 @@ export function Desk() {
   const [composer, compose] = useState<ComposeRequest | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
-  const privateChat = useAgentChat();
+  const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
+  const privateChat = useAgentChat(polyWallet);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const feed = useRemote<Feed>("/api/feed", 45_000, revision);
@@ -344,7 +347,8 @@ export function Desk() {
       <div className="side-inner">
         <button className="brand" onClick={() => changeView("Home")} aria-label="Odds Home"><Mark/><span>Odds</span></button>
         <nav aria-label="Primary">
-          {nav.map(({ name, icon: Icon }) => <button key={name} className="nav-button" aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
+          {nav.map(({ name, icon: Icon }) => <button key={name} className={"nav-button" + (name === "Portfolio" ? " nav-portfolio" : "")}
+            aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
           <button type="button" className="nav-button" onClick={() => setWalletOpen(true)}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
         </nav>
         <button type="button" className="primary-button sidebar-compose" onClick={() => compose({ type: "Post" })}><PenLine size={18}/><span>Post</span></button>
@@ -358,7 +362,7 @@ export function Desk() {
     </aside>
 
     {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
-      backLabel={view === "Markets" ? "Back to markets" : undefined}
+      backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/> : <>
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
@@ -367,17 +371,22 @@ export function Desk() {
         {(threadStory || threadPost) && <div className="inline-compose">
           <button type="button" className="text-button" onClick={() => compose(threadStory ? { type: "Post", story: threadStory }
             : { type: "Post", replyTo: threadPost!.id, story: threadPost!.story, market: threadPost!.market })}>Reply</button>
+          {threadStory && <button type="button" className="text-button" onClick={() => { privateChat.start({ story: threadStory }); changeView("Agent"); }}>Ask about my positions</button>}
         </div>}
         {threadReplies.map(postRow)}
       </> : view === "Profile" ? <>
         <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
         <Profile source={publisher ?? "You"} followed={Boolean(publisher && following.includes(publisher))}
-          toggleFollow={() => { if (publisher) toggleFollow(publisher); }} following={following} open={openProfile}>
+          toggleFollow={() => { if (publisher) toggleFollow(publisher); }} following={following} open={openProfile}
+          openPortfolio={() => changeView("Portfolio")}>
           {publisher ? allStories.filter((story) => story.source === publisher).map(row) : posts.map(postRow)}
           {publisher ? !allStories.some((story) => story.source === publisher) && <p className="empty">{feed.loading ? "Loading posts…" : "No current posts from this publisher."}</p>
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
-      </> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : showingCatalog ? <>
+      </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Profile")} onOpen={open}
+        href={(selection) => pagePath({ view, market: selection })} ask={(item) => { privateChat.start({ market: item }); changeView("Agent"); }}>
+        {themeButton}
+      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MarketRef } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import type { AgentReply } from "../lib/odds-agent";
@@ -8,6 +8,7 @@ import { positionIntent } from "../lib/position-intent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
 import { useLocal } from "./use-odds";
+import { compareHeadlineToPortfolio, portfolioQuestion } from "../lib/portfolio-agent";
 
 type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source"> };
 type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string };
@@ -15,11 +16,22 @@ type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatRe
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
 const emptyHistory: Conversation[] = [];
 
-export function useAgentChat() {
+export function useAgentChat(polyWallet: string) {
   const [history, setHistory] = useLocal("odds.agent.chats", emptyHistory);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pending, setPending] = useState<string[]>([]);
-  const active = history.find((item) => item.id === activeId) ?? history[0];
+  const [portfolioReplies, setPortfolioReplies] = useState<Record<string, AgentReply>>({});
+  const portfolioRevision = useRef(0);
+  const thread = history.find((item) => item.id === activeId) ?? history[0];
+  const active = useMemo(() => thread && { ...thread, turns: thread.turns.map((turn) => portfolioReplies[turn.id]
+    ? { ...turn, reply: { kind: "answer" as const, value: portfolioReplies[turn.id] } } : turn) }, [thread, portfolioReplies]);
+
+  useEffect(() => {
+    function removeOldReplies() { portfolioRevision.current++; setPortfolioReplies({}); }
+    removeOldReplies();
+    window.addEventListener("odds-kalshi-disconnected", removeOldReplies);
+    return () => window.removeEventListener("odds-kalshi-disconnected", removeOldReplies);
+  }, [polyWallet]);
 
   function start(context: ChatContext = {}, seed?: { text: string; answer: AgentReply }) {
     const id = crypto.randomUUID();
@@ -58,12 +70,18 @@ export function useAgentChat() {
 
     setPending((items) => [...items, turn.id]);
     update({ error: undefined });
+    const currentPortfolio = portfolioRevision.current;
     const previousTurns = history.find(({ id }) => id === chatId)?.turns ?? [];
     const index = previousTurns.findIndex(({ id }) => id === turn.id);
     const previousLookup = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse().find(({ context, text }) =>
       context.story?.url === turn.context.story?.url && context.market?.id === turn.context.market?.id &&
       context.market?.venue === turn.context.market?.venue && wantsMarketLookup(text))?.text;
     try {
+      if (portfolioQuestion.test(turn.text)) {
+        const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story);
+        if (currentPortfolio === portfolioRevision.current) setPortfolioReplies((items) => ({ ...items, [turn.id]: answer }));
+        return;
+      }
       const response = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

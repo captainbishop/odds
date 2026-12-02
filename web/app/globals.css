@@ -570,8 +570,38 @@ dialog::backdrop { background: #1d293384; }
 .local-position-receipt details { color: var(--muted); font-size: 13px; }
 .local-position-receipt summary { cursor: pointer; }
 .local-position-receipt code { display: block; overflow-wrap: anywhere; font-size: 11px; }
+.portfolio-top h1 { flex: 1; }
+.portfolio-inner { padding: 14px 16px 24px; min-width: 0; }
+.portfolio-connections { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 15px; }
+.portfolio-connections > div { min-width: 0; padding: 12px; border: 1px solid var(--outline); border-radius: 14px; background: var(--soft); }
+.portfolio-connections h2 { margin-bottom: 6px; font-size: 16px; }
+.portfolio-connections .text-button { display: inline-flex; align-items: center; min-height: 36px; }
+.portfolio-connect-form, .portfolio-connected { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.portfolio-connect-form { margin-top: 5px; }
+.portfolio-connect-form input {
+  min-width: 0; flex: 1 0 105px; width: 100%; border: 1px solid var(--outline); border-radius: 9px;
+  background: var(--paper); padding: 8px; min-height: 44px;
+}
+.portfolio-connect-form .primary-button { min-height: 44px; margin: 0; white-space: nowrap; }
+.portfolio-tabs { padding-inline: 0; }
+.portfolio-venues { padding-inline: 0; }
+.portfolio-empty { display: grid; justify-items: center; gap: 5px; padding: 33px 12px; text-align: center; color: var(--muted); }
+.portfolio-empty h2 { color: var(--ink); font-size: 17px; }
+.portfolio-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,max-content); align-items: start; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.portfolio-row-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.portfolio-row h3 { margin: 3px 0; font-size: 15px; overflow-wrap: anywhere; }
+.portfolio-row h3 svg { display: inline; vertical-align: -3px; color: var(--muted); }
+.portfolio-row h3 a:hover { text-decoration: underline; }
+.portfolio-ask { padding-left: 0; min-height: 32px; font-size: 13px; }
+.portfolio-amount { display: grid; text-align: right; gap: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.portfolio-amount small { color: var(--muted); }
+.portfolio-source { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; padding-block: 5px; }
+.portfolio-source button { min-height: 40px; }
 @media (max-width: 1080px) { .shell.catalog-shell { grid-template-columns: 76px minmax(0,1fr); } }
 @media (max-width: 580px) {
+  .sidebar .nav-portfolio { display: none; }
+  .portfolio-connections { grid-template-columns: 1fr; }
+  .portfolio-inner { padding-inline: 18px; }
   .market-catalog { --catalog-inset: 18px; border: 0; padding-top: 13px; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .catalog-toolbar { align-items: stretch; }
   .catalog-tools { flex: 1 0 100%; }

@@ -184,9 +184,9 @@ export function SocialHeader({ title, back, children }: { title: string; back: (
   </header>;
 }
 
-export function Profile({ source, followed, toggleFollow, following, open, children }: {
+export function Profile({ source, followed, toggleFollow, following, open, openPortfolio, children }: {
   source: string; followed: boolean; toggleFollow: () => void; following: string[];
-  open: (source: string) => void; children: ReactNode;
+  open: (source: string) => void; openPortfolio: () => void; children: ReactNode;
 }) {
   const self = source === "You";
   return <>
@@ -194,6 +194,7 @@ export function Profile({ source, followed, toggleFollow, following, open, child
       <div className="profile-actions">
         <span className={"source-avatar profile-avatar" + (self ? " personal-avatar" : "")} aria-hidden="true">{source[0].toUpperCase()}</span>
         {!self && <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>}
+        {self && <button className="follow-profile" type="button" onClick={openPortfolio}>Portfolio</button>}
       </div>
       <h2>{source}</h2>
       <p className="fine">{self ? "@you · On this device" : "Publisher · Latest posts from its public feed"}</p>

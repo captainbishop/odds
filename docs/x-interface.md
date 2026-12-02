@@ -30,6 +30,14 @@ Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `N
 
 Wallet opens from navigation or the trade ticket and stays inside the desk. It shows test SOL balance, a receive address, activity and a transfer review before signing. The test wallet is tied to the current browser and the selected network.
 
+## Portfolio
+
+Open **Portfolio** from the sidebar or your profile. Track the account wallet address shown in your Polymarket profile to see its open and closed positions and wallet activity. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements. Use the venue filters to see one source at a time. Polymarket reports in USDC and Kalshi reports in USD.
+
+On a headline, **Ask about my positions** opens a private chat. Odds compares market search results with the first page of holdings from each available venue. It checks the venue and contract ID, then fetches price history and settlement rules for matching positions. The imported records and answer stay out of the social timeline, and portfolio answers are kept in memory for the current session.
+
+For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS origin and `ODDS_KALSHI_SESSION_KEY` as a private 32-byte base64url key. The app serves the client metadata at `/api/portfolio/kalshi/client`. You can also configure registered `ODDS_KALSHI_CLIENT_ID` and `ODDS_KALSHI_CLIENT_SECRET` values. The current preview keeps connections in this browser and asks users to reconnect when authorization expires.
+
 ## Remaining surfaces
 
 Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Odds-position signing, finalized trade receipts and funded protection in the web app remain separate from social actions.

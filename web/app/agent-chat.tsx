@@ -4,6 +4,7 @@ import { ArrowUp, History, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { marketRef } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
+import { portfolioQuestion } from "../lib/portfolio-agent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Market } from "../lib/types";
 import { marketKey } from "../lib/types";
@@ -64,7 +65,8 @@ export function AgentChat({ chat, markets, reviewPosition }: {
         {!turns?.length && <div className="chat-empty">
           <img src="/odds-mark.svg" alt="" width={56} height={56}/>
           <h2>Ask Odds</h2>
-          <div className="chat-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => { setInput(text); prompt.current?.focus(); }}>{text}</button>)}</div>
+          <div className="chat-suggestions">{(story ? ["What does this change for my positions?", "Find markets for this headline"] : suggestions)
+            .map((text) => <button type="button" key={text} onClick={() => { setInput(text); prompt.current?.focus(); }}>{text}</button>)}</div>
         </div>}
         {turns?.map((turn) => <div className="chat-turn" key={turn.id}>
           <div className="chat-user"><p>{turn.text}</p>{turn.context.market && <small>{turn.context.market.venue} · {turn.context.market.title}</small>}</div>
@@ -85,7 +87,7 @@ export function AgentChat({ chat, markets, reviewPosition }: {
                     if (turn.reply?.kind === "draft") reviewPosition(turn.reply.value);
                   }}>Review position</button></>
                 : turn.reply?.kind === "message" ? <p>{turn.reply.value}</p>
-                : <><p>The reply was interrupted.</p>
+                : <><p>{portfolioQuestion.test(turn.text) ? "Run the check again to load your latest positions." : "The reply was interrupted."}</p>
                   <button type="button" className="text-button" onClick={() => active && void chat.reply(active.id, turn)}>Retry reply</button></>}
             </div>
           </div>
