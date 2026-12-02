@@ -7,15 +7,16 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   broadcastTransfer, explorerLink, formatSol, fundLocalWallet, localWallet, prepareTransfer, readWalletSnapshot,
-  signTransfer, transferStatus, walletNetwork, walletScope,
+  requestFaucetGrant, signTransfer, transferStatus, walletNetwork, walletScope,
 } from "../lib/wallet-chain";
 import type { TransferReview, WalletSnapshot } from "../lib/wallet-chain";
 import { createWallet, readPending, readWallet, releaseTransfer, reserveTransfer } from "../lib/wallet-store";
 import type { PendingTransfer } from "../lib/wallet-store";
 import { clock } from "./display";
+import { useRemote } from "./use-odds";
 
 type Screen = "overview" | "receive" | "send" | "review";
-type Funding = { baseline: bigint | null; received: bigint | null };
+type Funding = { baseline: bigint | null; received: bigint | null; handoff: boolean };
 const headings: Record<Screen, string> = { overview: "Wallet", receive: "Receive test SOL", send: "Send test SOL", review: "Review transfer" };
 
 const shortAddress = (value: string) => value.slice(0, 8) + "…" + value.slice(-6);
@@ -39,6 +40,8 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
   const [amount, setAmount] = useState("");
   const [review, setReview] = useState<TransferReview | null>(null);
   const receiving = screen === "receive";
+  const faucetStatus = useRemote<{ configured: boolean }>(signer && receiving ? "/api/wallet/faucet" : null, null);
+  const sponsored = faucetStatus.value?.configured === true;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -160,10 +163,27 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
     })();
   }
 
-  function startFunding() {
-    setFunding({ baseline: snapshot?.balance ?? null, received: null });
+  function startFunding(handoff: boolean) {
+    setFunding({ baseline: snapshot?.balance ?? null, received: null, handoff });
     setError("");
     setFeedback("");
+  }
+
+  function requestTestSol(owner: KeyPairSigner["address"]) {
+    void run(async () => {
+      startFunding(false);
+      try {
+        if (sponsored && await requestFaucetGrant(owner)) {
+          setFunding(null);
+          setFeedback("This wallet has already received its Odds grant.");
+        } else if (!sponsored) await fundLocalWallet(owner);
+      } catch (cause) {
+        setFunding(null);
+        throw cause;
+      }
+      if (!sponsored) setFeedback("Test SOL requested.");
+      refresh((value) => value + 1);
+    }, "The Odds faucet is temporarily unavailable.");
   }
 
   function quote(event: FormEvent<HTMLFormElement>) {
@@ -257,19 +277,16 @@ export function WalletPanel({ close, initialScreen }: { close: () => void; initi
               <span className="fine">Test SOL balance</span>
               <strong>{typeof balance === "bigint" ? `${formatSol(balance)} SOL` : "—"}</strong>
             </div>
-            {localWallet ? <button className="primary-button" type="button" disabled={busy} onClick={() => void run(async () => {
-              startFunding();
-              try { await fundLocalWallet(signer.address); }
-              catch (cause) { setFunding(null); throw cause; }
-              setFeedback("Test SOL requested.");
-              refresh((value) => value + 1);
-            }, "The local faucet is unavailable.")}>{busy ? "Requesting…" : "Request 1 test SOL"}</button>
-              : faucet && <a className="primary-button" href={faucet} target="_blank" rel="noreferrer" onClick={startFunding}>Open Solana faucet <ExternalLink size={15}/></a>}
+            {sponsored || localWallet ? <button className="primary-button" type="button" disabled={busy}
+              onClick={() => requestTestSol(signer.address)}>{busy ? "Requesting…" : sponsored ? "Request 0.01 test SOL" : "Request 1 test SOL"}</button>
+              : !faucetStatus.loading && faucet && <a className="primary-button" href={faucet} target="_blank" rel="noreferrer"
+                onClick={() => startFunding(true)}>Open Solana faucet <ExternalLink size={15}/></a>}
             {funding?.received != null ? <p className="wallet-funded fine" role="status">{formatSol(funding.received)} test SOL received.</p>
               : <p className="fine" role="status">{rpcFailed || (snapshot && balance === null) ? "The balance is temporarily unavailable. Check again shortly."
-                : localWallet ? funding ? "Checking for confirmation…" : "Get test SOL from the local validator."
-                  : funding ? "Complete the request in the faucet tab. Odds checks your balance when you return."
-                    : "The faucet opens in a new tab with your Devnet address filled in."}</p>}
+                : funding ? funding.handoff ? "Complete the request in the faucet tab. Odds checks your balance when you return." : "Checking for confirmation…"
+                  : sponsored ? "One starter grant per wallet."
+                    : localWallet ? "Get test SOL from the local validator."
+                      : faucetStatus.loading ? "Checking the faucet…" : "The faucet opens in a new tab with your Devnet address filled in."}</p>}
             <div className="wallet-funding-links">
               <button className="text-button" type="button" onClick={() => refresh((value) => value + 1)}>Check balance</button>
               {initialScreen === "receive" && <button className="text-button" type="button" disabled={busy}

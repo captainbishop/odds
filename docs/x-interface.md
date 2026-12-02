@@ -2,11 +2,11 @@
 
 ## Timeline and discovery
 
-Home has For you and Following. Open a headline to read its publisher-provided excerpt inside Odds, reply, or visit the full article. The discovery rail surfaces measured market activity and opens the exact contract. Explore searches loaded headlines and markets. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
+Home has For you and Following. Open a headline to read and reply inside Odds. The reader shows full text from NASA’s official news feed and labels excerpts when the publisher supplies only a short version. The discovery rail surfaces measured market activity and opens the exact contract. Explore searches loaded headlines and markets. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 ## Accounts and conversation
 
-Publisher profiles show source posts and a follow control. Your profile shows posts and followed publishers. A headline can be liked, bookmarked, opened at its source or discussed in a thread. The composer supports a post, a probability forecast and a self-reported bet. Search by title, ticker or venue to attach a market inside the composer. Forecasts and bets retain the contract, tracked outcome and version of the rules. Posts, profiles and interactions are stored in the current browser.
+Publisher profiles show source posts and a follow control. Your profile shows posts and followed publishers. A headline can be liked, bookmarked or discussed in Odds. The composer supports a post, a probability forecast and a self-reported bet. Search by title, ticker or venue to attach a market inside the composer. Forecasts and bets retain the contract, tracked outcome and version of the rules. Posts, profiles and interactions are stored in the current browser.
 
 ## Markets
 
@@ -28,7 +28,7 @@ Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `N
 
 ## Wallet
 
-Wallet opens from navigation and stays inside the desk. **Get test SOL** in the trade ticket opens Receive and keeps the draft open. On Devnet, the Solana faucet opens in a new tab with the wallet address and network filled in. Odds checks the balance when the user returns. Localnet requests test SOL directly from the validator. The test wallet is tied to the current browser and the selected network.
+Wallet opens from navigation and stays inside the desk. **Get test SOL** in the trade ticket opens Receive and keeps the draft open. The sponsor faucet sends 0.01 test SOL to the wallet and confirms the increase in Odds. The default Localnet setup requests funds from the validator. Devnet can use the official Solana faucet when the sponsor faucet is disabled. The test wallet is tied to the current browser and the selected network.
 
 ## Portfolio
 

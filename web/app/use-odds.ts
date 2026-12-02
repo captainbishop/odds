@@ -33,7 +33,7 @@ type Remote<T> = { value: T | null; error: string | null; loading: boolean; rece
 
 const pending = { value: null, error: null, loading: true, received: null };
 
-export function useRemote<T>(url: string | null, interval: number, revision = 0): Remote<T> {
+export function useRemote<T>(url: string | null, interval: number | null, revision = 0): Remote<T> {
   const [response, setResponse] = useState<Remote<T> & { url: string } | null>(null);
   useEffect(() => {
     if (!url) return;
@@ -54,7 +54,7 @@ export function useRemote<T>(url: string | null, interval: number, revision = 0)
           }));
         }
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(load, interval);
+        if (!controller.signal.aborted && interval !== null) timer = window.setTimeout(load, interval);
       }
     }
     void load();

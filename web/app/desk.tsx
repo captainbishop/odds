@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
+  Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, House,
   Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createElement, Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
-import type { Feed, Market, Story, VolumeSignal } from "../lib/types";
+import type { Feed, Market, Story, StoryText, VolumeSignal } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { marketRef } from "../lib/community";
 import type { Draft, Post } from "../lib/community";
@@ -96,12 +96,9 @@ function PublisherAvatar({ source }: { source: string }) {
   return <span className="source-avatar" data-source={source.split(" ")[0]} aria-hidden="true">{avatar}</span>;
 }
 
-function StoryActions({ source, liked, saved, followed, onLike, onSave, onFollow, children }: Omit<StoryInteractions, "profile"> & {
-  source: string; children?: ReactNode;
-}) {
+function StoryActions({ source, liked, saved, followed, onLike, onSave, onFollow }: Omit<StoryInteractions, "profile"> & { source: string }) {
   return <>
     <button className="icon-button" aria-label={liked ? "Unlike headline" : "Like headline"} title={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={onLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/></button>
-    {children}
     <button className="icon-button" aria-label={saved ? "Remove bookmark" : "Bookmark story"} title={saved ? "Remove bookmark" : "Bookmark story"} aria-pressed={saved} onClick={onSave}>{saved ? <BookmarkCheck size={18}/> : <Bookmark size={18}/>}</button>
     <button className="icon-button" aria-label={(followed ? "Unfollow " : "Follow ") + source} title={(followed ? "Unfollow " : "Follow ") + source} aria-pressed={followed} onClick={onFollow}>{followed ? <UserCheck size={18}/> : <UserPlus size={18}/>}</button>
   </>;
@@ -124,18 +121,23 @@ function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractio
       }}>{story.title}</a>
       <div className="row-actions">
         <button className="icon-button" aria-label="View headline conversation" title="View conversation" onClick={thread}><MessageCircle size={18}/></button>
-        <StoryActions source={story.source} {...interactions}>
-          <a className="icon-button" aria-label={"Read at " + story.source} title={"Read at " + story.source} href={story.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/></a>
-        </StoryActions>
+        <StoryActions source={story.source} {...interactions}/>
         <span>{story.category}</span>
       </div>
     </div>
   </article>;
 }
 
+function renderStoryText(block: StoryText, key: number): ReactNode {
+  if (typeof block === "string") return block;
+  return createElement(block.tag, { key }, ...block.children.map(renderStoryText));
+}
+
 function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions & {
   story: Story; reply: () => void; ask: () => void;
 }) {
+  const [revision, retry] = useState(0);
+  const article = useRemote<StoryText[]>(story.fullTextAvailable ? "/api/story?" + new URLSearchParams({ url: story.url }) : null, null, revision);
   return <article className="story-article" aria-labelledby="story-title">
     <div className="story-byline">
       <PublisherAvatar source={story.source}/>
@@ -145,8 +147,12 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
       </div>
     </div>
     <h2 id="story-title">{story.title}</h2>
-    {story.excerpt ? <p className="story-excerpt">{story.excerpt}</p> : <p className="fine">The publisher’s excerpt is unavailable.</p>}
-    <a className="story-source" href={story.url} target="_blank" rel="noreferrer">Read full story at {story.source}<ExternalLink size={15}/></a>
+    {article.value ? <div className="story-text">{article.value.map(renderStoryText)}</div> : <>
+      {story.excerpt && <p className="story-excerpt">{story.excerpt}</p>}
+      {story.fullTextAvailable ? article.error ? <p className="fine" role="status">Full text couldn’t load. <button className="text-button" type="button"
+        onClick={() => retry((value) => value + 1)}>Try again</button></p> : <p className="fine" role="status">Loading full article…</p>
+        : <p className="fine story-coverage">{story.excerpt ? "Publisher excerpt. Full text is unavailable in Odds." : "Publisher text is unavailable in Odds."}</p>}
+    </>}
     <div className="story-actions">
       <button className="text-button" type="button" onClick={reply}><MessageCircle size={18}/> Reply</button>
       <button className="text-button" type="button" onClick={ask}><Radio size={18}/> Ask Odds</button>

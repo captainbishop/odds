@@ -8,7 +8,7 @@ import type { Address, KeyPairSigner, Signature } from "@solana/kit";
 import { getTransferSolInstruction } from "@solana-program/system";
 import type { PendingTransfer } from "./wallet-store";
 
-const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 const PUBLIC_GENESIS = new Set([DEVNET_GENESIS, "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2d", "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"]);
 
 export const localWallet = process.env.NEXT_PUBLIC_ODDS_WALLET_NETWORK === "localnet";
@@ -122,6 +122,14 @@ export async function fundLocalWallet(owner: Address) {
   if (!localWallet) throw new Error("The local faucet is available on Localnet.");
   await verifiedGenesis();
   return rpc.requestAirdrop(owner, lamports(oneSol), { commitment: "confirmed" }).send(rpcOptions());
+}
+
+export async function requestFaucetGrant(owner: Address) {
+  const response = await fetch("/api/wallet/faucet", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ owner }), signal: AbortSignal.timeout(25_000) });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error ?? "The Odds faucet is unavailable. Try again shortly.");
+  return result.claimed === true;
 }
 
 export function explorerLink(kind: "address" | "tx", id: string) {

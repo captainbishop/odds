@@ -1,8 +1,11 @@
 import { ALL_ENTITIES, EntityDecoder } from "@nodable/entities";
 import { XMLParser } from "fast-xml-parser";
+import { parseFragment } from "parse5";
+import type { DefaultTreeAdapterTypes } from "parse5";
 import { httpsLink, isoTime, listingFallback, listingTtl, readSource } from "./upstream.ts";
-import type { Story } from "./types";
+import type { Story, StoryText } from "./types";
 
+const nasaFeed = ["NASA", "Science", "https://www.nasa.gov/news-release/feed/"] as const;
 const feeds = [
   ["The Guardian", "World", "https://www.theguardian.com/world/rss"],
   ["ESPN", "Sports", "https://www.espn.com/espn/rss/news"],
@@ -13,7 +16,7 @@ const feeds = [
   ["BBC Culture", "Entertainment", "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml"],
   ["Variety", "Entertainment", "https://variety.com/feed/"],
   ["Deadline", "Entertainment", "https://deadline.com/feed/"],
-  ["NASA", "Science", "https://www.nasa.gov/news-release/feed/"],
+  nasaFeed,
   ["BBC Politics", "Politics", "https://feeds.bbci.co.uk/news/politics/rss.xml"],
 ] as const;
 
@@ -24,6 +27,17 @@ const parser = new XMLParser({
 });
 
 const entities = new EntityDecoder({ namedEntities: ALL_ENTITIES });
+type NewsEntry = Story & { fullText?: StoryText[] };
+const textTags = new Set("p h3 h4 h5 h6 blockquote ol ul li strong em b i s sup sub br hr table caption thead tbody tfoot tr th td".split(" "));
+const ignoredTags = new Set("script style template iframe object embed svg form video audio".split(" "));
+
+function articleText(node: DefaultTreeAdapterTypes.ChildNode): StoryText[] {
+  if ("value" in node) return [node.value];
+  if (!("tagName" in node) || ignoredTags.has(node.tagName)) return [];
+  const children = node.childNodes.flatMap(articleText);
+  const tag = node.tagName === "h1" || node.tagName === "h2" ? "h3" : node.tagName;
+  return textTags.has(tag) ? [{ tag, children }] : children;
+}
 
 function publisherExcerpt(value: unknown) {
   if (typeof value !== "string") return undefined;
@@ -35,25 +49,38 @@ function publisherExcerpt(value: unknown) {
   return text.slice(0, 800).replace(/\s+\S*$/, "") + "…";
 }
 
-export async function readNews() {
-  return Promise.all(feeds.map(async ([name, category, url]) => {
+async function readNewsFeed([name, category, url]: typeof feeds[number]) {
     try {
       const result = await readSource(url, listingTtl, async (response) => {
         const xml = await response.text();
         if (xml.length > 1_000_000 || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw new Error("Unsupported RSS document");
         const items = parser.parse(xml).rss?.channel?.item;
         if (!Array.isArray(items)) throw new Error("RSS items unavailable");
-        return items.slice(0, 12).flatMap((item): Story[] => {
+        return items.slice(0, 12).flatMap((item): NewsEntry[] => {
           const link = httpsLink(item.link);
           const publishedAt = isoTime(item.pubDate);
           const title = typeof item.title === "string" ? entities.decode(item.title).trim() : "";
           if (!link || !publishedAt || !title) return [];
-          return [{ url: link, publishedAt, source: name, category, title, excerpt: publisherExcerpt(item.description) }];
+          const content = item["content:encoded"];
+          const body = name === "NASA" && typeof content === "string" && content.length < 150_000 && !/\bmore-link\b/i.test(content)
+            ? parseFragment(content).childNodes.flatMap(articleText) : [];
+          const fullText = body.some((entry) => typeof entry === "string" ? entry.trim() : entry.children.length) ? body : undefined;
+          return [{ url: link, publishedAt, source: name, category, title, excerpt: publisherExcerpt(item.description),
+            ...(fullText ? { fullText, fullTextAvailable: true } : {}) }];
         });
       }, listingFallback);
       return { name, items: result.value, state: result.delayed ? "delayed" as const : "current" as const };
     } catch {
       return { name, items: [], state: "unavailable" as const };
     }
-  }));
+}
+
+export async function readNews() {
+  const sources = await Promise.all(feeds.map(readNewsFeed));
+  return sources.map(({ items, ...source }) => ({ ...source, items: items.map(({ fullText, ...story }) => story) }));
+}
+
+export async function readStoryText(url: string) {
+  const { items } = await readNewsFeed(nasaFeed);
+  return items.find((item) => item.url === url)?.fullText ?? null;
 }

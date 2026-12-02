@@ -21,7 +21,10 @@ export type Story = {
   category: string;
   publishedAt: string;
   excerpt?: string;
+  fullTextAvailable?: true;
 };
+
+export type StoryText = string | { tag: string; children: StoryText[] };
 
 export type Feed = {
   markets: Market[];

@@ -144,7 +144,12 @@ h1, h2, h3, p, figure { margin: 0; }
 .story-byline .source-avatar { flex: none; }
 .story-article h2 { font-size: clamp(25px, 4vw, 34px); line-height: 1.15; letter-spacing: -.035em; margin: 16px 0 12px; overflow-wrap: anywhere; }
 .story-excerpt { font-size: 17px; line-height: 1.65; max-width: 61ch; overflow-wrap: anywhere; }
-.story-source { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 3px; color: var(--link); font-weight: 650; }
+.story-coverage { margin-top: 9px; }
+.story-text { max-width: 65ch; font-size: 17px; line-height: 1.65; overflow-wrap: anywhere; }
+.story-text :is(p, h3, h4, h5, h6, blockquote, ol, ul, table) { margin-block: 0 1em; }
+.story-text blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--outline); }
+.story-text table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.story-text :is(th, td) { padding: 5px; border: 1px solid var(--outline); text-align: start; }
 .story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
 .story-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding-inline: 0; }
 .story-reactions { display: flex; margin-inline-start: auto; color: var(--muted); }
@@ -436,7 +441,7 @@ dialog::backdrop { background: #1d293384; }
 }
 @media (max-width: 580px) { .sidebar-compose.primary-button { display: none; } }
 @media (hover: hover) {
-  .identity-link:hover, .headline:hover, .story-source:hover { text-decoration: underline; }
+  .identity-link:hover, .headline:hover { text-decoration: underline; }
   .topics button:hover:not([aria-pressed="true"]) { background: var(--hover); }
 }
 @media (max-width: 1080px) { .trade-rail { padding-inline: 12px 8px; } }
