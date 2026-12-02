@@ -52,6 +52,17 @@ test("a market lookup reports partial venue coverage without claiming the market
   assert.match(result.points[1], /unavailable on Kalshi/);
 });
 
+test("headline searches keep the game or event edition when ranking market matches", () => {
+  const prompt = "Find markets for this headline";
+  const gta = "Why GTA 6's Unofficial PC Ports Only Run Well on High-End Machines";
+  assert.equal(marketLookupQuery(prompt, gta), "GTA 6");
+  const games = ["How many GTA VI units sold reported before 2027?", "GTA 5 PC sales"];
+  assert.deepEqual(rankMarkets(games, "GTA 6", gta, (title) => title).map(({ item }) => item), [games[0]]);
+  const music = "Hit songwriter Kamille to represent UK at Eurovision 2027";
+  assert.equal(marketLookupQuery(prompt, music), "Eurovision 2027");
+  assert.equal(rankMarkets(["Eurovision 2026 Winner"], "Eurovision 2027", music, (title) => title).length, 0);
+});
+
 test("forecast and self-reported bet require an exact market with rules", () => {
   const draft = { type: "Forecast", body: "", attachment: { market, rulesVersion: "verified", probability: 0 } };
   assert.equal(validateDraft(draft), null);

@@ -65,7 +65,7 @@ export function AgentChat({ chat, markets, reviewPosition }: {
         {!turns?.length && <div className="chat-empty">
           <img src="/odds-mark.svg" alt="" width={56} height={56}/>
           <h2>Ask Odds</h2>
-          <div className="chat-suggestions">{(story ? ["What does this change for my positions?", "Find markets for this headline"] : suggestions)
+          <div className="chat-suggestions">{(story ? ["Find markets for this headline"] : suggestions)
             .map((text) => <button type="button" key={text} onClick={() => { setInput(text); prompt.current?.focus(); }}>{text}</button>)}</div>
         </div>}
         {turns?.map((turn) => <div className="chat-turn" key={turn.id}>

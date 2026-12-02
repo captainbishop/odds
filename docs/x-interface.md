@@ -2,7 +2,7 @@
 
 ## Timeline and discovery
 
-Home has For you and Following. Publisher posts link to the publisher’s profile and open a conversation. The discovery rail surfaces measured market activity and opens the exact contract. Explore searches the headlines and markets the app has loaded.
+Home has For you and Following. Open a headline to read its publisher-provided excerpt inside Odds, reply, or visit the full article. The discovery rail surfaces measured market activity and opens the exact contract. Explore searches loaded headlines and markets. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 ## Accounts and conversation
 
@@ -34,7 +34,7 @@ Wallet opens from navigation or the trade ticket and stays inside the desk. It s
 
 Open **Portfolio** from the sidebar or your profile. Track the account wallet address shown in your Polymarket profile to see its open and closed positions and wallet activity. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements. Use the venue filters to see one source at a time. Polymarket reports in USDC and Kalshi reports in USD.
 
-On a headline, **Ask about my positions** opens a private chat. Odds compares market search results with the first page of holdings from each available venue. It checks the venue and contract ID, then fetches price history and settlement rules for matching positions. The imported records and answer stay out of the social timeline, and portfolio answers are kept in memory for the current session.
+In a story, **Ask Odds** opens a private chat with the headline attached. **Open a position** opens a draft for a related contract. Odds shows **Ask about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
 
 For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS origin and `ODDS_KALSHI_SESSION_KEY` as a private 32-byte base64url key. The app serves the client metadata at `/api/portfolio/kalshi/client`. You can also configure registered `ODDS_KALSHI_CLIENT_ID` and `ODDS_KALSHI_CLIENT_SECRET` values. The current preview keeps connections in this browser and asks users to reconnect when authorization expires.
 

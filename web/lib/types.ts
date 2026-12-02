@@ -20,6 +20,7 @@ export type Story = {
   source: string;
   category: string;
   publishedAt: string;
+  excerpt?: string;
 };
 
 export type Feed = {

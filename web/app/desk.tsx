@@ -26,6 +26,7 @@ import type { Selection } from "./market-workspace";
 import { defaultMarketFilters, MarketCatalog } from "./market-catalog";
 import { useMarketDirectory } from "./use-market-directory";
 import { useLocal, useRemote } from "./use-odds";
+import { StoryMarkets } from "./story-markets";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
@@ -40,7 +41,7 @@ const nav = [
 ] as const;
 
 const themes = ["System", "Light", "Dark"] as const;
-const categories = ["All", "World", "Politics", "Sports", "Crypto", "Economics", "Business", "Culture", "Science", "Weather"];
+const categories = ["All", "World", "Politics", "Sports", "Crypto", "Entertainment", "Economics", "Business", "Culture", "Science", "Weather"];
 const noFollows: string[] = [];
 const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
@@ -85,29 +86,71 @@ function SearchForm({ submit, initial = "" }: { submit: (value: string) => void;
   </form>;
 }
 
-function StoryRow({ story, now, liked, saved, followed, onLike, onSave, onFollow, profile, thread }: {
-  story: Story; now: number; liked: boolean; saved: boolean; followed: boolean;
-  onLike: () => void; onSave: () => void; onFollow: () => void; profile: () => void; thread: () => void;
+type StoryInteractions = { liked: boolean; saved: boolean; followed: boolean;
+  onLike: () => void; onSave: () => void; onFollow: () => void; profile: () => void };
+
+function PublisherAvatar({ source }: { source: string }) {
+  const avatar = source.startsWith("BBC") ? "BBC" : source === "The Guardian" ? "G" :
+    source === "Federal Reserve" ? "FR" : source === "The Block" ? "B" :
+    source === "Decrypt" || source === "Deadline" || source === "Variety" ? source[0] : source;
+  return <span className="source-avatar" data-source={source.split(" ")[0]} aria-hidden="true">{avatar}</span>;
+}
+
+function StoryActions({ source, liked, saved, followed, onLike, onSave, onFollow, children }: Omit<StoryInteractions, "profile"> & {
+  source: string; children?: ReactNode;
 }) {
-  const avatar = story.source.startsWith("BBC") ? "BBC" : story.source === "The Guardian" ? "G" :
-    story.source === "Federal Reserve" ? "FR" : story.source === "The Block" ? "B" : story.source === "Decrypt" ? "D" : story.source;
+  return <>
+    <button className="icon-button" aria-label={liked ? "Unlike headline" : "Like headline"} title={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={onLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/></button>
+    {children}
+    <button className="icon-button" aria-label={saved ? "Remove bookmark" : "Bookmark story"} title={saved ? "Remove bookmark" : "Bookmark story"} aria-pressed={saved} onClick={onSave}>{saved ? <BookmarkCheck size={18}/> : <Bookmark size={18}/>}</button>
+    <button className="icon-button" aria-label={(followed ? "Unfollow " : "Follow ") + source} title={(followed ? "Unfollow " : "Follow ") + source} aria-pressed={followed} onClick={onFollow}>{followed ? <UserCheck size={18}/> : <UserPlus size={18}/>}</button>
+  </>;
+}
+
+function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractions & {
+  story: Story; now: number; href: string; thread: () => void;
+}) {
   return <article className="timeline-row">
-    <span className="source-avatar" data-source={story.source.split(" ")[0]} aria-hidden="true">{avatar}</span>
+    <PublisherAvatar source={story.source}/>
     <div className="post-body">
       <div className="post-meta">
-        <button type="button" className="identity-link" onClick={profile}>{story.source}</button>
+        <button type="button" className="identity-link" onClick={interactions.profile}>{story.source}</button>
         <span aria-hidden="true">·</span>
         <time dateTime={story.publishedAt} title={clock(story.publishedAt)}>{relativeTime(story.publishedAt, now)}</time>
       </div>
-      <button type="button" className="headline headline-button" onClick={thread}>{story.title}</button>
+      <a className="headline" href={href} onClick={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault(); thread();
+      }}>{story.title}</a>
       <div className="row-actions">
         <button className="icon-button" aria-label="View headline conversation" title="View conversation" onClick={thread}><MessageCircle size={18}/></button>
-        <button className="icon-button" aria-label={liked ? "Unlike headline" : "Like headline"} title={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={onLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/></button>
-        <a className="icon-button" aria-label={"Read at " + story.source} title={"Read at " + story.source} href={story.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/></a>
-        <button className="icon-button" aria-label={saved ? "Remove bookmark" : "Bookmark story"} title={saved ? "Remove bookmark" : "Bookmark story"} aria-pressed={saved} onClick={onSave}>{saved ? <BookmarkCheck size={18}/> : <Bookmark size={18}/>}</button>
-        <button className="icon-button" aria-label={(followed ? "Unfollow " : "Follow ") + story.source} title={(followed ? "Unfollow " : "Follow ") + story.source} aria-pressed={followed} onClick={onFollow}>{followed ? <UserCheck size={18}/> : <UserPlus size={18}/>}</button>
+        <StoryActions source={story.source} {...interactions}>
+          <a className="icon-button" aria-label={"Read at " + story.source} title={"Read at " + story.source} href={story.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/></a>
+        </StoryActions>
         <span>{story.category}</span>
       </div>
+    </div>
+  </article>;
+}
+
+function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions & {
+  story: Story; reply: () => void; ask: () => void;
+}) {
+  return <article className="story-article" aria-labelledby="story-title">
+    <div className="story-byline">
+      <PublisherAvatar source={story.source}/>
+      <div>
+        <button type="button" className="identity-link" onClick={interactions.profile}>{story.source}</button>
+        <p className="fine">{story.category} · <time dateTime={story.publishedAt}>{clock(story.publishedAt)}</time></p>
+      </div>
+    </div>
+    <h2 id="story-title">{story.title}</h2>
+    {story.excerpt ? <p className="story-excerpt">{story.excerpt}</p> : <p className="fine">The publisher’s excerpt is unavailable.</p>}
+    <a className="story-source" href={story.url} target="_blank" rel="noreferrer">Read full story at {story.source}<ExternalLink size={15}/></a>
+    <div className="story-actions">
+      <button className="text-button" type="button" onClick={reply}><MessageCircle size={18}/> Reply</button>
+      <button className="text-button" type="button" onClick={ask}><Radio size={18}/> Ask Odds</button>
+      <div className="story-reactions"><StoryActions source={story.source} {...interactions}/></div>
     </div>
   </article>;
 }
@@ -165,6 +208,7 @@ function SourceStatus({ sources, localError }: { sources: Feed["sources"]; local
 
 export function Desk() {
   const [location, setLocation] = useState<Location>({ view: "Home", market: null });
+  const [openedStory, setOpenedStory] = useState<Story | null>(null);
   const [tab, setTab] = useState<"For you" | "Following">("For you");
   const [topic, setTopic] = useState("All");
   const [query, setQuery] = useState("");
@@ -187,7 +231,7 @@ export function Desk() {
   const signalUrl = "/api/signals" + (watchedKalshi.length ? "?" + new URLSearchParams(watchedKalshi.map((id) => ["watch", id])).toString() : "");
   const signals = useRemote<VolumeSignal[]>(feed.value ? signalUrl : null, 60_000, revision);
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
-  const socialOrigin = useRef<Location | null>(null);
+  const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
   const { view, market, publisher, story: storyId, post: postId } = location;
   const directory = useMarketDirectory(view === "Markets", marketFilters.venue);
 
@@ -228,23 +272,25 @@ export function Desk() {
     navigate({ view: next, market: null });
   }
   function openProfile(source: string) {
-    socialOrigin.current = location;
+    socialOrigin.current = { location, scroll: window.scrollY };
     navigate({ view: "Profile", market: null, publisher: source === "You" ? undefined : source });
   }
   function openStory(story: Story) {
     if (storyId === story.url) return;
-    socialOrigin.current = location;
+    setOpenedStory(story);
+    socialOrigin.current = { location, scroll: window.scrollY };
     navigate({ view, market: null, publisher, story: story.url });
   }
   function openPost(post: Post) {
     if (postId === post.id) return;
-    socialOrigin.current = location;
+    socialOrigin.current = { location, scroll: window.scrollY };
     navigate({ view, market: null, publisher, post: post.id });
   }
   function backSocial() {
     const previous = socialOrigin.current;
     socialOrigin.current = null;
-    navigate(previous ?? { view: view === "Profile" && !discussion ? "Home" : view, market: null, publisher }, true);
+    navigate(previous?.location ?? { view: view === "Profile" && !discussion ? "Home" : view, market: null, publisher }, true);
+    if (previous) requestAnimationFrame(() => window.scrollTo(0, previous.scroll));
   }
   function toggleLike(id: string) {
     setLikes((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
@@ -311,8 +357,8 @@ export function Desk() {
   const matches = (value: string) => value.toLowerCase().includes(normalized);
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
   const allStories = feed.value?.stories ?? [];
-  const threadStory = storyId ? [...allStories, ...bookmarks, ...posts.flatMap((post) => post.story ? [post.story] : [])]
-    .find(({ url }) => url === storyId) : undefined;
+  const threadStory = storyId ? allStories.find(({ url }) => url === storyId) ?? (openedStory?.url === storyId ? openedStory :
+    bookmarks.find(({ url }) => url === storyId) ?? posts.find(({ story }) => story?.url === storyId)?.story) : undefined;
   const threadPost = postId ? posts.find(({ id }) => id === postId) : undefined;
   const discussion = Boolean(storyId || postId);
   const showingChat = view === "Agent" && !discussion;
@@ -324,10 +370,13 @@ export function Desk() {
     : allStories.filter((story) => (topic === "All" || topic === story.category) && matches(story.title + " " + story.source));
   const lead = view === "Home" && tab === "For you" ? discoveries[0] : null;
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
+  const storyInteractions = (story: Story): StoryInteractions => ({
+    liked: likes.includes(story.url), saved: bookmarks.some(({ url }) => url === story.url), followed: following.includes(story.source),
+    profile: () => openProfile(story.source), onLike: () => toggleLike(story.url), onFollow: () => toggleFollow(story.source),
+    onSave: () => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items]),
+  });
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={feed.received ?? Date.parse(story.publishedAt)}
-    liked={likes.includes(story.url)} saved={bookmarks.some(({ url }) => url === story.url)} followed={following.includes(story.source)}
-    profile={() => openProfile(story.source)} thread={() => openStory(story)} onLike={() => toggleLike(story.url)} onFollow={() => toggleFollow(story.source)}
-    onSave={() => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items])}/>;
+    {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
   const postRow = (post: Post) => <PostRow key={post.id} post={post} now={feed.received ?? Date.parse(post.createdAt)}
     liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}>
     {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}
@@ -366,13 +415,19 @@ export function Desk() {
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/> : <>
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
-        <SocialHeader title="Post" back={backSocial}/>
-        {threadStory ? row(threadStory) : threadPost ? postRow(threadPost) : <p role="status" className="empty">{feed.loading ? "Loading post…" : "This post is unavailable in this browser."}</p>}
-        {(threadStory || threadPost) && <div className="inline-compose">
-          <button type="button" className="text-button" onClick={() => compose(threadStory ? { type: "Post", story: threadStory }
-            : { type: "Post", replyTo: threadPost!.id, story: threadPost!.story, market: threadPost!.market })}>Reply</button>
-          {threadStory && <button type="button" className="text-button" onClick={() => { privateChat.start({ story: threadStory }); changeView("Agent"); }}>Ask about my positions</button>}
-        </div>}
+        <SocialHeader title={storyId ? "Story" : "Post"} back={backSocial}>{themeButton}</SocialHeader>
+        {threadStory ? <>
+          <StoryArticle story={threadStory} {...storyInteractions(threadStory)} reply={() => compose({ type: "Post", story: threadStory })}
+            ask={() => { privateChat.start({ story: threadStory }); changeView("Agent"); }}/>
+          <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyWallet}
+            openPosition={(matched) => setPositionDraft({ market: marketRef(matched), side: null, contracts: null })}
+            askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>
+        </> : threadPost ? <>
+          {postRow(threadPost)}
+          <div className="inline-compose"><button type="button" className="text-button"
+            onClick={() => compose({ type: "Post", replyTo: threadPost.id, story: threadPost.story, market: threadPost.market })}>Reply</button></div>
+        </> : <p role="status" className="empty">{storyId ? feed.loading ? "Loading story…" : "This headline is no longer available here."
+          : "This post is unavailable in this browser."}</p>}
         {threadReplies.map(postRow)}
       </> : view === "Profile" ? <>
         <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
@@ -418,7 +473,7 @@ export function Desk() {
           {ownPosts.slice(0, 8).map(postRow)}
         </>}
         {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
-        {view === "Explore" && <div className="topics" aria-label="Categories">
+        {view === "Explore" && <div className="topics" aria-label="Categories" role="group">
           {categories.map((item) =>
             <button key={item} aria-pressed={topic === item} onClick={() => setTopic(item)}>{item}</button>
           )}

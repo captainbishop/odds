@@ -3,6 +3,7 @@ import type { Market, Venue } from "./types.ts";
 const mention = /(?:^|[^\w@])@odds(?:agent)?\b/gi;
 const request = /\b(?:is there|are there|which|what|find|search(?: for)?|show me|look up)\s+(?:(?:me|a|an|any|all|the|some|open|related|prediction)\s+)*markets?\b/i;
 const ignore = new Set("a an the will would who for on to in and of or this that it about how any market markets open related is are question find me today story headline".split(" "));
+const number = /^\d+$/;
 
 export const wantsMarketLookup = (prompt: string) => request.test(prompt.replace(mention, " "));
 
@@ -13,8 +14,9 @@ export function marketLookupPrompt(prompt: string, previous?: string) {
 }
 
 function words(text: string) {
-  return (text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
-    .filter((word) => !ignore.has(word) && word.length > 1)
+  return (text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\bgta\s+vi\b/g, "gta 6")
+    .match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter((word) => !ignore.has(word) && (word.length > 1 || number.test(word)))
     .map((word) => /^(?:die[ds]?|dying|dead|deaths?|pass(?:ed|es|ings?))$/.test(word) ? "death" : word);
 }
 
@@ -24,6 +26,8 @@ export function marketLookupQuery(prompt: string, headline?: string): string | n
     prompt.match(/\bmarkets?\s+(?:for this story about|for|on|about|related to|covering)\s+(.+)$/i)?.[1];
   if (named && words(named).length) return named.trim().replace(/[?!.,]+$/, "").slice(0, 120);
   if (!headline) return null;
+  const numberedTitle = headline.match(/\b(?:GTA\s+VI|[A-Z]{2,}\s+\d{1,2}|\p{Lu}\p{Ll}+\s+20\d{2})\b/u)?.[0];
+  if (numberedTitle) return numberedTitle;
   const proper = headline.match(/\b[\p{Lu}][\p{Ll}’'-]+(?:\s+[\p{Lu}][\p{Ll}’'-]+){1,2}\b/gu);
   if (proper?.length) return proper.at(-1)!;
   return words(headline).slice(0, 5).join(" ") || null;
@@ -34,11 +38,13 @@ export type DiscoveryResult = { query: string; matches: MarketMatch[]; checked: 
 
 export function rankMarkets<T>(candidates: T[], query: string, context: string, text: (item: T) => string) {
   const terms = [...new Set(words(query))];
+  const requiredNumbers = terms.filter((term) => number.test(term));
   const contextTerms = [...new Set(words(context))].filter((word) => !terms.includes(word));
   const minimum = terms.length <= 2 ? terms.length : Math.ceil(terms.length * 2 / 3);
   if (!minimum) return [];
   return candidates.flatMap((item) => {
     const keywords = new Set(words(text(item)));
+    if (requiredNumbers.some((term) => !keywords.has(term))) return [];
     const hits = terms.filter((word) => keywords.has(word)).length;
     if (hits < minimum) return [];
     const contextHits = contextTerms.filter((word) => keywords.has(word)).length;

@@ -33,12 +33,13 @@ export function useAgentChat(polyWallet: string) {
     return () => window.removeEventListener("odds-kalshi-connection-changed", removeOldReplies);
   }, [polyWallet]);
 
-  function start(context: ChatContext = {}, seed?: { text: string; answer: AgentReply }) {
+  function start(context: ChatContext = {}, seed?: { text: string; answer: AgentReply } | string) {
     const id = crypto.randomUUID();
-    const turns: ChatTurn[] = seed
-      ? [{ id: crypto.randomUUID(), text: seed.text, context, reply: { kind: "answer", value: seed.answer } }] : [];
+    const turns: ChatTurn[] = typeof seed === "string" ? [{ id: crypto.randomUUID(), text: seed, context }]
+      : seed ? [{ id: crypto.randomUUID(), text: seed.text, context, reply: { kind: "answer", value: seed.answer } }] : [];
     setHistory((items) => [{ id, context, turns }, ...items.filter((item) => item.turns.length)]);
     setActiveId(id);
+    if (typeof seed === "string") void reply(id, turns[0]);
   }
 
   function setMarket(market?: MarketRef) {
