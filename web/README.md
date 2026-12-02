@@ -18,7 +18,7 @@ Open the app. The Home feed refreshes about every 45 seconds. Market detail and 
 
 - **Home.** Open a headline and reply `@Odds is there a market for this?` Follow a publisher to see it in your timeline. Post a take, a forecast or a self-reported bet.
 - **Markets.** Browse open events from Kalshi and Polymarket. Search the events and outcomes already loaded, or use **Load more markets** to keep browsing. Bookmark a contract to find it under **Watching**.
-- **Agent.** Ask for a market by name, or choose **Continue privately** on a reply. Use a result in chat to ask how it resolves or to draft a position. Odds uses venue search, published rules and order-book data. It can report observed price and volume changes. General news research and trade execution are outside its current scope.
+- **Agent.** Open **Agent** from the navigation for a private chat. Use a result in chat to ask how it resolves or to draft a position. Odds uses venue search, published rules and order-book data. It can report observed price and volume changes. General news research and trade execution are outside its current scope.
 
 Choose **Long** when you want to see what happens if the tracked outcome price rises. Choose **Short** for exposure in the other direction. Enter the number of contracts, your proposed margin and your cost reserve. The ticket uses visible depth to estimate an entry, then shows the remaining margin gap at the worst price. It pauses the estimate when rules or fresh depth are unavailable.
 

@@ -362,8 +362,10 @@ dialog::backdrop { background: #1d293384; }
 .compose-label { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: 13px; }
 .compose-label :is(input, textarea) { width: 100%; min-width: 0; min-height: 41px; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; }
 .compose-label textarea { resize: vertical; }
-.compose-reference { display: grid; gap: 2px; padding: 0 0 0 10px; border-left: 2px solid var(--blue); font-size: 13px; }
-.compose-reference span { color: var(--muted); }
+.thread-compose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.thread-compose textarea { flex: 1 1 0; min-width: 0; padding: 7px 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; resize: vertical; scroll-margin-block-start: 70px; }
+.thread-compose .compose-error { flex-basis: 100%; font-size: 13px; }
+.thread-ask { display: inline-flex; align-items: center; gap: 5px; }
 .compose-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 9px; }
 .compose-side { border: 0; margin: 0; padding: 0; }
 .compose-side legend { padding: 0; margin-bottom: 4px; }
@@ -420,7 +422,6 @@ dialog::backdrop { background: #1d293384; }
 .agent-reply ul { padding-left: 18px; margin: 4px 0 7px; }
 .agent-reply li { margin-bottom: 3px; }
 .agent-continue { display: block; padding-left: 0; margin-top: 4px; }
-.agent-reply-actions { display: flex; flex-wrap: wrap; gap: 0 12px; }
 .agent-market-results { display: grid; gap: 4px; }
 .agent-market-results li > a:first-child { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .agent-market-results .outbound { margin-inline-start: 7px; }
@@ -526,7 +527,7 @@ dialog::backdrop { background: #1d293384; }
   .market-intro { padding-top: 14px; }
   .timeline-row { padding-inline: 12px; gap: 10px; }
   .row-actions { gap: clamp(3px, 2.2vw, 12px); }
-  .story-article, .story-markets, .topics { padding-inline: 18px; }
+  .story-article, .story-markets, .thread-compose, .topics { padding-inline: 18px; }
 }
 
 .shell.catalog-shell { width: 100%; max-width: 1660px; margin-inline: auto; grid-template-columns: 224px minmax(0,1fr); }

@@ -10,17 +10,17 @@ import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "../lib/types";
 import { diverseBriefs, marketKey, signalLabels } from "../lib/types";
 import { marketRef } from "../lib/community";
-import type { Draft, Post } from "../lib/community";
+import type { Draft, MarketRef, Post } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
-import { AgentThreadReply, Composer, PostRow, Profile, SocialHeader } from "./community";
+import { AgentThreadReply, Composer, PostRow, Profile, ReplyComposer, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
 import type { AgentReply } from "../lib/odds-agent";
-import type { ComposeRequest } from "./community";
+import type { ComposeRequest, ReplyEditor } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
 import { Portfolio } from "./portfolio";
@@ -206,7 +206,7 @@ function AgentRow({ market, view, open, signal, brief, askMarket, more }: Market
       <div className="market-brief-actions">
         {askMarket && <button className="text-button market-ask" type="button" onClick={() => askMarket(market)}><Radio size={15}/> Ask @Odds</button>}
         {brief?.kind === "wallet" && <a className="outbound" href={brief.source.url} target="_blank" rel="noreferrer">View fill <ExternalLink size={13}/></a>}
-        <button className="text-button" type="button" onClick={more}>More signals</button>
+        <button className="text-button" type="button" onClick={more}>More signals in Agent</button>
       </div>
     </div>
   </article>;
@@ -235,6 +235,7 @@ export function Desk() {
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const [posts, setPosts] = useLocal("odds.posts", noPosts);
   const [composer, compose] = useState<ComposeRequest | null>(null);
+  const replyEditor = useRef<ReplyEditor>(null);
   const [walletScreen, setWalletScreen] = useState<"overview" | "receive" | null>(null);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
@@ -315,7 +316,7 @@ export function Desk() {
   function toggleFollow(source: string) {
     setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
   }
-  function askMarket(item: Market) {
+  function askMarket(item: MarketRef) {
     compose({ type: "Post", market: marketRef(item), prompt: "@Odds " });
   }
   function moreSignals() {
@@ -384,6 +385,8 @@ export function Desk() {
   const threadStory = storyId ? allStories.find(({ url }) => url === storyId) ?? (openedStory?.url === storyId ? openedStory :
     bookmarks.find(({ url }) => url === storyId) ?? posts.find(({ story }) => story?.url === storyId)?.story) : undefined;
   const threadPost = postId ? posts.find(({ id }) => id === postId) : undefined;
+  const replyContext = threadStory ? { story: threadStory } : threadPost
+    ? { replyTo: threadPost.id, story: threadPost.story, market: threadPost.market } : null;
   const discussion = Boolean(storyId || postId);
   const showingChat = view === "Agent" && !discussion;
   const showingCatalog = view === "Markets" && !market && !discussion;
@@ -403,13 +406,10 @@ export function Desk() {
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={headlines.received ?? Date.parse(story.publishedAt)}
     {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
   const postRow = (post: Post) => <PostRow key={post.id} post={post} now={headlines.received ?? Date.parse(post.createdAt)}
-    liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} thread={() => openPost(post)} openMarket={open}>
-    {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}
-      continuePrivately={() => {
-        if (!post.agent) return;
-        privateChat.start({ market: post.market, story: post.story }, { text: post.body, answer: post.agent });
-        changeView("Agent");
-      }}/>}
+    liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} openMarket={open}
+    thread={post.id === postId ? () => replyEditor.current?.focus() : () => openPost(post)}
+    askOdds={post.id === postId ? () => replyEditor.current?.focus(true) : undefined}>
+    {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}/>}
   </PostRow>;
 
   const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
@@ -441,19 +441,15 @@ export function Desk() {
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
         <SocialHeader title={storyId ? "Story" : "Post"} back={backSocial}>{themeButton}</SocialHeader>
-        {threadStory ? <>
-          <StoryArticle story={threadStory} {...storyInteractions(threadStory)} reply={() => compose({ type: "Post", story: threadStory })}
-            ask={() => { privateChat.start({ story: threadStory }); changeView("Agent"); }}/>
-          <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyWallet}
-            openPosition={(matched) => setPositionDraft({ market: marketRef(matched), side: null, contracts: null })}
-            askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>
-        </> : threadPost ? <>
-          {postRow(threadPost)}
-          <div className="inline-compose"><button type="button" className="text-button"
-            onClick={() => compose({ type: "Post", replyTo: threadPost.id, story: threadPost.story, market: threadPost.market })}>Reply</button></div>
-        </> : storyId && headlines.loading ? <LoadingMark label="Opening the story"/>
+        {threadStory ? <StoryArticle story={threadStory} {...storyInteractions(threadStory)} reply={() => replyEditor.current?.focus()}
+          ask={() => replyEditor.current?.focus(true)}/>
+          : threadPost ? postRow(threadPost) : storyId && headlines.loading ? <LoadingMark label="Opening the story"/>
           : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable in this browser."}</p>}
+        {replyContext && <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor} submit={publish}/>}
         {threadReplies.map(postRow)}
+        {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyWallet}
+          openPosition={(matched) => setPositionDraft({ market: marketRef(matched), side: null, contracts: null })}
+          askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
       </> : view === "Profile" ? <>
         <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
         <Profile source={publisher ?? "You"} followed={Boolean(publisher && following.includes(publisher))}
@@ -465,7 +461,7 @@ export function Desk() {
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Profile")} onOpen={open}
-        href={(selection) => pagePath({ view, market: selection })} ask={(item) => { privateChat.start({ market: item }); changeView("Agent"); }}>
+        href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
       </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
@@ -530,7 +526,7 @@ export function Desk() {
       </div>
     </aside>}
     </>}
-    {composer && <Composer key={composer.story?.url ?? composer.replyTo ?? composer.market?.id ?? "new"}
+    {composer && <Composer key={composer.market?.id ?? "new"}
       request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft}/>}
     {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)}
       watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch} openWallet={() => setWalletScreen("receive")}/>}

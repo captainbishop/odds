@@ -66,6 +66,6 @@ export function StoryMarkets({ story, wallet, openPosition, askPositions }: {
         {rows?.some((row) => isHolding(row, market)) ? <span className="fine">Tracked position</span> : rows &&
           <button className="text-button" type="button" onClick={() => openPosition(market)}>Open a position</button>}
       </li>)}</ul>}
-    {hasMatchingPosition && <button className="text-button story-ask-positions" type="button" onClick={askPositions}>Ask about my positions</button>}
+    {hasMatchingPosition && <button className="text-button story-ask-positions" type="button" onClick={askPositions}>Ask privately about my positions</button>}
   </section>;
 }

@@ -34,7 +34,7 @@ Wallet opens from navigation and stays inside the desk. **Get test SOL** in the 
 
 Open **Portfolio** from the sidebar or your profile. Track the account wallet address shown in your Polymarket profile to see its open and closed positions and wallet activity. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements. Use the venue filters to see one source at a time. Polymarket reports in USDC and Kalshi reports in USD.
 
-In a story, **Ask Odds** opens a private chat with the headline attached. **Open a position** opens a draft for a related contract. Odds shows **Ask about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
+In a story or post, **Ask Odds** adds `@Odds` to the reply field. Submit a question to get an answer in the thread. **Open a position** opens a draft for a related contract. Odds shows **Ask privately about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
 
 For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS origin and `ODDS_KALSHI_SESSION_KEY` as a private 32-byte base64url key. The app serves the client metadata at `/api/portfolio/kalshi/client`. You can also configure registered `ODDS_KALSHI_CLIENT_ID` and `ODDS_KALSHI_CLIENT_SECRET` values. The current preview keeps connections in this browser and asks users to reconnect when authorization expires.
 
