@@ -222,12 +222,14 @@ export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarke
 export function AgentThreadReply({ post, asking, retry }: {
   post: Post; asking: boolean; retry: () => void;
 }) {
+  const canRetryThesis = post.agent?.storyAnalysis === "unavailable" || post.agent?.title === "What I can check";
+  const canRetrySearch = !post.agent?.storyAnalysis && (post.agent?.markets || wantsMarketLookup(post.body));
   return <aside className="agent-reply" aria-label="Odds Agent reply">
     <div className="post-meta"><Radio size={16}/><strong>Odds Agent</strong></div>
     {asking ? <p className="fine" role="status">Checking the available evidence…</p> : post.agent ? <OddsAnswer answer={post.agent}/>
       : <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>}
-    {post.agent && !asking && (post.agent.markets || wantsMarketLookup(post.body)) &&
-      <button className="text-button agent-continue" type="button" onClick={retry}>Search markets again</button>}
+    {post.agent && !asking && (canRetryThesis || canRetrySearch) &&
+      <button className="text-button agent-continue" type="button" onClick={retry}>{canRetryThesis ? "Ask Odds again" : "Search markets again"}</button>}
   </aside>;
 }
 

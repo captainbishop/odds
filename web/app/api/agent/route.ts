@@ -6,6 +6,7 @@ import { httpsLink } from "../../../lib/upstream";
 import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, interpretMarketLookup, protectionFacts } from "../../../lib/agent-explanation";
 import { readMarketBriefs, signalFocus } from "../../../lib/market-briefs";
 import { diverseBriefs, signalLabels } from "../../../lib/types";
+import { readStoryThesis, storyThesisReply, wantsStoryThesis } from "../../../lib/story-thesis";
 
 export async function POST(request: Request) {
   const deadline = Date.now() + 17_000;
@@ -52,6 +53,14 @@ export async function POST(request: Request) {
   const previous = privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined;
   const lookup = topic === "market connection" && hasMarket ? null : marketLookupPrompt(prompt, previous) ??
     (topic === "market connection" && storyUrl ? "Find markets for this headline" : null);
+  if (storyRequest && !hasMarket && !lookup && !topic && wantsStoryThesis(prompt)) {
+    const story = await storyRequest;
+    if (!story) return Response.json({ error: "I couldn’t verify this story in the publisher’s feed. Try a current headline." }, { status: 502, headers });
+    const thesis = await readStoryThesis(prompt, story, deadline - Date.now());
+    const query = thesis.subject ?? marketLookupQuery("Find markets for this headline", story.title);
+    const markets = query ? await discoverMarkets(query, story.title) : null;
+    return Response.json(storyThesisReply(story, thesis, markets), { headers });
+  }
   if (lookup || (storyUrl && !topic && !hasMarket)) {
     const explicit = lookup ? marketLookupQuery(lookup) : null;
     const useModel = !explicit && !topic && !hasMarket;

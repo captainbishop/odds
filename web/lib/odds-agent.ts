@@ -10,6 +10,7 @@ export type AgentReply = {
   marketLookup?: { query: string; interpretedBy?: "qwen" };
   briefs?: MarketBrief[];
   explanationEngine?: "qwen";
+  storyAnalysis?: "qwen" | "unavailable";
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);
 

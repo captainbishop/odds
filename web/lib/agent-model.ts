@@ -1,4 +1,4 @@
-export async function askQwen(system: string, input: object | string, timeout: number): Promise<unknown> {
+export async function askQwen(system: string, input: object | string, timeout: number, maxTokens = 72): Promise<unknown> {
   const address = process.env.ODDS_QWEN_URL;
   if (!address || timeout < 1200) return null;
   try {
@@ -9,7 +9,7 @@ export async function askQwen(system: string, input: object | string, timeout: n
     const response = await fetch(endpoint, {
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeout),
       headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-      body: JSON.stringify({ model: process.env.ODDS_QWEN_MODEL ?? "Qwen3-4B-Instruct-2507", temperature: 0, max_tokens: 72,
+      body: JSON.stringify({ model: process.env.ODDS_QWEN_MODEL ?? "Qwen3-4B-Instruct-2507", temperature: 0, max_tokens: maxTokens,
         messages: [{ role: "system", content: system }, { role: "user", content: typeof input === "string" ? input : JSON.stringify(input) }] }),
     });
     if (!response.ok) return null;

@@ -4,8 +4,40 @@ import { answerMarketLookup, answerOdds, mentionsOdds } from "../web/lib/odds-ag
 import { marketLookupPrompt, marketLookupQuery, rankMarkets, wantsMarketLookup } from "../web/lib/market-discovery.ts";
 import { validateDraft } from "../web/lib/community.ts";
 import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, interpretMarketLookup, protectionFacts } from "../web/lib/agent-explanation.ts";
+import { readStoryThesis, storyThesisReply, wantsStoryThesis } from "../web/lib/story-thesis.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
+
+test("a thesis under an ESPN headline uses the publisher excerpt and scopes absent venue results", async (t) => {
+  const original = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:3180/v1/chat/completions";
+  t.after(() => { if (original === undefined) delete process.env.ODDS_QWEN_URL; else process.env.ODDS_QWEN_URL = original; });
+  const prompt = "@odds any thesis?";
+  const story = { source: "ESPN", title: "Giants claim Miller off waivers", excerpt: "Pass rusher Von Miller was claimed off waivers by the Giants.",
+    url: "https://www.espn.com/nfl/story/_/id/50667780/giants-claim-pass-rusher-von-miller-waivers" };
+  assert.ok(wantsStoryThesis(prompt));
+  let content = "Subject: Von Miller\nIf Miller earns passing-down snaps, the Giants could put more pressure on opposing quarterbacks.\nWatch his snap count and pressures.";
+  t.mock.method(globalThis, "fetch", async (_url, request) => {
+    const payload = JSON.parse(request.body);
+    assert.match(payload.messages[1].content, /Question: any thesis\?/);
+    assert.ok(payload.messages[1].content.includes(story.excerpt));
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  const thesis = await readStoryThesis(prompt, story, 7000);
+  assert.equal(thesis.subject, "Von Miller");
+  const response = storyThesisReply(story, thesis, { query: thesis.subject, matches: [], checked: ["Polymarket"], unavailable: ["Kalshi"], related: true });
+  assert.equal(response.storyAnalysis, "qwen");
+  assert.match(response.points[0], /passing-down snaps/);
+  assert.match(response.points.at(-1), /unavailable on Kalshi/);
+  assert.equal(response.evidence[0].url, story.url);
+
+  content = "Subject: Kansas City Chiefs\nIf Miller joins the Chiefs, they could win 70%.\nWatch the odds.";
+  const rejected = await readStoryThesis(prompt, story, 7000);
+  assert.deepEqual(rejected, { subject: null, points: [] });
+  const fallback = storyThesisReply(story, rejected, null);
+  assert.equal(fallback.storyAnalysis, "unavailable");
+  assert.ok(fallback.points[0].includes(story.excerpt));
+});
 const market = {
   id: "KXTEST", venue: "Kalshi", title: "Will the event happen?", outcome: "Yes", price: 0.46,
   url: "https://kalshi.com/markets/test",
