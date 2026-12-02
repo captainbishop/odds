@@ -22,6 +22,8 @@ import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
 import type { Selection } from "./market-workspace";
+import { defaultMarketFilters, MarketCatalog } from "./market-catalog";
+import { useMarketDirectory } from "./use-market-directory";
 import { useLocal, useRemote } from "./use-odds";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
@@ -151,11 +153,11 @@ function AgentRow({ market, view, open, signal, askMarket }: MarketTarget & AskM
   </article>;
 }
 
-function SourceStatus({ feed, localError }: { feed: Feed; localError: string | null }) {
+function SourceStatus({ sources, localError }: { sources: Feed["sources"]; localError: string | null }) {
   return <details className="source-status">
     <summary>Data sources</summary>
     {localError && <p>Refresh failed. Showing the last response.</p>}
-    <ul>{feed.sources.map(({ name, state }) => <li key={name}><span>{name}</span><span>{state === "current" ? "Available" : state === "delayed" ? "Delayed" : "Unavailable"}</span></li>)}</ul>
+    <ul>{sources.map(({ name, state }) => <li key={name}><span>{name}</span><span>{state === "current" ? "Available" : state === "delayed" ? "Delayed" : "Unavailable"}</span></li>)}</ul>
   </details>;
 }
 
@@ -164,6 +166,7 @@ export function Desk() {
   const [tab, setTab] = useState<"For you" | "Following">("For you");
   const [topic, setTopic] = useState("All");
   const [query, setQuery] = useState("");
+  const [marketFilters, setMarketFilters] = useState(defaultMarketFilters);
   const [revision, setRevision] = useState(0);
   const [theme, setTheme] = useLocal("odds.appearance", "System");
   const [following, setFollowing] = useLocal("odds.following", noFollows);
@@ -183,6 +186,7 @@ export function Desk() {
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<Location | null>(null);
   const { view, market, publisher, story: storyId, post: postId } = location;
+  const directory = useMarketDirectory(view === "Markets", marketFilters.venue);
 
   useEffect(() => {
     function sync() { setLocation(readLocation()); }
@@ -258,7 +262,7 @@ export function Desk() {
       const response = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url }),
+        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title }),
       });
       if (!response.ok) return;
       const agent: AgentReply = await response.json();
@@ -289,6 +293,15 @@ export function Desk() {
     .filter(({ end }) => observedAt - end * 1000 < 7_200_000)
     .map((signal) => [signal.id, signal]));
   const allMarkets = leadMarkets(feed.value?.markets ?? []);
+  const listed = leadMarkets(directory.loaded.flatMap((page) => page.markets));
+  const eventKey = (item: Market) => item.venue + ":" + item.eventId;
+  const listedByEvent = new Map(listed.map((item) => [eventKey(item), item]));
+  const catalogMarkets = new Map<string, Market>();
+  for (const item of [...allMarkets.slice(0, 8), ...listed, ...allMarkets.slice(8)]) {
+    const key = eventKey(item);
+    if (!catalogMarkets.has(key)) catalogMarkets.set(key, listedByEvent.get(key) ?? item);
+  }
+  const catalogCards = Object.assign({}, feed.value?.marketCards, ...directory.loaded.map((page) => page.cards));
   const discoveries = [...allMarkets].sort((a, b) =>
     (currentSignals.get(b.id)?.ratio ?? 0) - (currentSignals.get(a.id)?.ratio ?? 0));
   const normalized = query.toLowerCase();
@@ -300,6 +313,7 @@ export function Desk() {
   const threadPost = postId ? posts.find(({ id }) => id === postId) : undefined;
   const discussion = Boolean(storyId || postId);
   const showingChat = view === "Agent" && !discussion;
+  const showingCatalog = view === "Markets" && !market && !discussion;
   const threadReplies = discussion ? posts.filter((post) => storyId ? post.story?.url === storyId && !post.replyTo : post.replyTo === postId) : [];
   const ownPosts = posts.filter((post) => !post.replyTo && !post.story);
   const shownStories = view === "Bookmarks" ? bookmarks
@@ -321,7 +335,10 @@ export function Desk() {
       }}/>}
   </PostRow>;
 
-  return <div className="shell">
+  const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
+    onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
+
+  return <div className={"shell" + (showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
       <div className="side-inner">
@@ -341,8 +358,9 @@ export function Desk() {
     </aside>
 
     {market ? <MarketWorkspace key={market.venue + ":" + market.id} selection={market} goBack={goBack} onCompose={compose}
+      backLabel={view === "Markets" ? "Back to markets" : undefined}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch} openWallet={() => setWalletOpen(true)}/> : <>
-    <main id="main" className={showingChat ? "center private-agent" : "center"}>
+    <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {discussion ? <>
         <SocialHeader title="Post" back={backSocial}/>
         {threadStory ? row(threadStory) : threadPost ? postRow(threadPost) : <p role="status" className="empty">{feed.loading ? "Loading post…" : "This post is unavailable in this browser."}</p>}
@@ -359,9 +377,25 @@ export function Desk() {
           {publisher ? !allStories.some((story) => story.source === publisher) && <p className="empty">{feed.loading ? "Loading posts…" : "No current posts from this publisher."}</p>
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
-      </> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : <>
+      </> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : showingCatalog ? <>
+        {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
+        <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
+          filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
+          href={(item) => pagePath({ view, market: item })} onReview={(item, side) => setPositionDraft({ market: marketRef(item), side, contracts: null })}
+          loading={directory.loading && !catalogMarkets.size}>
+          {themeButton}
+        </MarketCatalog>
+        {!marketFilters.watching && <div className="catalog-pagination">
+          {directory.pageError && <p role="status">{directory.pageError}</p>}
+          {directory.hasMore && <button type="button" className="text-button" disabled={directory.loadingMore} onClick={directory.loadMore}>
+            {directory.loadingMore ? "Loading markets…" : "Load more markets"}
+          </button>}
+          {catalogMarkets.size > 0 && <p aria-live="polite">{count.format(catalogMarkets.size)} events loaded</p>}
+        </div>}
+        {directory.venues.length > 0 && <SourceStatus sources={directory.venues} localError={null}/>}
+      </> : <>
         <header className="top-bar">
-          <div className="top-heading"><h1>{view}</h1><button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme} onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button></div>
+          <div className="top-heading"><h1>{view}</h1>{themeButton}</div>
           {view === "Home" && <div className="tabs" aria-label="Home timeline">
             {(["For you", "Following"] as const).map((item) => <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}><span>{item}</span></button>)}
           </div>}
@@ -375,44 +409,26 @@ export function Desk() {
           {ownPosts.slice(0, 8).map(postRow)}
         </>}
         {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
-        {view === "Markets" && <details className="watchlist">
-          <summary>Watching{watching.length > 0 && " (" + watching.length + ")"}</summary>
-          {watching.length === 0 && <p className="empty">Watch a market to track it here.</p>}
-          {watching.map((saved) => {
-            const item = allMarkets.find((candidate) => marketKey(candidate) === marketKey(saved));
-            const signal = currentSignals.get(saved.id);
-            return <div className="watch-row" key={marketKey(saved)}>
-              {item ? <MarketRow market={item} view={view} open={open} signal={signal}/> : <MarketLink market={saved} view={view} open={open} className="market-row">
-                <span><small>{saved.venue}</small><strong>{saved.title}</strong>
-                  {signal && <small className="rush-label">Volume rush · {count.format(signal.ratio)}× baseline</small>}
-                </span></MarketLink>}
-              <button type="button" className="text-button" onClick={() => toggleWatch(saved)} aria-label={"Unwatch " + saved.title}>Unwatch</button>
-            </div>;
-          })}
-        </details>}
-        {(view === "Explore" || view === "Markets") && <div className="topics" aria-label="Categories">
-          {categories.filter((item) => view === "Explore" || item === "All" || allMarkets.some((contract) => contract.category === item)).map((item) =>
+        {view === "Explore" && <div className="topics" aria-label="Categories">
+          {categories.map((item) =>
             <button key={item} aria-pressed={topic === item} onClick={() => setTopic(item)}>{item}</button>
           )}
         </div>}
         {view !== "Bookmarks" && feed.loading && <p className="empty" role="status">Loading headlines and markets…</p>}
         {view !== "Bookmarks" && feed.error && <p className="notice" role="status">{feed.error} <button className="text-button" onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
-        {(view === "Markets" || view === "Explore") && <>
-          {view === "Explore" && (query || topic !== "All") && shownMarkets.length > 0 && <h2 className="feed-label">Markets</h2>}
-          {(view === "Markets" || query || topic !== "All") && shownMarkets.slice(0, view === "Markets" ? 100 : 4).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
-          {view === "Markets" && !feed.loading && !feed.error && shownMarkets.length === 0 && <p className="empty">No open markets returned for this category.</p>}
+        {view === "Explore" && (query || topic !== "All") && shownMarkets.length > 0 && <>
+          <h2 className="feed-label">Markets</h2>
+          {shownMarkets.slice(0, 4).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
         </>}
-        {view !== "Markets" && <>
-          {view === "Explore" && !feed.loading && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
-          {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>} {row(story)}</Fragment>)}
-          {homeNews.length < 2 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>}
-          {homeNews.length === 0 && (view === "Bookmarks" || (!feed.loading && !feed.error)) &&
-            <p className="empty">{view === "Bookmarks" ? "Bookmark a headline to find it here." : view === "Home" && tab === "Following" ? "Follow a publisher from a headline to build this timeline." : "No headlines found."}</p>}
-        </>}
+        {view === "Explore" && !feed.loading && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
+        {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>} {row(story)}</Fragment>)}
+        {homeNews.length < 2 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} askMarket={askMarket}/>}
+        {homeNews.length === 0 && (view === "Bookmarks" || (!feed.loading && !feed.error)) &&
+          <p className="empty">{view === "Bookmarks" ? "Bookmark a headline to find it here." : view === "Home" && tab === "Following" ? "Follow a publisher from a headline to build this timeline." : "No headlines found."}</p>}
       </>}
     </main>
 
-    {!showingChat && <aside className="rail" aria-label="Discover">
+    {!showingChat && !showingCatalog && <aside className="rail" aria-label="Discover">
       <div className="rail-inner">
         <SearchForm submit={search}/>
         <section className="happening" aria-labelledby="happening">
@@ -421,7 +437,7 @@ export function Desk() {
           {allMarkets.length === 0 && <p className="empty compact-empty">{feed.loading ? "Loading markets…" : "Markets unavailable."}</p>}
           {allMarkets.length > 0 && <button className="show-market" onClick={() => changeView("Markets")}>Show more markets</button>}
         </section>
-        {feed.value && <SourceStatus feed={feed.value} localError={feed.error}/>}
+        {feed.value && <SourceStatus sources={feed.value.sources} localError={feed.error}/>}
       </div>
     </aside>}
     </>}

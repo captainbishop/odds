@@ -14,6 +14,7 @@ export async function GET() {
     });
   const feed: Feed = {
     markets: venues.flatMap((venue) => venue.items),
+    marketCards: Object.assign({}, ...venues.map((venue) => venue.cards)),
     stories,
     sources: [...venues, ...publishers].map(({ name, state }) => ({ name, state })),
   };

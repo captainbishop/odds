@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { MarketRef } from "../lib/community";
+import { wantsMarketLookup } from "../lib/market-discovery";
 import type { AgentReply } from "../lib/odds-agent";
 import { positionIntent } from "../lib/position-intent";
 import type { PositionDraft } from "../lib/position-intent";
@@ -57,12 +58,18 @@ export function useAgentChat() {
 
     setPending((items) => [...items, turn.id]);
     update({ error: undefined });
+    const previousTurns = history.find(({ id }) => id === chatId)?.turns ?? [];
+    const index = previousTurns.findIndex(({ id }) => id === turn.id);
+    const previousLookup = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse().find(({ context, text }) =>
+      context.story?.url === turn.context.story?.url && context.market?.id === turn.context.market?.id &&
+      context.market?.venue === turn.context.market?.venue && wantsMarketLookup(text))?.text;
     try {
       const response = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
+          headline: turn.context.story?.title, previousLookup,
         }),
         signal: AbortSignal.timeout(20_000),
       });

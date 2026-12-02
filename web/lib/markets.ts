@@ -1,6 +1,9 @@
-import type { Level, Market, MarketDetail, Point, VolumeSignal } from "./types";
+import type { Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail, Point, Venue, VolumeSignal } from "./types";
+import { marketKey } from "./types";
+import { rankMarkets } from "./market-discovery";
+import type { DiscoveryResult } from "./market-discovery";
 import { findVolumeRush } from "./review";
-import { httpsLink, isoTime, jsonSource, listingFallback, listingTtl, numeric, probability } from "./upstream";
+import { httpsLink, isoTime, jsonSource, listingFallback, listingTtl, numeric, probability, readSource } from "./upstream";
 
 const kalshi = "https://api.elections.kalshi.com/trade-api/v2";
 const gamma = "https://gamma-api.polymarket.com";
@@ -16,6 +19,7 @@ type KalshiMarket = {
   title: string;
   event_ticker: string;
   status: string;
+  yes_sub_title?: string;
   last_price_dollars?: string;
   volume_24h_fp?: string;
   close_time?: string;
@@ -31,6 +35,7 @@ type PolyMarket = {
   outcomes: string;
   outcomePrices: string;
   clobTokenIds: string;
+  groupItemTitle?: string;
   volume24hr?: number;
   endDate?: string;
   resolutionSource?: string;
@@ -40,6 +45,23 @@ type PolyMarket = {
   closed: boolean;
   acceptingOrders?: boolean;
 };
+
+type PolyEvent = { slug: string; title?: string; icon?: string; image?: string; closed?: boolean; volume24hr?: number; tags?: { slug: string }[]; markets?: PolyMarket[] };
+type KalshiEvent = { title?: string; category?: string; markets?: KalshiMarket[] };
+type ListingBatch = { delayed: boolean; items: Market[]; cards?: Record<string, MarketCardDetails> };
+type Choice = MarketCardDetails["options"][number];
+type DiscoveryCandidate = { market: Market; rule?: string };
+const polyImageHosts = new Set(["polymarket-upload.s3.us-east-2.amazonaws.com", "polymarket-upload.s3.amazonaws.com"]);
+
+function polyArtwork(...values: unknown[]) {
+  for (const value of values) {
+    const link = httpsLink(value);
+    if (!link) continue;
+    const url = new URL(link);
+    if (!url.port && polyImageHosts.has(url.hostname)) return link;
+  }
+  return null;
+}
 
 const series = [
   ["KXFEDDECISION", "Economics"],
@@ -58,6 +80,12 @@ const tags = [
   ["science", "Science"],
   ["pop-culture", "Culture"],
 ] as const;
+
+const catalogTags = [...tags, ["esports", "Esports"], ["sports", "Sports"], ["business", "Business"],
+  ["tech", "Technology"], ["geopolitics", "World"], ["world", "World"]] as const;
+const kalshiCategories: Record<string, string> = {
+  Elections: "Politics", "Climate and Weather": "Weather", "Science and Technology": "Science",
+};
 
 function asStrings(value: string) {
   try {
@@ -127,34 +155,159 @@ async function listKalshi() {
 
 async function listPoly() {
   const batches = await Promise.allSettled(tags.map(async ([tag, category]) => {
-    const { value, delayed } = await jsonSource<{ slug: string; markets?: PolyMarket[] }[]>(
+    const { value, delayed } = await jsonSource<PolyEvent[]>(
       gamma + "/events?active=true&closed=false&limit=7&order=volume24hr&ascending=false&tag_slug=" + tag,
       listingTtl, listingFallback,
     );
-    const items = value.flatMap((event) => (event.markets ?? [])
-      .filter((raw) => raw.active && !raw.closed && raw.acceptingOrders)
-      .map((raw) => polyMarket(raw, event.slug, category))
-      .filter((market): market is Market => market !== null && active(market) && market.volume24h > 0)
-      .sort((a, b) => b.volume24h - a.volume24h).slice(0, 1));
-    return { delayed, items: items.slice(0, 3) };
+    const items: Market[] = [];
+    const cards: Record<string, MarketCardDetails> = {};
+    for (const event of value) {
+      const choices = polyChoices(event, category).filter(({ market }) => market.volume24h > 0);
+      addEvent(items, cards, choices, event.title, polyArtwork(event.icon, event.image), numeric(event.volume24hr), 2);
+      if (items.length === 3) break;
+    }
+    return { delayed, items, cards };
   }));
   return summarizeListing("Polymarket", batches);
 }
 
-function summarizeListing(name: string, batches: PromiseSettledResult<{ delayed: boolean; items: Market[] }>[]) {
+function summarizeListing(name: string, batches: PromiseSettledResult<ListingBatch>[]) {
   const results = batches.flatMap((batch) => batch.status === "fulfilled" ? [batch.value] : []);
   const items = new Map<string, Market>();
-  for (const result of results) for (const market of result.items) if (!items.has(market.id)) items.set(market.id, market);
+  const cards: Record<string, MarketCardDetails> = {};
+  for (const result of results) for (const market of result.items) {
+    if (items.has(market.id)) continue;
+    items.set(market.id, market);
+    const key = marketKey(market);
+    const card = result.cards?.[key];
+    if (card) cards[key] = card;
+  }
   return {
     name,
     state: results.length === 0 ? "unavailable" as const
       : results.length !== batches.length || results.some((result) => result.delayed) ? "delayed" as const : "current" as const,
     items: [...items.values()].sort((a, b) => b.volume24h - a.volume24h),
+    cards,
   };
 }
 
 export function readMarkets() {
   return Promise.all([listKalshi(), listPoly()]);
+}
+
+function polyChoices(event: PolyEvent, category: string): (Choice & DiscoveryCandidate)[] {
+  return (event.markets ?? []).flatMap((raw) => {
+    if (!raw.active || raw.closed || !raw.acceptingOrders) return [];
+    const market = polyMarket(raw, event.slug, category);
+    if (!market || !active(market)) return [];
+    return [{ label: typeof raw.groupItemTitle === "string" ? raw.groupItemTitle.trim() : "", market, rule: raw.description }];
+  });
+}
+
+function addEvent(items: Market[], cards: Record<string, MarketCardDetails>, choices: Choice[], title?: string,
+  imageUrl: string | null = null, volume: number | null = null, limit?: number) {
+  const options = [...new Map(choices.map((choice) => [choice.market.id, choice])).values()]
+    .sort((a, b) => b.market.volume24h - a.market.volume24h).slice(0, limit);
+  const lead = options[0]?.market;
+  if (!lead) return;
+  const heading = typeof title === "string" ? title.trim() : "";
+  const grouped = heading && options.length > 1;
+  const counts = new Map<string, number>();
+  for (const { label } of options) counts.set(label, (counts.get(label) ?? 0) + 1);
+  items.push(lead);
+  cards[marketKey(lead)] = {
+    title: grouped ? heading : lead.title,
+    imageUrl,
+    volume24h: grouped && volume !== null && volume >= 0 ? volume : null,
+    options: grouped ? options.map(({ label, market }) => ({ label: label && counts.get(label) === 1 ? label : market.title, market })) : [],
+  };
+}
+
+const catalogLimit = 32;
+async function readCatalogVenue(name: Venue, cursor: string) {
+  const markets: Market[] = [];
+  const cards: MarketCatalogPage["cards"] = {};
+  if (name === "Kalshi") {
+    const query = new URLSearchParams({ status: "open", with_nested_markets: "true", limit: String(catalogLimit) });
+    if (cursor) query.set("cursor", cursor);
+    const { value, delayed } = await jsonSource<{ events: KalshiEvent[]; cursor: string }>(kalshi + "/events?" + query, listingTtl, listingFallback);
+    for (const event of value.events) {
+      const sourceCategory = typeof event.category === "string" ? event.category.trim() : "";
+      const category = (Object.hasOwn(kalshiCategories, sourceCategory) ? kalshiCategories[sourceCategory] : sourceCategory) || "Other";
+      const choices = (event.markets ?? []).flatMap((raw) => {
+        if (raw.status !== "active") return [];
+        const market = kalshiMarket(raw, category);
+        return market && active(market) ? [{ label: typeof raw.yes_sub_title === "string" ? raw.yes_sub_title.trim() : "", market }] : [];
+      });
+      addEvent(markets, cards, choices, event.title);
+    }
+    return { markets, cards, venue: { name, state: delayed ? "delayed" as const : "current" as const,
+      next: value.cursor && value.cursor !== cursor ? value.cursor : null } };
+  }
+
+  const query = new URLSearchParams({ active: "true", closed: "false", limit: String(catalogLimit),
+    order: "volume24hr", ascending: "false" });
+  if (cursor) query.set("after_cursor", cursor);
+  const { value, delayed } = await jsonSource<{ events: PolyEvent[]; next_cursor?: string }>(gamma + "/events/keyset?" + query, listingTtl, listingFallback);
+  for (const event of value.events) {
+    const category = catalogTags.find(([tag]) => event.tags?.some(({ slug }) => slug === tag))?.[1] ?? "Other";
+    addEvent(markets, cards, polyChoices(event, category), event.title, polyArtwork(event.icon, event.image), numeric(event.volume24hr));
+  }
+  return { markets, cards, venue: { name, state: delayed ? "delayed" as const : "current" as const,
+    next: value.next_cursor && value.next_cursor !== cursor ? value.next_cursor : null } };
+}
+
+export async function readMarketCatalog(cursors: [Venue, string][]): Promise<MarketCatalogPage> {
+  const results = await Promise.all(cursors.map(async ([name, cursor]) => {
+    try {
+      return await readCatalogVenue(name, cursor);
+    } catch {
+      return { markets: [], cards: {}, venue: { name, state: "unavailable" as const, next: cursor } };
+    }
+  }));
+  return {
+    markets: results.flatMap((result) => result.markets),
+    cards: Object.assign({}, ...results.map((result) => result.cards)),
+    venues: results.map((result) => result.venue),
+  };
+}
+
+async function searchPolyMarkets(query: string): Promise<DiscoveryCandidate[]> {
+  const params = new URLSearchParams({ q: query, limit_per_type: "12", search_profiles: "false", search_tags: "false" });
+  const { value } = await jsonSource<{ events?: PolyEvent[] }>(gamma + "/public-search?" + params, listingTtl);
+  return (value.events ?? []).filter((event) => !event.closed).flatMap((event) => polyChoices(event, "Markets"));
+}
+
+async function searchKalshiMarkets(query: string, headline: string): Promise<DiscoveryCandidate[]> {
+  const { value: index } = await readSource(kalshi + "/series", 3_600_000, async (response) => {
+    const { series }: { series: { ticker: string; title: string; category: string }[] } = await response.json();
+    return series.map(({ ticker, title, category }) => ({ ticker, title, category }));
+  });
+  const relevant = rankMarkets(index, query, headline, ({ title }) => title).slice(0, 3);
+  const found = await Promise.all(relevant.map(async ({ item: { ticker, category } }) => {
+    if (!kalshiId.test(ticker)) return [];
+    const { value } = await jsonSource<{ markets: KalshiMarket[] }>(kalshi + "/markets?status=open&limit=50&series_ticker=" + ticker, listingTtl);
+    return value.markets.flatMap((raw) => {
+      const market = raw.status === "active" ? kalshiMarket(raw, category) : null;
+      return market && active(market) ? [{ market, rule: raw.rules_primary }] : [];
+    });
+  }));
+  return found.flat();
+}
+
+export async function discoverMarkets(query: string, headline: string): Promise<DiscoveryResult> {
+  const names = ["Kalshi", "Polymarket"] as const;
+  const results = await Promise.allSettled([searchKalshiMarkets(query, headline), searchPolyMarkets(query)]);
+  const unique = new Map(results.flatMap((result) => result.status === "fulfilled" ? result.value : [])
+    .map((candidate) => [marketKey(candidate.market), candidate]));
+  const ranked = rankMarkets([...unique.values()], query, headline, ({ market }) => market.title);
+  const relevant = ranked.some(({ contextHits }) => contextHits > 0) ? ranked.filter(({ contextHits }) => contextHits > 0) : ranked;
+  return { query, checked: names.filter((_, index) => results[index].status === "fulfilled"),
+    unavailable: names.filter((_, index) => results[index].status === "rejected"), related: Boolean(headline),
+    matches: relevant.slice(0, 3).map(({ item: { market: { venue, id, title, outcome, url }, rule } }) => {
+      const paragraph = typeof rule === "string" ? rule.trim().split(/\n\s*\n/, 1)[0] : "";
+      return { venue, id, title, outcome, url, rule: paragraph.length <= 230 ? paragraph : paragraph.slice(0, 229).trimEnd() + "…" };
+    }) };
 }
 
 function levels(rows: [unknown, unknown][], descending: boolean): Level[] {

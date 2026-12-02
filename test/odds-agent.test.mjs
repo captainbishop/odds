@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerOdds, mentionsOdds } from "../web/lib/odds-agent.ts";
+import { answerMarketLookup, answerOdds, mentionsOdds } from "../web/lib/odds-agent.ts";
+import { marketLookupPrompt, marketLookupQuery, rankMarkets, wantsMarketLookup } from "../web/lib/market-discovery.ts";
 import { validateDraft } from "../web/lib/community.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
@@ -29,6 +30,26 @@ test("agent grounds a thesis and exit risk in venue observations", () => {
   assert.match(risk.points[0], /100¢ is \$11\.00/);
   assert.equal(risk.evidence[1].label, "Official result");
   assert.match(answerOdds("@Odds short risk for 20 contracts", detail, null, now + 30_000).points[0], /fresh depth/);
+});
+
+test("the headline lookup uses the named subject and puts related contracts ahead of name-only matches", () => {
+  const headline = "Obama and Clinton lead tributes after billionaire investor Warren Buffett dies aged 96";
+  const query = marketLookupQuery("@odds is there a market for this?", headline);
+  assert.equal(query, "Warren Buffett");
+  const titles = ["Will Warren Buffett be the richest person?", "Will Bill Gates be the most-searched passing?",
+    "Will Warren Buffett be the most-searched passing?"];
+  assert.deepEqual(rankMarkets(titles, query, headline, (title) => title).map(({ item }) => item), [titles[2], titles[0]]);
+  assert.equal(wantsMarketLookup("What moved this market?"), false);
+  assert.equal(wantsMarketLookup("What is the risk on this market?"), false);
+  assert.equal(marketLookupPrompt("but is there?", "@Odds is there a market for this?"), "@Odds is there a market for this?");
+  assert.equal(marketLookupPrompt("but is there?", "How does this market resolve?"), null);
+});
+
+test("a market lookup reports partial venue coverage without claiming the market is unavailable everywhere", () => {
+  const result = answerMarketLookup({ query: "Warren Buffett", matches: [], checked: ["Polymarket"], unavailable: ["Kalshi"], related: true }, null);
+  assert.equal(result.title, "No matching open markets found");
+  assert.match(result.points[0], /Searched Polymarket/);
+  assert.match(result.points[1], /unavailable on Kalshi/);
 });
 
 test("forecast and self-reported bet require an exact market with rules", () => {

@@ -1,10 +1,12 @@
 import { findVolumeRush, reviewDepth } from "./review.ts";
 import type { MarketDetail, Story } from "./types.ts";
+import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 
 export type AgentReply = {
   title: string;
   points: string[];
   evidence: { label: string; url: string }[];
+  markets?: MarketMatch[];
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);
 
@@ -13,12 +15,24 @@ const cents = (value: number) => price.format(value * 100) + "¢";
 const dollar = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
 const utc = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
+export function answerMarketLookup(result: DiscoveryResult, story: Story | null): AgentReply {
+  const { query, matches, checked, unavailable, related } = result;
+  const points = [];
+  if (matches.length && related) points.push("These open contracts reference the subject of the headline. Open a contract to see the exact outcome and settlement rules.");
+  if (checked.length) points.push("Searched " + checked.map((venue) => venue === "Kalshi" ? "Kalshi’s series index" : venue).join(" and ") + " for “" + query + "”.");
+  if (unavailable.length) points.push("Search was unavailable on " + unavailable.join(" and ") + ".");
+  return {
+    title: matches.length ? "Open markets for “" + query + "”" : checked.length ? "No matching open markets found" : "Market lookup unavailable",
+    points, markets: matches,
+    evidence: story ? [{ label: story.source + " · Original story", url: story.url }] : [],
+  };
+}
+
 export function answerOdds(prompt: string, detail: MarketDetail | null, story: Story | null, now: number): AgentReply {
   const evidence = story ? [{ label: story.source + " · Original story", url: story.url }] : [];
   if (!detail) {
-    return story ? { title: "What to verify", points: [
-      story.source + " reported: “" + story.title + "” (" + utc.format(new Date(story.publishedAt)) + " UTC).",
-      "Attach a specific market to compare the report with its resolution rules and check whether its price or trading activity changed.",
+    return story ? { title: "What I can check", points: [
+      "I have the headline and its source. Ask whether there’s a market for this story, or attach a contract to check its rules, price history or risk.",
     ], evidence } : { title: "Give me a market or story", points: [
       "Attach a market to ask about price moves, liquidity, trade risk or resolution. Reply under a headline to inspect the source.",
     ], evidence };

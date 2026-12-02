@@ -27,7 +27,7 @@ export function FeedPositionReview({ draft, watching, toggleWatch, openWallet, c
 
   return <dialog ref={dialog} className="feed-trade-dialog" aria-labelledby="feed-review-title" onClose={close}>
     <header className="feed-trade-head">
-      <div><p className="fine">Odds Agent · Private draft</p><h2 id="feed-review-title">Review position</h2></div>
+      <div><p className="fine">Private draft</p><h2 id="feed-review-title">Review position</h2></div>
       <button className="icon-button" type="button" aria-label="Close position review" onClick={() => dialog.current?.close()}><X size={20}/></button>
     </header>
     <section className="feed-trade-market">

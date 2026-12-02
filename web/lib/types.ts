@@ -24,8 +24,22 @@ export type Story = {
 
 export type Feed = {
   markets: Market[];
+  marketCards?: Record<string, MarketCardDetails>;
   stories: Story[];
   sources: { name: string; state: "current" | "delayed" | "unavailable" }[];
+};
+
+export type MarketCardDetails = {
+  title: string;
+  imageUrl: string | null;
+  volume24h: number | null;
+  options: { label: string; market: Market }[];
+};
+
+export type MarketCatalogPage = {
+  markets: Market[];
+  cards: Record<string, MarketCardDetails>;
+  venues: { name: Venue; state: Feed["sources"][number]["state"]; next: string | null }[];
 };
 
 export type VolumeSignal = { id: string; latest: number; baseline: number; ratio: number; end: number };

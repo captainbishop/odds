@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink, Heart, MessageCircle, Radio, X } from "lucide-
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { marketRef, validateDraft } from "../lib/community";
+import { wantsMarketLookup } from "../lib/market-discovery";
 import { positionIntent } from "../lib/position-intent";
 import type { AgentReply } from "../lib/odds-agent";
 import type { PositionDraft } from "../lib/position-intent";
@@ -144,10 +145,19 @@ export function PostRow({ post, now, liked, toggleLike, thread, openMarket, chil
   </article>;
 }
 
-export function OddsAnswer({ answer }: { answer: AgentReply }) {
+export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarket?: (market: MarketRef) => void }) {
   return <>
     <strong>{answer.title}</strong>
     <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>
+    {answer.markets && answer.markets.length > 0 && <ul className="agent-market-results">
+      {answer.markets.map(({ venue, id, title, url, outcome, rule }, index) => <li key={venue + ":" + id}>
+        <a href={"/?" + new URLSearchParams({ view: "markets", venue, market: id })}>{title}</a>
+        <a className="outbound" href={url} target="_blank" rel="noreferrer">{venue}<ExternalLink size={13} aria-hidden="true"/></a>
+        {useMarket && <button className="text-button" type="button" aria-label={"Use " + title + " in chat"}
+          onClick={() => useMarket({ venue, id, title, outcome })}>Use in chat</button>}
+        {index === 0 && rule && <small className="agent-market-rule">“{rule}”</small>}
+      </li>)}
+    </ul>}
     {answer.evidence.map(({ label, url }, index) => <a className="outbound" key={index} href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={13}/></a>)}
   </>;
 }
@@ -157,9 +167,13 @@ export function AgentThreadReply({ post, asking, retry, continuePrivately }: {
 }) {
   return <aside className="agent-reply" aria-label="Odds Agent reply">
     <div className="post-meta"><Radio size={16}/><strong>Odds Agent</strong></div>
-    {post.agent ? <OddsAnswer answer={post.agent}/> : asking ? <p className="fine" role="status">Checking the available evidence…</p>
+    {asking ? <p className="fine" role="status">Checking the available evidence…</p> : post.agent ? <OddsAnswer answer={post.agent}/>
       : <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>}
-    {post.agent && <button className="text-button agent-continue" type="button" onClick={continuePrivately}>Continue privately</button>}
+    {post.agent && !asking && <div className="agent-reply-actions">
+      <button className="text-button agent-continue" type="button" onClick={continuePrivately}>Continue privately</button>
+      {(post.agent.markets || (post.agent.title === "What to verify" && wantsMarketLookup(post.body))) &&
+        <button className="text-button agent-continue" type="button" onClick={retry}>Search markets again</button>}
+    </div>}
   </aside>;
 }
 

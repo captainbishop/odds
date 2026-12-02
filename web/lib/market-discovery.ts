@@ -1,0 +1,47 @@
+import type { Market, Venue } from "./types.ts";
+
+const mention = /(?:^|[^\w@])@odds(?:agent)?\b/gi;
+const request = /\b(?:is there|are there|which|what|find|search(?: for)?|show me|look up)\s+(?:(?:me|a|an|any|all|the|some|open|related|prediction)\s+)*markets?\b/i;
+const ignore = new Set("a an the will would who for on to in and of or this that it about how any market markets open related is are question find me today story headline".split(" "));
+
+export const wantsMarketLookup = (prompt: string) => request.test(prompt.replace(mention, " "));
+
+export function marketLookupPrompt(prompt: string, previous?: string) {
+  if (wantsMarketLookup(prompt)) return prompt;
+  const followUp = /^(?:but\s+)?(?:(?:is|are) there(?:\s+(?:any|one|anything))?|which ones?|(?:can you |did you )?(?:find|check|search)(?: again)?|try again|look again)[?!.]*$/i;
+  return previous && wantsMarketLookup(previous) && followUp.test(prompt.trim()) ? previous : null;
+}
+
+function words(text: string) {
+  return (text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter((word) => !ignore.has(word) && word.length > 1)
+    .map((word) => /^(?:die[ds]?|dying|dead|deaths?|pass(?:ed|es|ings?))$/.test(word) ? "death" : word);
+}
+
+export function marketLookupQuery(prompt: string, headline?: string): string | null {
+  if (!wantsMarketLookup(prompt)) return null;
+  const named = prompt.match(/[“"]([^”"]+)[”"]/)?.[1] ??
+    prompt.match(/\bmarkets?\s+(?:for this story about|for|on|about|related to|covering)\s+(.+)$/i)?.[1];
+  if (named && words(named).length) return named.trim().replace(/[?!.,]+$/, "").slice(0, 120);
+  if (!headline) return null;
+  const proper = headline.match(/\b[\p{Lu}][\p{Ll}’'-]+(?:\s+[\p{Lu}][\p{Ll}’'-]+){1,2}\b/gu);
+  if (proper?.length) return proper.at(-1)!;
+  return words(headline).slice(0, 5).join(" ") || null;
+}
+
+export type MarketMatch = Pick<Market, "venue" | "id" | "title" | "outcome" | "url"> & { rule?: string };
+export type DiscoveryResult = { query: string; matches: MarketMatch[]; checked: Venue[]; unavailable: Venue[]; related: boolean };
+
+export function rankMarkets<T>(candidates: T[], query: string, context: string, text: (item: T) => string) {
+  const terms = [...new Set(words(query))];
+  const contextTerms = [...new Set(words(context))].filter((word) => !terms.includes(word));
+  const minimum = terms.length <= 2 ? terms.length : Math.ceil(terms.length * 2 / 3);
+  if (!minimum) return [];
+  return candidates.flatMap((item) => {
+    const keywords = new Set(words(text(item)));
+    const hits = terms.filter((word) => keywords.has(word)).length;
+    if (hits < minimum) return [];
+    const contextHits = contextTerms.filter((word) => keywords.has(word)).length;
+    return [{ item, score: hits * 10 + contextHits, contextHits }];
+  }).sort((a, b) => b.score - a.score);
+}

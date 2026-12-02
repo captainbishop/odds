@@ -3,6 +3,7 @@
 import { ArrowUp, History, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { marketRef } from "../lib/community";
+import { wantsMarketLookup } from "../lib/market-discovery";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Market } from "../lib/types";
 import { marketKey } from "../lib/types";
@@ -11,7 +12,7 @@ import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import type { useAgentChat } from "./use-agent-chat";
 
-const suggestions = ["What moved this market?", "How does this market resolve?", "Open a short for 100 contracts"];
+const suggestions = ["Find markets about Bitcoin", "How does this market resolve?", "Open a short for 100 contracts"];
 
 export function AgentChat({ chat, markets, reviewPosition }: {
   chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void;
@@ -71,14 +72,20 @@ export function AgentChat({ chat, markets, reviewPosition }: {
             <img src="/odds-mark.svg" alt="" width={29} height={29}/>
             <div>
               <span className="chat-author">Odds Agent</span>
-              {turn.reply?.kind === "answer" ? <OddsAnswer answer={turn.reply.value}/>
+              {chat.pending.includes(turn.id) ? <p className="muted">Checking evidence…</p>
+                : turn.error ? <><p role="status">{turn.error}</p>
+                  <button type="button" className="text-button" onClick={() => active && !busy && void chat.reply(active.id, turn)}>Retry reply</button></>
+                : turn.reply?.kind === "answer" ? <>
+                  <OddsAnswer answer={turn.reply.value} useMarket={(next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
+                  {turn.reply.value.title === "What to verify" && wantsMarketLookup(turn.text) && <button type="button" className="text-button"
+                    onClick={() => active && !busy && void chat.reply(active.id, turn)}>Search markets again</button>}
+                </>
                 : turn.reply?.kind === "draft" ? <><p>Review current venue prices and your exposure before taking a position.</p>
                   <button type="button" className="primary-button" onClick={() => {
                     if (turn.reply?.kind === "draft") reviewPosition(turn.reply.value);
                   }}>Review position</button></>
                 : turn.reply?.kind === "message" ? <p>{turn.reply.value}</p>
-                : chat.pending.includes(turn.id) ? <p className="muted">Checking evidence…</p>
-                : <><p>{turn.error ?? "The reply was interrupted."}</p>
+                : <><p>The reply was interrupted.</p>
                   <button type="button" className="text-button" onClick={() => active && void chat.reply(active.id, turn)}>Retry reply</button></>}
             </div>
           </div>

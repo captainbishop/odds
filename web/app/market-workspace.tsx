@@ -54,8 +54,8 @@ function BookSide({ title, rows, side }: { title: string; rows: Level[]; side: "
   </div>;
 }
 
-export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatch, openWallet }: {
-  selection: Selection; goBack: () => void; onCompose: (request: ComposeRequest) => void;
+export function MarketWorkspace({ selection, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch, openWallet }: {
+  selection: Selection; goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
   watching: boolean; onWatch: (market: Market) => void; openWallet: () => void;
 }) {
   const [revision, retry] = useState(0);
@@ -70,7 +70,7 @@ export function MarketWorkspace({ selection, goBack, onCompose, watching, onWatc
   return <>
     <main id="main" className="center market-center">
     <header className="top-bar market-top">
-      <button className="icon-button" onClick={goBack} aria-label="Back to timeline"><ArrowLeft size={22}/></button>
+      <button className="icon-button" onClick={goBack} aria-label={backLabel}><ArrowLeft size={22}/></button>
       <div><h1>Market</h1><span>{selection.venue}</span></div>
       {detail && <a className="primary-button market-jump" href="#trade-ticket">Trade odds</a>}
     </header>
