@@ -40,7 +40,9 @@ For a local run, start a Solana test validator at `127.0.0.1:8896` using `solana
 
 Run the [Localnet position setup](../docs/x-interface.md#protected-positions-on-localnet). Set `ODDS_LOCAL_SETTLEMENT_DB` to the same absolute SQLite path for the web app and worker. Use an existing directory outside the checkout, and fund the configured oracle with test SOL for transaction fees.
 
-Run `npm run settle:local` from `web` alongside the app. The worker checks registered vaults near maturity and submits a close using a fresh midpoint from the position's Kalshi or Polymarket order book. It polls independently of the browser. A missed settlement window leaves the position eligible for a manual refund. Quotes made before the database was configured are outside the worker's queue.
+Run `npm run settle:local` from `web` alongside the app. The worker checks registered vaults near maturity and watches armed take-profit and stop-loss levels before maturity. It closes at a fresh midpoint from the position's Kalshi or Polymarket order book while the browser is closed. A missed settlement window leaves the position eligible for a manual refund.
+
+Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1` for the app and worker once the configured Position program supports TP/SL. When deploying to a new address on the same ledger, set `NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM` to keep manual and automatic exits available for positions on the earlier program.
 
 ## Checks
 

@@ -17,7 +17,7 @@ const log = event => console.log(JSON.stringify(event));
 log({ status: "ready", network: "localnet", program: config.program, genesis, oracle: oracle.address });
 try {
   while (!stopping) {
-    try { await settleLocalPositions(registry, config.program, oracle, log); }
+    try { await settleLocalPositions(registry, config, oracle, log); }
     catch { log({ status: "waiting-for-localnet" }); }
     if (!stopping) await setTimeout(2_500);
   }

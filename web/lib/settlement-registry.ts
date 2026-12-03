@@ -8,9 +8,11 @@ export type SettlementAttempt = ClosingMark & {
   signature: Signature;
   wire: Base64EncodedWireTransaction;
   lastValidBlockHeight: string;
+  triggerRevision?: string;
 };
 export type RegisteredPosition = { vault: Address; genesis: string; terms: PositionTerms };
 type DuePosition = RegisteredPosition & { sample: ClosingMark | null; attempt: SettlementAttempt | null };
+const pageSize = 24;
 type StoredPosition = { vault: Address; genesis: string; terms: string; sample: string | null; attempt: string | null };
 
 export function settlementRegistry(path: string) {
@@ -29,17 +31,31 @@ export function settlementRegistry(path: string) {
     db.close();
     throw error;
   }
+  let watchAfter = "";
+  function positions(rows: StoredPosition[]): DuePosition[] {
+    return rows.map(({ vault, genesis, terms, sample, attempt }) => ({
+      vault, genesis, terms: JSON.parse(terms), sample: sample && JSON.parse(sample), attempt: attempt && JSON.parse(attempt),
+    }));
+  }
   return {
     add({ vault, genesis, terms }: RegisteredPosition) {
       db.prepare("INSERT INTO positions (vault, genesis, expires, terms) VALUES (?, ?, ?, ?)")
         .run(vault, genesis, terms.expires, JSON.stringify(terms));
     },
-    due(genesis: string, before: number): DuePosition[] {
-      const rows = db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires <= ? ORDER BY expires LIMIT 24")
-        .all(genesis, before) as StoredPosition[];
-      return rows.map(({ vault, genesis, terms, sample, attempt }) => ({
-        vault, genesis, terms: JSON.parse(terms), sample: sample && JSON.parse(sample), attempt: attempt && JSON.parse(attempt),
-      }));
+    ensure({ vault, genesis, terms }: RegisteredPosition) {
+      db.prepare("INSERT INTO positions (vault, genesis, expires, terms) VALUES (?, ?, ?, ?) ON CONFLICT(vault) DO NOTHING")
+        .run(vault, genesis, terms.expires, JSON.stringify(terms));
+    },
+    due(genesis: string, before: number) {
+      return positions(db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires <= ? ORDER BY expires LIMIT ?")
+        .all(genesis, before, pageSize) as StoredPosition[]);
+    },
+    watch(genesis: string, after: number) {
+      const query = db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires > ? AND vault > ? ORDER BY vault LIMIT ?");
+      let rows = query.all(genesis, after, watchAfter, pageSize) as StoredPosition[];
+      if (!rows.length && watchAfter) rows = query.all(genesis, after, "", pageSize) as StoredPosition[];
+      watchAfter = rows.length === pageSize ? rows.at(-1)!.vault : "";
+      return positions(rows);
     },
     remember(vault: Address, sample: ClosingMark) {
       db.prepare("UPDATE positions SET sample = ?, sample_at = ? WHERE vault = ? AND attempt IS NULL AND (sample_at IS NULL OR sample_at < ?)")
@@ -50,6 +66,10 @@ export function settlementRegistry(path: string) {
         .run(vault, sample.sourceTime);
     },
     reserve(vault: Address, attempt: SettlementAttempt) {
+      if (attempt.triggerRevision !== undefined) {
+        return db.prepare("UPDATE positions SET attempt = ? WHERE vault = ? AND attempt IS NULL")
+          .run(JSON.stringify(attempt), vault).changes === 1;
+      }
       return db.prepare("UPDATE positions SET attempt = ? WHERE vault = ? AND attempt IS NULL AND sample_at = ?")
         .run(JSON.stringify(attempt), vault, attempt.sourceTime).changes === 1;
     },

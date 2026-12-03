@@ -4,15 +4,21 @@ import {
   getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress, partiallySignTransaction,
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from "@solana/kit";
-import { openingCollateral, openingTransaction, positionCloseAmounts, positionPhase, refundInstruction, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
-import { verifyPositionVault } from "./position-vault";
-import type { CloseQuote, PositionQuote, PositionRequest } from "./position-protocol";
+import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmounts, positionPhase, positionTriggerAddress,
+  refundInstruction, setTriggersInstruction, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, TRIGGER_SIZE } from "./position-protocol";
+import { verifyPositionTriggers, verifyPositionVault } from "./position-vault";
+import type { CloseQuote, PositionQuote, PositionRequest, TriggerLevels } from "./position-protocol";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
 import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store";
 
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
+const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
 export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
+export function positionSupportsTriggers(position: LocalPosition) {
+  return localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_TPSL === "1" && position.terms.program === program;
+}
+
 function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
@@ -87,7 +93,7 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
 }
 
 async function verifyPositionExit(position: LocalPosition, kind: PositionExit) {
-  if (position.terms.program !== program || position.state !== "open" || position.refund || position.close) {
+  if ((position.terms.program !== program && position.terms.program !== legacyProgram) || position.state !== "open" || position.refund || position.close) {
     throw new Error("Refresh the position before reviewing an exit.");
   }
   const [signer, status] = await Promise.all([localTrader(), localPositionStatus(position)]);
@@ -196,12 +202,83 @@ export async function resendPositionExit(position: LocalPosition, kind: Position
   return broadcastTransfer(attempt.wire, attempt.signature);
 }
 
+async function activeTriggerPosition(position: LocalPosition, revision: string) {
+  if (!positionSupportsTriggers(position) || position.state !== "open" || position.refund || position.close) {
+    throw new Error("TP/SL is unavailable for this position.");
+  }
+  const [signer, status] = await Promise.all([localTrader(), readLocalPositionStatus(position)]);
+  if (!signer || signer.address !== position.terms.trader) throw new Error("Use the wallet that opened this position.");
+  if (status.state !== "open" || positionPhase(position.terms.expires, status.chainTime ?? null) !== "active") {
+    throw new Error("This position can no longer change its TP/SL.");
+  }
+  if ((status.triggers?.revision ?? "0") !== revision) throw new Error("TP/SL changed. Reopen the editor to get the latest levels.");
+  return { signer, status };
+}
+
+export async function preparePositionTriggers(position: LocalPosition, revision: string, levels: TriggerLevels) {
+  const [{ signer, status }, instruction, latest] = await Promise.all([
+    activeTriggerPosition(position, revision), setTriggersInstruction(position.terms, position.vault, revision, levels),
+    rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  if (levels.takeProfit === (status.triggers?.takeProfit ?? null) && levels.stopLoss === (status.triggers?.stopLoss ?? null)) {
+    throw new Error("Change a level before reviewing.");
+  }
+  const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
+    setTransactionMessageFeePayerSigner(signer, createTransactionMessage({ version: 0 }))));
+  const encoded = getBase64Decoder().decode(compileTransaction(message).messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
+  const [{ value: fee }, { value: balance }, minimum] = await Promise.all([
+    rpc.getFeeForMessage(encoded, { commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(signer.address, { commitment: "confirmed" }).send(rpcOptions()),
+    status.triggers ? 0n : rpc.getMinimumBalanceForRentExemption(TRIGGER_SIZE).send(rpcOptions()),
+  ]);
+  if (fee === null) throw new Error("The network fee is unavailable. Review TP/SL again.");
+  const rent = minimum > status.triggerLamports ? minimum - status.triggerLamports : 0n;
+  return { message, levels, revision, vault: position.vault, genesis: position.genesis, owner: signer.address,
+    lastValidBlockHeight: latest.value.lastValidBlockHeight, fee, rent, canPay: balance >= fee + rent };
+}
+
+export type PositionTriggerReview = Awaited<ReturnType<typeof preparePositionTriggers>>;
+
+export async function submitPositionTriggers(position: LocalPosition, review: PositionTriggerReview) {
+  if (review.vault !== position.vault || review.genesis !== position.genesis) throw new Error("Review TP/SL again.");
+  const registering = review.levels.takeProfit !== null || review.levels.stopLoss !== null;
+  if (registering) {
+    const response = await fetch("/api/local-position/triggers", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vault: position.vault, genesis: position.genesis, terms: position.terms }), signal: AbortSignal.timeout(12_000) });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "The settlement worker is unavailable.");
+  }
+  const [{ signer, status }, height, { value: balance }] = await Promise.all([
+    activeTriggerPosition(position, review.revision), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(review.owner, { commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  if (signer.address !== review.owner || height >= review.lastValidBlockHeight) throw new Error("The TP/SL review expired. Review it again.");
+  if (balance < review.fee + review.rent) throw new Error("Add test SOL to cover the network fee and any account rent.");
+  if (!status.triggers) {
+    const minimum = await rpc.getMinimumBalanceForRentExemption(TRIGGER_SIZE).send(rpcOptions());
+    const rent = minimum > status.triggerLamports ? minimum - status.triggerLamports : 0n;
+    if (rent > review.rent) throw new Error("The account rent changed. Review TP/SL again.");
+  }
+  const signed = await signTransactionMessageWithSigners(review.message);
+  const attempt = { signature: getSignatureFromTransaction(signed), genesis: review.genesis, lastValidBlockHeight: review.lastValidBlockHeight };
+  const broadcast = await broadcastTransfer(getBase64EncodedWireTransaction(signed), attempt.signature).then(() => true, () => false);
+  for (let check = 0; check < 8; check++) {
+    const result = await transferStatus(attempt).catch(() => null);
+    if (result === "confirmed") return;
+    if (result === "failed" || result === "expired" || result === "old-network") {
+      throw new Error("The change did not confirm. Check the latest position before trying again.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 650));
+  }
+  throw new Error(broadcast ? "The change is awaiting confirmation. Check the latest levels before trying again."
+    : "Couldn’t confirm the change. Check the latest levels before trying again.");
+}
+
 export async function refreshLocalPosition(position: LocalPosition) {
   const { chainTime, ...status } = await localPositionStatus(position);
   const kind = position.close ? "close" : "refund";
   const attempt = position[kind];
   const outcome = attempt && await transferStatus(attempt).catch(() => null);
-  if (status.state !== position.state || status.settlement) {
+  if (status.state !== position.state || status.settlement || status.triggers?.revision !== position.triggers?.revision) {
     const matched = kind === "close" ? status.state === "settled" : status.state === "refunded";
     await recordPositionState(position, status, matched && outcome === "confirmed" ? attempt?.signature : undefined);
   } else if (attempt && (outcome === "failed" || outcome === "expired" || outcome === "old-network" ||
@@ -211,19 +288,39 @@ export async function refreshLocalPosition(position: LocalPosition) {
   return chainTime;
 }
 
-export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus & { chainTime?: number | null }> {
+type LocalChainStatus = PositionStatus & { chainTime?: number | null; triggerLamports: bigint };
+
+async function readLocalPositionStatus(position: LocalPosition): Promise<LocalChainStatus> {
   const { terms } = position;
-  if (await verifiedGenesis() !== position.genesis) return { state: "old-network" };
-  const { context, value } = await rpc.getAccountInfo(position.vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
+  if (await verifiedGenesis() !== position.genesis) return { state: "old-network", triggerLamports: 0n };
+  const triggerAddress = positionSupportsTriggers(position) ? await positionTriggerAddress(terms.program, position.vault) : null;
+  const { context, value: [value, triggerAccount] } = await rpc.getMultipleAccounts(
+    triggerAddress ? [position.vault, triggerAddress] : [position.vault], { commitment: "confirmed", encoding: "base64" },
+  ).send(rpcOptions());
   if (!value) {
     if (position.state !== "pending") throw new Error("The verified position vault is unavailable.");
     const status = await transferStatus(position);
-    return { state: status === "confirmed" ? position.state : status };
+    return { state: status === "confirmed" ? position.state : status, triggerLamports: 0n };
   }
   const positionState = await verifyPositionVault(terms, value);
+  const triggers = triggerAddress ? verifyPositionTriggers(terms.program, triggerAccount ?? null, terms.side) : undefined;
+  const triggerLamports = triggerAccount?.lamports ?? 0n;
   if (positionState.state === "open") {
     const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions()).catch(() => null);
-    return { state: "open", chainTime: blockTime === null ? null : Number(blockTime) };
+    return { state: "open", chainTime: blockTime === null ? null : Number(blockTime), triggers, triggerLamports };
   }
-  return positionState;
+  if (triggers?.fired) {
+    if (positionState.state !== "settled" || crossedTrigger(terms.side, triggers, positionState.settlement.mark) !== triggers.fired) {
+      throw new Error("The closing mark does not match the TP/SL receipt.");
+    }
+    const mark = triggers[triggers.fired];
+    if (mark === null || !triggerAddress) throw new Error("The trigger receipt could not be verified.");
+    positionState.settlement.trigger = { kind: triggers.fired, mark, address: triggerAddress };
+  }
+  return { ...positionState, triggers: null, triggerLamports };
+}
+
+export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus & { chainTime?: number | null }> {
+  const { triggerLamports: _, ...status } = await readLocalPositionStatus(position);
+  return status;
 }

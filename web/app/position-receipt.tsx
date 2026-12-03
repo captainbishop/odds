@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ExternalLink, ShieldCheck } from "lucide-react";
-import { localTrader, refreshLocalPosition } from "../lib/position-chain";
+import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
 import { positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol } from "../lib/wallet-chain";
@@ -11,6 +11,7 @@ import { readLocalPositions } from "../lib/wallet-store";
 import type { LocalPosition, PositionState } from "../lib/wallet-store";
 import { cents, clock, count } from "./display";
 import { PositionExitControl } from "./position-exit";
+import { PositionTriggerControl } from "./position-triggers";
 
 export const positionStatusLabels: Record<PositionState, string> = {
   pending: "Confirming", open: "Open", settled: "Settled", refunded: "Refunded",
@@ -36,7 +37,8 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
         if (!alive) return;
         setRecords(saved);
         setLoaded(true);
-        if (saved.some(({ state, refund, close }) => state === "pending" || refund || close)) interval = 2_500;
+        if (saved.some(({ state, refund, close, triggers }) => state === "pending" || refund || close ||
+          (state === "open" && triggers && (triggers.takeProfit !== null || triggers.stopLoss !== null)))) interval = 2_500;
         const results = await Promise.allSettled(saved.filter(({ state, settlement }) => state === "pending" || state === "open" ||
           (!settlement && (state === "settled" || state === "refunded"))).map(async (position) => {
           return [position.signature, await refreshLocalPosition(position)] as const;
@@ -110,16 +112,21 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
               {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>}
         </div>
       </>}
-      {state === "settled" && settlement && <div><dt>Settlement mark</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
+      {state === "settled" && settlement && <div><dt>{settlement.trigger ? "Closing mark" : "Settlement mark"}</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
       {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
         <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>
     <div className="position-footer">
+      {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
       {state === "settled" && settlement && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
       {(state === "open" || state === "pending") && <span>{phase === "refundable" || phase === "settling" ? "Term ended" : "Term ends"}{" "}
         <time dateTime={expiresAt.toISOString()}>{clock(expiresAt.getTime())}</time></span>}
     </div>
-    {state === "open" && exitKind && onChange && <PositionExitControl position={position} kind={exitKind} onChange={onChange}/>}
+    {state === "open" && exitKind && onChange && <div className="position-actions">
+      {phase === "active" && !position.close && !position.refund && positionSupportsTriggers(position) &&
+        <PositionTriggerControl position={position} mark={isLive ? Math.round(reference.price * 10_000) : null} onChange={onChange}/>}
+      <PositionExitControl position={position} kind={exitKind} onChange={onChange}/>
+    </div>}
     {state === "open" && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
         <small>{checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
@@ -141,7 +148,8 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       <dl><div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
         {position.refundSignature && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature}</code></dd></div>}
         {position.closeSignature && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature}</code></dd></div>}
-        <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div></dl>
+        <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div>
+        {settlement?.trigger && <div><dt>TP/SL account</dt><dd><code>{settlement.trigger.address}</code></dd></div>}</dl>
     </details>
     {children}
   </article>;

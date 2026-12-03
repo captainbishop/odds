@@ -5,9 +5,10 @@ import {
 } from "@solana/kit";
 import type { Address, KeyPairSigner } from "@solana/kit";
 import { kalshiDetail, polyDetail } from "./markets.ts";
-import { oracleCloseInstruction, positionPhase, QUOTE_WINDOW } from "./position-protocol.ts";
+import { crossedTrigger, oracleCloseInstruction, oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, QUOTE_WINDOW } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
-import { verifyPositionVault } from "./position-vault.ts";
+import type { localPositionConfig } from "./local-position-config.ts";
+import { verifyPositionTriggers, verifyPositionVault } from "./position-vault.ts";
 import { positionReference } from "./review.ts";
 import type { ClosingMark, SettlementRegistry } from "./settlement-registry.ts";
 import type { MarketDetail } from "./types.ts";
@@ -29,10 +30,14 @@ export function observePositionMark(terms: PositionTerms, detail: MarketDetail |
   return { mark: Math.round(reference.price * 10_000), observed, sourceTime };
 }
 
+function withinMaturityWindow(terms: PositionTerms, sample: ClosingMark) {
+  return sample.observed >= terms.expires - sampleWindow && sample.observed <= terms.expires + sampleWindow;
+}
+
 export function selectClosingMark(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number) {
   const sample = observePositionMark(terms, detail, chainTime, wallTime);
   if (!sample || sample === "changed") return sample;
-  return sample.observed < terms.expires - sampleWindow || sample.observed > terms.expires + sampleWindow ? null : sample;
+  return withinMaturityWindow(terms, sample) ? sample : null;
 }
 function fresh(sample: ClosingMark, chainTime: number) {
   const chainAge = chainTime - sample.observed;
@@ -50,12 +55,20 @@ async function chainClock(slot?: bigint) {
 type SettlementLog = (entry: { status: string; vault: Address; signature?: string; mark?: number }) => void;
 
 export async function settleLocalPositions(
-  registry: SettlementRegistry, program: Address, oracle: KeyPairSigner, log: SettlementLog,
+  registry: SettlementRegistry, config: Pick<NonNullable<ReturnType<typeof localPositionConfig>>, "program" | "legacyProgram" | "triggers">,
+  oracle: KeyPairSigner, log: SettlementLog,
 ) {
   const [genesis, now] = await Promise.all([verifiedGenesis(), chainClock()]);
-  const jobs = registry.due(genesis, now + sampleWindow);
+  const { program, legacyProgram } = config;
+  const before = now + sampleWindow;
+  const due = registry.due(genesis, before);
+  const jobs = [...due, ...(config.triggers ? registry.watch(genesis, before) : [])];
   if (!jobs.length) return;
-  const { context, value } = await rpc.getMultipleAccounts(jobs.map(({ vault }) => vault), { commitment, encoding: "base64" }).send(rpcOptions());
+  const addresses = jobs.map(({ vault }) => vault);
+  const triggerAddresses = await Promise.all(jobs.map(async ({ vault, terms }) =>
+    config.triggers && terms.program === program ? positionTriggerAddress(program, vault) : null));
+  const sidecars = triggerAddresses.map((trigger) => trigger ? addresses.push(trigger) - 1 : null);
+  const { context, value } = await rpc.getMultipleAccounts(addresses, { commitment, encoding: "base64" }).send(rpcOptions());
   const observedAt = await chainClock(context.slot);
 
   await Promise.all(jobs.map(async (job, index) => {
@@ -67,7 +80,7 @@ export async function settleLocalPositions(
         if (observedAt >= terms.expires + 5) registry.finish(vault);
         return;
       }
-      if (terms.program !== program || terms.oracle !== oracle.address) {
+      if ((terms.program !== program && terms.program !== legacyProgram) || terms.oracle !== oracle.address) {
         if (phase === "refundable") registry.finish(vault);
         return;
       }
@@ -76,7 +89,14 @@ export async function settleLocalPositions(
         if (registry.finish(vault)) log({ vault, status: verified.state === "open" ? "refund-eligible" : verified.state });
         return;
       }
+      const sidecar = sidecars[index];
+      const triggers = sidecar === null ? null : verifyPositionTriggers(program, value[sidecar], terms.side);
       if (attempt) {
+        const triggered = attempt.triggerRevision !== undefined;
+        if (triggered && (phase !== "active" || triggers?.revision !== attempt.triggerRevision)) {
+          registry.release(vault, attempt);
+          return;
+        }
         const { value: [status] } = await rpc.getSignatureStatuses([attempt.signature], { searchTransactionHistory: true }).send(rpcOptions());
         if (status?.err && status.confirmationStatus !== "processed") {
           registry.release(vault, attempt);
@@ -85,37 +105,50 @@ export async function settleLocalPositions(
             await rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions()) > BigInt(attempt.lastValidBlockHeight)) {
             registry.release(vault, attempt);
           }
-        } else if (!status && phase === "settling") {
+        } else if (!status && phase === (triggered ? "active" : "settling")) {
           await broadcastTransfer(attempt.wire, attempt.signature);
         }
         return;
       }
 
+      const nearMaturity = observedAt >= terms.expires - sampleWindow;
+      const armed = phase === "active" && triggers && !triggers.fired &&
+        (triggers.takeProfit !== null || triggers.stopLoss !== null) ? triggers : null;
+      if (!nearMaturity && !armed) return;
       const detail = await (terms.venue === "Kalshi" ? kalshiDetail(terms.id) : polyDetail(terms.id)).catch(() => null);
       const current = await chainClock();
-      const sample = selectClosingMark(terms, detail, current, Date.now());
+      const sample = observePositionMark(terms, detail, current, Date.now());
       if (sample === "changed") {
         registry.discardMark(vault, job.sample);
         return;
       }
       let mark = job.sample;
       const useBeforeMaturity = mark && fresh(mark, current) && mark.observed <= terms.expires;
-      if (sample && (!mark || sample.sourceTime > mark.sourceTime) && (!useBeforeMaturity || sample.observed <= terms.expires)) {
+      if (sample && withinMaturityWindow(terms, sample) &&
+          (!mark || sample.sourceTime > mark.sourceTime) && (!useBeforeMaturity || sample.observed <= terms.expires)) {
         registry.remember(vault, sample);
         mark = sample;
       }
-      if (!mark || !fresh(mark, current) || positionPhase(terms.expires, current) !== "settling") return;
+
+      const currentPhase = positionPhase(terms.expires, current);
+      const triggerRevision = armed && sample && currentPhase === "active" && sample.observed > armed.armed &&
+        crossedTrigger(terms.side, armed, sample.mark) ? armed.revision : undefined;
+      if (triggerRevision !== undefined) mark = sample;
+      const requiredPhase = triggerRevision !== undefined ? "active" : "settling";
+      if (!mark || !fresh(mark, current) || currentPhase !== requiredPhase) return;
 
       const [instruction, latest] = await Promise.all([
-        oracleCloseInstruction(terms, vault, mark.mark, mark.observed), rpc.getLatestBlockhash({ commitment }).send(rpcOptions()),
+        triggerRevision !== undefined ? oracleTriggerCloseInstruction(terms, vault, mark.mark, mark.observed, triggerRevision)
+          : oracleCloseInstruction(terms, vault, mark.mark, mark.observed),
+        rpc.getLatestBlockhash({ commitment }).send(rpcOptions()),
       ]);
       const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
         setTransactionMessageFeePayerSigner(oracle, createTransactionMessage({ version: 0 }))));
       const signed = await signTransactionMessageWithSigners(message);
       const reserved = { ...mark, signature: getSignatureFromTransaction(signed), wire: getBase64EncodedWireTransaction(signed),
-        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString() };
+        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision };
       const sendAt = await chainClock();
-      if (positionPhase(terms.expires, sendAt) !== "settling" || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;
+      if (positionPhase(terms.expires, sendAt) !== requiredPhase || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;
       await broadcastTransfer(reserved.wire, reserved.signature);
       log({ status: "submitted", vault, mark: mark.mark, signature: reserved.signature });
     } catch {

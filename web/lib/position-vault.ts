@@ -1,6 +1,6 @@
 import { getAddressEncoder, getBase64Encoder } from "@solana/kit";
-import { marketDigest, openingCollateral, positionPriceResult, POSITION_SIZE } from "./position-protocol.ts";
-import type { PositionTerms } from "./position-protocol.ts";
+import { marketDigest, openingCollateral, positionPriceResult, validTriggerLevels, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE } from "./position-protocol.ts";
+import type { PositionTerms, PositionTriggers } from "./position-protocol.ts";
 import type { PositionSettlement } from "./wallet-store.ts";
 
 type VaultAccount = {
@@ -9,6 +9,25 @@ type VaultAccount = {
   lamports: bigint;
 };
 type VerifiedPosition = { state: "open" } | { state: "settled" | "refunded"; settlement: PositionSettlement };
+
+export function verifyPositionTriggers(program: string, account: VaultAccount | null, side: PositionTerms["side"]): PositionTriggers | null {
+  if (!account) return null;
+  const data = getBase64Encoder().encode(account.data[0]);
+  if (account.owner === SYSTEM && data.length === 0) return null; // The PDA can be funded before it is allocated.
+  if (account.owner !== program || data.length !== Number(TRIGGER_SIZE)) throw new Error("The TP/SL account could not be verified.");
+  const view = new DataView(Uint8Array.from(data).buffer);
+  const revision = view.getBigUint64(0, true);
+  const armed = Number(view.getBigInt64(8, true));
+  const take = view.getUint16(16, true);
+  const stop = view.getUint16(18, true);
+  const fired = view.getUint8(20);
+  const levels = { takeProfit: take === TRIGGER_OFF ? null : take, stopLoss: stop === TRIGGER_OFF ? null : stop };
+  if (!revision || !Number.isSafeInteger(armed) || armed <= 0 || !validTriggerLevels(side, levels) || fired > 2 ||
+      (fired === 1 && levels.takeProfit === null) || (fired === 2 && levels.stopLoss === null)) {
+    throw new Error("The TP/SL state could not be verified.");
+  }
+  return { ...levels, revision: revision.toString(), armed, fired: fired === 1 ? "takeProfit" : fired === 2 ? "stopLoss" : null };
+}
 
 function equalBytes(left: Uint8Array, right: ArrayLike<number>) {
   return left.length === right.length && left.every((byte, index) => byte === right[index]);

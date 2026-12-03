@@ -1,5 +1,5 @@
-import type { Base64EncodedWireTransaction, Signature } from "@solana/kit";
-import type { PositionQuote, PositionTerms } from "./position-protocol";
+import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/kit";
+import type { PositionQuote, PositionTriggers, TriggerKind, PositionTerms } from "./position-protocol";
 import type { KalshiKeyConnection } from "./venue-connection";
 
 export type PendingTransfer = { signature: Signature; genesis: string; lastValidBlockHeight: bigint };
@@ -77,8 +77,9 @@ export function releaseTransfer(scope: string, signature: Signature) {
 }
 
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
-export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint };
-export type PositionStatus = { state: PositionState; settlement?: PositionSettlement };
+export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint;
+  trigger?: { kind: TriggerKind; mark: number; address: Address } };
+export type PositionStatus = { state: PositionState; settlement?: PositionSettlement; triggers?: PositionTriggers | null };
 export type PositionExit = "close" | "refund";
 export type PendingPositionExit = PendingTransfer & { wire: Base64EncodedWireTransaction; observed?: number };
 export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
@@ -110,8 +111,9 @@ export async function reserveLocalPosition(position: LocalPosition) {
 
 export async function recordPositionState(position: LocalPosition, status: PositionStatus, signature?: Signature) {
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
-    item.signature === position.signature && item.state === position.state
-      ? { ...item, ...status, wire: undefined, refund: status.state === "open" ? item.refund : undefined,
+    item.signature === position.signature && item.state === position.state &&
+      (status.state !== "open" || item.triggers?.revision === position.triggers?.revision)
+      ? { ...item, ...status, wire: undefined, triggers: status.state === "open" ? status.triggers : null, refund: status.state === "open" ? item.refund : undefined,
         close: status.state === "open" ? item.close : undefined,
         refundSignature: status.state === "refunded" ? signature ?? item.refundSignature : item.refundSignature,
         closeSignature: status.state === "settled" ? signature ?? item.closeSignature : item.closeSignature } : item));

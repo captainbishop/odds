@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partiallySignTransaction } from "@solana/kit";
 import type { Address } from "@solana/kit";
 import { kalshiDetail, polyDetail } from "./markets";
-import { openingCollateral, openingTransaction, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
@@ -39,7 +39,9 @@ export function localCloseRequest(value: unknown): CloseRequest | null {
 }
 
 export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<CloseQuote> {
-  if (terms.program !== config.program || await verifiedGenesis() !== genesis) throw new PositionQuoteError("This position belongs to a different Localnet deployment.");
+  if ((terms.program !== config.program && terms.program !== config.legacyProgram) || await verifiedGenesis() !== genesis) {
+    throw new PositionQuoteError("This position belongs to a different Localnet deployment.");
+  }
   const { value } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
   if (!value || (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
     throw new PositionQuoteError("This vault has no open position matching your trade.");
@@ -65,6 +67,21 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
   if (fee === null) throw new PositionQuoteError("The closing quote expired. Review a fresh mark.");
   const signed = await partiallySignTransaction([oracle.keyPair], transaction);
   return { ...quote, networkFee: fee.toString(), wire: getBase64EncodedWireTransaction(signed) };
+}
+
+export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>) {
+  if (!config.triggers || !config.settlementDb || terms.program !== config.program || await verifiedGenesis() !== genesis ||
+      await positionAddress(terms) !== vault) throw new PositionQuoteError("TP/SL is unavailable for this position.");
+  const [{ value }, [oracle]] = await Promise.all([
+    rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions()),
+    readPositionSigners(config.signers, ["oracle"]),
+  ]);
+  if (terms.oracle !== oracle.address || !value || (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
+    throw new PositionQuoteError("This vault has no open position the worker can watch.");
+  }
+  const registry = settlementRegistry(config.settlementDb);
+  try { registry.ensure({ vault, genesis, terms }); }
+  finally { registry.close(); }
 }
 
 export async function quoteLocalPosition(request: PositionRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {

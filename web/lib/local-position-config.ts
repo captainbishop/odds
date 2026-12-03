@@ -18,6 +18,8 @@ export async function readPositionSigners(path: string, roles: readonly Position
 export function localPositionConfig() {
   const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
   const signers = process.env.ODDS_LOCAL_POSITION_SIGNERS_FILE;
+  const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
+  const triggers = process.env.NEXT_PUBLIC_ODDS_LOCAL_TPSL === "1";
   const settlementDb = process.env.ODDS_LOCAL_SETTLEMENT_DB;
-  return localWallet && program && isAddress(program) && signers ? { program, signers, settlementDb } : null;
+  return localWallet && program && isAddress(program) && signers ? { program, signers, settlementDb, triggers, legacyProgram: legacyProgram && isAddress(legacyProgram) ? legacyProgram : null } : null;
 }

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Market } from "../lib/types";
 
 export function PositionReviewDialog({ market, mode, heading = "Review order", busy = false, close, children }: {
-  market: Pick<Market, "venue" | "title">; mode: string; heading?: "Review order" | "Review refund" | "Review close"; busy?: boolean;
+  market: Pick<Market, "venue" | "title">; mode: string; heading?: "Review order" | "Review refund" | "Review close" | "Review TP/SL"; busy?: boolean;
   close: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
