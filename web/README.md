@@ -52,7 +52,7 @@ Set `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` after deploying scenario support. Run b
 
 ## Public Devnet preview on Vercel
 
-Deploy the [Odds Position program](../contracts/README.md#verify-locally) to Solana Devnet. Fund three distinct Devnet test accounts for the maker, protector and oracle. Keep their signing keys on the position service. The faucet uses a separate sponsor key.
+The hackathon's Odds Position program is deployed on Devnet at `CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH`. Use three distinct, funded Devnet test accounts for the maker, protector and oracle. Keep their signing keys on the position service. The faucet uses a separate sponsor key. [Devnet program](https://explorer.solana.com/address/CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH?cluster=devnet)
 
 1. Build the repository's Docker image for an always-on host. Pass `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` as a build argument. The container starts the position API and both workers. It checks the cluster, program and signer balances before serving.
 2. Attach a writable persistent disk for `ODDS_LOCAL_SETTLEMENT_DB`, and mount the private JSON files for `ODDS_LOCAL_POSITION_SIGNERS_FILE` and, for the faucet, `ODDS_FAUCET_KEYPAIR_FILE`. Use absolute paths readable by the container's Node user. Run one instance of the service on that disk.
