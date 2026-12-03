@@ -59,9 +59,11 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     let body: string | undefined;
     if (request.method === "GET") {
       if (route !== "/api/wallet/faucet" && !account) return new Response(null, { status: 405, headers: cache });
-      const field = account ? "handle" : "owner";
-      const value = new URL(request.url).searchParams.get(field);
-      if (value !== null) url.searchParams.set(field, value);
+      const original = new URL(request.url).searchParams;
+      for (const field of account ? ["handle", "timeline", "thread", "story"] : ["owner"]) {
+        const value = original.get(field);
+        if (value !== null) url.searchParams.set(field, value);
+      }
     } else {
       const type = request.headers.get("content-type");
       if (request.method !== "POST") return new Response(null, { status: 405, headers: cache });
@@ -71,7 +73,7 @@ export async function forwardPositionRequest(request: Request, route: Route, max
       if (Buffer.byteLength(body) > maxBody) return new Response(null, { status: 413, headers: cache });
       headers.set("Content-Type", "application/json");
     }
-    const result = await fetch(url, { method: request.method, body, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(14_000) });
+    const result = await fetch(url, { method: request.method, body, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(account ? 24_000 : 14_000) });
     const responseHeaders = new Headers(cache);
     for (const header of ["Content-Type", "Retry-After"]) {
       const value = result.headers.get(header);

@@ -9,12 +9,16 @@ import type { Challenge } from "../../../lib/account-store.ts";
 import { validHandle } from "../../../lib/account-model.ts";
 import { validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef } from "../../../lib/community.ts";
+import { mentionsOdds } from "../../../lib/odds-agent.ts";
+import type { AgentReply } from "../../../lib/odds-agent.ts";
+import { parseCopyToken } from "../../../lib/copy-fill.ts";
 import { forwardPositionRequest, positionAccess } from "../../../lib/position-access.ts";
 
 export const runtime = "nodejs";
 const path = "/api/account";
 const maxBody = 16_384;
 const tokenPattern = /^[a-zA-Z0-9_-]{43}$/;
+const postId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const headers = { "Cache-Control": "private, no-store" };
 const json = (value: object, status = 200) => Response.json(value, { status, headers });
 const error = (message: string, status = 400) => json({ error: message }, status);
@@ -107,10 +111,16 @@ async function handle(request: Request) {
   try {
     const current = session ? store.session(session, now) : null;
     if (request.method === "GET") {
-      const handle = new URL(request.url).searchParams.get("handle");
+      const params = new URL(request.url).searchParams;
+      const handle = params.get("handle");
       if (handle !== null) {
-        const value = validHandle(handle) ? store.publicProfile(handle) : null;
+        const value = validHandle(handle) ? store.publicProfile(handle, current) : null;
         return value ? json(value) : error("Profile not found.", 404);
+      }
+      if (params.get("timeline") === "1") {
+        const thread = params.get("thread"), story = params.get("story");
+        if (thread !== null && !postId.test(thread) || story !== null && (story.length > 2048 || !URL.canParse(story))) return error("Thread not found.", 404);
+        return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined) });
       }
       return json(store.state(current));
     }
@@ -201,9 +211,34 @@ async function handle(request: Request) {
       store.follow(current, source, input.following);
     } else if (input.action === "publish") {
       const draft = postDraft(input.draft), id = text(input.id, 36);
-      if (!draft || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return error("Check the post and try again.");
+      if (!draft || !postId.test(id)) return error("Check the post and try again.");
+      if (draft.replyTo) {
+        const parent = store.findPost(draft.replyTo);
+        if (!parent) return error("This conversation is unavailable.", 404);
+        draft.story = parent.story;
+        draft.market = parent.market;
+      }
       const post = { ...draft, id, createdAt: new Date(now).toISOString() };
       if (!store.publish(current, post)) return error("That post was already saved.", 409);
+    } else if (input.action === "like") {
+      const id = text(input.id, 36);
+      if (!postId.test(id) || typeof input.wanted !== "boolean" || !store.hasPost(id)) return error("Post unavailable.", 404);
+      store.like(id, current, input.wanted);
+    } else if (input.action === "ask") {
+      const id = text(input.id, 36);
+      const post = postId.test(id) ? store.ownPost(id, current) : null;
+      if (!post || !mentionsOdds(post.body)) return error("Tag @Odds in your post to ask.", 404);
+      const parent = post.replyTo ? store.findPost(post.replyTo) : null;
+      const response = await fetch(new URL("/api/agent", config.origin), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
+          routeTrade: true, sharedFill: Boolean(parseCopyToken(post.body) ?? parseCopyToken(parent?.body ?? "")),
+          postContext: parent && { id: parent.id, body: parent.body } }),
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000) });
+      const reply = await response.json().catch(() => null) as AgentReply | null;
+      if (!response.ok || !reply || typeof reply.title !== "string" || !Array.isArray(reply.points) || !Array.isArray(reply.evidence)) {
+        return error("Odds Agent is unavailable. Try again.", 503);
+      }
+      store.answer(id, reply);
     } else return error("Choose an Odds account action.");
     return json(store.state(current));
   } finally { store.close(); }

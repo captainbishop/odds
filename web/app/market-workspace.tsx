@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bell, BellRing, ExternalLink, Radio, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, ChevronDown, Radio, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { marketRef } from "../lib/community";
@@ -95,10 +95,12 @@ function DepthLadder({ book, now }: { book: MarketDetail["book"]; now: number })
   </>;
 }
 
-export function MarketWorkspace({ selection, initialSide, initialContracts, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch }: {
+export function MarketWorkspace({ selection, initialSide, initialContracts, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch, event, onSelect, onPostTrade }: {
   selection: Selection; initialSide?: PositionDraft["side"]; initialContracts?: number | null;
   goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
   watching: boolean; onWatch: (market: Market) => void;
+  event?: { title: string; options: { label: string; market: Market }[] }; onSelect: (market: Market, side?: PositionDraft["side"]) => void;
+  onPostTrade: (link: string) => void;
 }) {
   const [revision, retry] = useState(0);
   const now = useClock();
@@ -106,6 +108,9 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
   const result = useRemote<MarketDetail>("/api/market?" + query, 8_000, revision);
   const detail = result.value;
   const market = detail?.market;
+  const outcomes = event && event.options.length > 1 ? event.options : null;
+  const selectedOutcome = outcomes?.find(({ market: option }) => option.id === selection.id)?.label;
+  const priceLabel = selectedOutcome ?? market?.outcome ?? "Market";
   const scenario = Boolean(market && isScenarioMarket(market));
   const book = result.error ? null : detail?.book ?? null;
   const rush = market?.venue === "Kalshi" && detail && now ? findVolumeRush(detail.history, now) : null;
@@ -121,19 +126,19 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
   return <main id="main" className={`center market-terminal${initialSide ? " market-terminal-entry" : ""}`}>
     <header className="top-bar market-top">
       <button className="icon-button" type="button" onClick={goBack} aria-label={backLabel}><ArrowLeft size={22}/></button>
-      <h1>Trading</h1>
-      {detail && <a className="primary-button market-jump" href="#trade-ticket">Order ticket</a>}
+      <span>Market</span>
+      {detail && <a className="primary-button market-jump" href={outcomes && !initialSide ? "#market-outcomes" : "#trade-ticket"}>
+        {outcomes && !initialSide ? "Bet options" : "Trade"}</a>}
     </header>
     {result.loading && <LoadingMark label="Loading market details"/>}
     {result.error && <p role="status" className="notice">{result.error} <button className="text-button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
     {detail && market && <>
       <section className="market-intro terminal-intro">
-        <p className="fine">{scenario ? "Odds scenario" : market.venue} · {market.category}</p>
-        <h2>{market.title}</h2>
+        <p className="fine terminal-market-label">{scenario ? "Odds window" : market.venue} · {market.category}</p>
+        <h1>{event?.title ?? market.title}</h1>
         <div className="market-stats terminal-stats">
           <div><strong>{cents(market.price)}</strong><span>{scenario ? detail.venueResult !== undefined ? "Final result" : "Indicative mark"
-            : market.outcome + (market.venue === "Kalshi" ? " · Last trade" : " · Indicative")}</span></div>
-          <div><strong>{cents(book?.bids[0]?.price ?? null)} <small>/</small> {cents(book?.asks[0]?.price ?? null)}</strong><span>Bid / ask</span></div>
+            : priceLabel + (market.venue === "Kalshi" ? " · Last trade" : " · Indicative")}</span></div>
           {!scenario && <div><strong>{market.volumeUnit === "USD" ? "$" : ""}{compact.format(market.volume24h)}</strong><span>24h {market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>}
           {market.closeAt && <div><strong>{clock(market.closeAt)}</strong><span>{scenario ? "Later cutoff" : "Venue-listed end"}</span></div>}
         </div>
@@ -142,36 +147,45 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
       <div className="terminal-layout">
         <div className="terminal-data">
           <section className="terminal-chart">
-            <div className="section-heading"><h3>{market.outcome} price</h3><span>{market.venue}</span></div>
-            <PriceChart history={detail.history} outcome={market.outcome} venue={market.venue} scenario={scenario}/>
-          </section>
-          <section className="terminal-book">
-            <div className="section-heading"><h3>Order book</h3><span>Reference</span></div>
-            <DepthLadder book={book} now={now}/>
+            <div className="section-heading"><h2>{priceLabel} price</h2><span>{market.venue}</span></div>
+            <PriceChart history={detail.history} outcome={priceLabel} venue={market.venue} scenario={scenario}/>
           </section>
         </div>
+        {outcomes && <section className="market-section market-outcomes" id="market-outcomes" aria-labelledby="market-outcomes-title">
+          <h2 id="market-outcomes-title">Bet options</h2>
+          {outcomes.map(({ label, market: option }) => <div className="market-outcome-line" key={option.id} data-selected={option.id === market.id}>
+            <button type="button" className="outcome-name" onClick={() => onSelect(option)} aria-pressed={option.id === market.id}>{label}</button>
+            <strong>{cents(option.price)}</strong>
+            <button type="button" data-side="up" aria-label={"Long " + label} onClick={() => onSelect(option, "up")}>Long</button>
+            <button type="button" data-side="down" aria-label={"Short " + label} onClick={() => onSelect(option, "down")}>Short</button>
+          </div>)}
+        </section>}
         <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
-          {detail.scenario && <ScenarioPayoff window={detail.scenario} source={market.url}/>}
+          {selectedOutcome && <p className="trade-outcome"><span>Selected outcome</span><strong>{selectedOutcome}</strong></p>}
+          {detail.scenario && <ScenarioPayoff window={detail.scenario}/>}
           <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts}
-            refreshBook={() => retry((value) => value + 1)} ask={ask}/>
+            refreshBook={() => retry((value) => value + 1)} ask={ask} onPostTrade={onPostTrade}/>
         </aside>
         <div className="terminal-context">
           <div className="market-social">
             <button type="button" className="text-button" onClick={() => onCompose({ type: "Forecast", market: marketRef(market) })}>Forecast</button>
-            <button type="button" className="text-button" onClick={() => onCompose({ type: "Bet", market: marketRef(market) })}>Share bet</button>
             <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => onWatch(market)}>
               {watching ? <BellRing size={15}/> : <Bell size={15}/>} {watching ? "Watching" : "Watch"}
             </button>
           </div>
+          <details className="market-section terminal-book">
+            <summary><strong>Order book</strong><ChevronDown size={15} aria-hidden="true"/></summary>
+            <DepthLadder book={book} now={now}/>
+          </details>
           {rush && <section className="market-section evidence">
             <div className="section-heading"><h3><Radio size={17}/> Volume rush</h3><time dateTime={new Date(rush.end * 1000).toISOString()}>{clock(rush.end * 1000)}</time></div>
             <p>{count.format(rush.latest)} contracts traded in one hour, {count.format(rush.ratio)}× the prior 12-hour median.</p>
           </section>}
-          <section className="market-section rules" id="market-rules">
-            <div className="section-heading"><h3><ShieldCheck size={17}/> Settlement rules</h3><a className="outbound" href={market.url} target="_blank" rel="noreferrer">{market.venue} <ExternalLink size={14}/></a></div>
+          <details className="market-section rules" id="market-rules">
+            <summary><span><ShieldCheck size={17} aria-hidden="true"/> Settlement rules</span><ChevronDown size={15} aria-hidden="true"/></summary>
             <p>{detail.rules || "Venue rules unavailable."}</p>
-            {detail.resolutionSources.map((source) => <a key={source.url} className="outbound" href={source.url} target="_blank" rel="noreferrer">{source.name} <ExternalLink size={14}/></a>)}
-          </section>
+            {detail.resolutionSources.length > 0 && <p className="fine">{detail.resolutionSources.map(({ name }) => name).join(" · ")}</p>}
+          </details>
         </div>
       </div>
     </>}

@@ -35,7 +35,7 @@ Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find 
 
 ## Try the demo
 
-Open the [Odds preview](https://tryodds.vercel.app). Choose **Browse Odds** to enter the desk or **Sign in** to save a profile with a Solana wallet or passkey. To try protected trades, open **Wallet** and tap **+** for starter SOL.
+Open the [Odds preview](https://tryodds.vercel.app). Choose **Explore markets** or **Open the feed** to browse, or **Sign in** with a Solana wallet or passkey to post and follow accounts. To try protected trades, open **Wallet** and tap **+** for starter SOL.
 
 1. Open **Home**, choose a headline and reply with `@Odds is there a market for this?`. Open a result to see the venue’s rules, chart and order book. Use **Agent** to ask about the market privately.
 2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. Choose **Sign and open position** when the terms match your trade.
@@ -54,7 +54,7 @@ The funded reserve covers the part of a protected position’s adverse price mov
 
 | Area | Available in Odds |
 | --- | --- |
-| News and social | Follow publishers, read stories or publisher excerpts, reply in threads, and post a view, forecast or self-reported bet. |
+| News and social | Follow traders and publishers, post forecasts, tag @Odds in threads, and share a confirmed Odds fill from its receipt. |
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |
 | Verified fill copying | Share an open Odds position. Ask the Agent to follow it in your own words. Odds sizes the copy against live venue depth using your margin and price limits. [Copy a fill](docs/x-interface.md#copy-a-verified-odds-fill) |

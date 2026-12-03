@@ -33,8 +33,8 @@ function openMarket(event: MouseEvent<HTMLAnchorElement>, selection: Selection, 
   onOpen(selection);
 }
 
-function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, href }: MarketNavigation & {
-  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null; onChange: () => void;
+function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, href, onPostTrade }: MarketNavigation & {
+  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null; onChange: () => void; onPostTrade: (link: string) => void;
 }) {
   const { state, terms } = position;
   const selection = { venue: terms.venue, id: terms.id };
@@ -44,7 +44,7 @@ function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, hr
   const url = view === "positions" && state === "open" ? "/api/market?" + new URLSearchParams(selection) : null;
   const result = useRemote<MarketDetail>(url, 12_000);
   const reference = positionReference(terms, result.error ? null : result.value, now);
-  if (view !== "activity") return <PositionReceipt position={position} reference={reference} checkedAt={checkedAt} market={market} onChange={onChange}/>;
+  if (view !== "activity") return <PositionReceipt position={position} reference={reference} checkedAt={checkedAt} market={market} onChange={onChange} onPostTrade={onPostTrade}/>;
 
   const event = state === "open" ? "Position opened" : state === "settled" ? "Position settled"
     : state === "refunded" ? "Margin refunded" : positionStatusLabels[state];
@@ -71,10 +71,10 @@ function PortfolioItem({ row, onOpen, href, ask }: { row: PortfolioRow; onOpen: 
   </article>;
 }
 
-export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, children }: {
+export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPostTrade, children }: {
   wallet: string; openAccounts: () => void; back: () => void;
   onOpen: (selection: Selection) => void; href: (selection: Selection) => string;
-  ask: (market: { venue: Venue; id: string; title: string; outcome: string }) => void; children?: ReactNode;
+  ask: (market: { venue: Venue; id: string; title: string; outcome: string }) => void; onPostTrade: (link: string) => void; children?: ReactNode;
 }) {
   const [view, setView] = useState<PortfolioView>("positions");
   const [filter, setFilter] = useState<PortfolioSource | "All">("All");
@@ -185,7 +185,7 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, child
       <section className="portfolio-results" aria-label={tabs[view]}>
         {showOdds && positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh Odds position status.</p>}
         {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now}
-          checkedAt={positionReceipts.checks[position.signature]} onChange={() => refresh((value) => value + 1)} onOpen={onOpen} href={href}/>)}
+          checkedAt={positionReceipts.checks[position.signature]} onChange={() => refresh((value) => value + 1)} onOpen={onOpen} href={href} onPostTrade={onPostTrade}/>)}
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}
         {loading && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
         {empty && <p className="empty">{view === "activity" ? "No activity yet." : view === "closed" ? "No closed positions yet." : "No open positions."}</p>}

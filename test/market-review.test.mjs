@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { reviewDepth, findVolumeRush, referenceMark, positionReference } from "../web/lib/review.ts";
 import { polyDetail } from "../web/lib/markets.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
+import { sizeForDollars, sizeForMargin } from "../web/lib/trade-size.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
 const book = {
@@ -38,6 +39,20 @@ test("weighted entry determines both sides of the protection estimate", () => {
   const short = openingCollateral(Math.round(reviewDepth(book, "down", 20, now).average * 10_000), "down", 20);
   assert.deepEqual(long, { trader: 50_500n, protection: 45_500n, maker: 109_000n, closeFee: 5_000n });
   assert.deepEqual(short, { trader: 63_000n, protection: 58_000n, maker: 84_000n, closeFee: 5_000n });
+});
+
+test("the margin budget buys only as much size as live depth and collateral allow", () => {
+  assert.equal(sizeForMargin(book, "up", now, 50_500n, false), 20);
+  assert.equal(sizeForMargin(book, "up", now, 50_499n, false), 19);
+  assert.equal(sizeForMargin(book, "down", now, 63_000n, false), 20);
+  assert.equal(sizeForMargin(book, "up", now + 30_000, 50_500n, false), 0);
+  assert.equal(sizeForMargin(book, "up", now, 100_000n, false), 30);
+});
+
+test("a venue amount is rounded down to whole shares at the entered limit", () => {
+  assert.equal(sizeForDollars("47", 4700), 100);
+  assert.equal(sizeForDollars("46.99", 4700), 99);
+  assert.equal(sizeForDollars("10", null), 0);
 });
 
 test("on-market tracking uses the midpoint only while both sides of the book are fresh", () => {

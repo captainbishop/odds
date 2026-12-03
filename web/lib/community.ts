@@ -12,7 +12,8 @@ export type Attachment = {
   entry?: number;
 };
 export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment };
-export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply };
+export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply;
+  author?: string; liked?: boolean; likes?: number; replies?: number };
 
 export const marketRef = ({ venue, id, title, outcome }: MarketRef): MarketRef => ({ venue, id, title, outcome });
 

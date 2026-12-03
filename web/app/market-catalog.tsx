@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownRight, ArrowUpRight, Bitcoin, Bookmark, ChartNoAxesCombined, CircleDollarSign, CloudSun,
-  ExternalLink, FlaskConical, Landmark, Search, SlidersHorizontal, Trophy } from "lucide-react";
+  FlaskConical, Landmark, Search, SlidersHorizontal, Trophy } from "lucide-react";
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Market, MarketCardDetails, Venue, VolumeSignal } from "../lib/types";
@@ -13,6 +13,7 @@ import { LoadingMark } from "./loading-mark";
 export type MarketFilters = { query: string; category: string; venue: Venue | "All"; watching: boolean };
 export const defaultMarketFilters: MarketFilters = { query: "", category: "All", venue: "All", watching: false };
 type Side = "up" | "down";
+const marketsPerPage = 16;
 
 const categoryIcons = { Crypto: Bitcoin, Economics: CircleDollarSign, Politics: Landmark,
   Sports: Trophy, Science: FlaskConical, Weather: CloudSun };
@@ -57,6 +58,8 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
 }) {
   const { category, query, venue } = filters;
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const updateFilters = (next: MarketFilters) => { setPage(1); onFilter(next); };
   const current = new Map(markets.map((market) => [marketKey(market), market]));
   const artwork = new Map<string, string | null>();
   for (const market of markets) {
@@ -109,8 +112,8 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
       <div className="catalog-tools">
         <div className="search catalog-search" role="search">
           <Search size={18} aria-hidden="true"/>
-          <input type="search" aria-label="Search markets" placeholder="Search listed markets" value={query}
-            onChange={(event) => onFilter({ ...filters, query: event.target.value })}/>
+          <input type="search" name="market-query" autoComplete="off" aria-label="Search markets" placeholder="Search markets" value={query}
+            onChange={(event) => updateFilters({ ...filters, query: event.target.value })}/>
         </div>
         <details className="catalog-menu catalog-venue">
           <summary className="icon-button catalog-control" aria-label="Filter by venue" title="Filter by venue" data-filtered={venue !== "All"}>
@@ -118,28 +121,28 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
           </summary>
           <div className="catalog-menu-body" role="group" aria-label="Market venue">
             {(["All", "Kalshi", "Polymarket"] as const).map((item) => <button type="button" key={item} aria-pressed={venue === item}
-              onClick={() => onFilter({ ...filters, venue: item })}>{item === "All" ? "All venues" : item}</button>)}
+              onClick={() => updateFilters({ ...filters, venue: item })}>{item === "All" ? "All venues" : item}</button>)}
           </div>
         </details>
         <button type="button" className="icon-button catalog-control" aria-label="Watching" title="Watching"
-          aria-pressed={filters.watching} onClick={() => onFilter({ ...defaultMarketFilters, watching: !filters.watching })}>
+          aria-pressed={filters.watching} onClick={() => updateFilters({ ...defaultMarketFilters, watching: !filters.watching })}>
           <Bookmark size={21} fill={filters.watching ? "currentColor" : "none"} aria-hidden="true"/>
         </button>
         {children}
       </div>
     </div>
     {categories.length > 0 && <CategoryBar categories={["All", ...categories]} featured={["All", "Crypto", "Sports", "Politics", "Business", "Economics"]}
-      wideOnly={["Business", "Economics"]} selected={category} select={(item) => onFilter({ ...filters, category: item })}
+      wideOnly={["Business", "Economics"]} selected={category} select={(item) => updateFilters({ ...filters, category: item })}
       label="Market categories" moreLabel="More market categories" className="catalog-topics"/>}
     {loading && <LoadingMark label="Loading listed markets"/>}
     {!loading && results.length === 0 && <p className="empty" role="status">{filters.watching && !watching.length
       ? "Bookmark an outcome to find it here." : "No listed markets match these filters."}</p>}
     <div className="catalog-grid">
-      {results.map(({ market, card, title, options }) => {
+      {results.slice(0, page * marketsPerPage).map(({ market, card, title, options }) => {
         const key = marketKey(market);
         const active = current.has(key);
         const image = artwork.get(key) ?? null;
-        const group = options.length > 0;
+        const group = (card?.options.length ?? 0) > 1 && options.length > 0;
         const open = expanded.includes(key);
         const shownOptions = open ? options : options.slice(0, 2);
         const outcomeList = "outcomes-" + key;
@@ -150,9 +153,7 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
         return <article className="catalog-card" key={key}>
           <header className="catalog-card-head">
             <MarketArtwork key={image} category={market.category} url={image}/>
-            <h2>{group ? <a className="catalog-title" href={market.url} target="_blank" rel="noreferrer" title={title}>
-              {title} <ExternalLink size={13} aria-hidden="true"/>
-            </a> : marketLink(market, title, "catalog-title")}</h2>
+            <h2>{marketLink(group ? options[0].market : market, title, "catalog-title catalog-card-link")}</h2>
             {!group && active && <div className="catalog-quote" title={market.venue + " indicative price"}>
               <div className="catalog-gauge" data-priced={market.price !== null} style={{ "--gauge-fill": ((market.price ?? 0) * 180) + "deg" } as CSSProperties}>
                 <strong>{percent(market.price)}</strong>
@@ -173,7 +174,8 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
             {open ? "Show fewer outcomes" : "Show all " + count.format(options.length) + " outcomes"}
           </button>}
           <footer className="catalog-meta">
-            <p><span>{market.venue}</span>{volumeText && <span title="24-hour venue volume">{volumeText}</span>}
+            <p><span>{market.venue}</span>
+              {volumeText && <span title="24-hour venue volume">{volumeText}</span>}
               {signal && <span className="catalog-rush" title="Volume rush against the previous 12-hour median">{count.format(signal.ratio)}× rush</span>}
             </p>
             {group ? <details className="catalog-menu">
@@ -188,5 +190,8 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
         </article>;
       })}
     </div>
+    {results.length > page * marketsPerPage && <div className="catalog-pagination">
+      <button type="button" className="text-button" onClick={() => setPage((shown) => shown + 1)}>Show more markets</button>
+    </div>}
   </>;
 }

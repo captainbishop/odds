@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, ExternalLink, ShieldCheck } from "lucide-react";
+import { ChevronDown, ShieldCheck } from "lucide-react";
 import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
 import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
 import { positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
@@ -78,9 +78,9 @@ const markStatus = {
   "one-sided": "No two-sided book", crossed: "Book is crossed", unavailable: "Unavailable",
 };
 
-export function PositionReceipt({ position, reference, checkedAt, market, onChange, children }: {
+export function PositionReceipt({ position, reference, checkedAt, market, onChange, onPostTrade, children }: {
   position: LocalPosition; reference?: PositionReference; checkedAt?: number | null; market?: ReactNode;
-  onChange?: () => void; children?: ReactNode;
+  onChange?: () => void; onPostTrade?: (link: string) => void; children?: ReactNode;
 }) {
   const { terms, settlement, state } = position;
   const realized = realizedPosition(position);
@@ -108,11 +108,15 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const referenceStatus = reference && reference.kind !== "live" && reference.kind !== "resolved" ? markStatus[reference.kind] : "Unavailable";
   const remaining = checkedAt == null ? null : Math.max(0, terms.expires - checkedAt);
 
-  async function shareFill() {
+  function fillLink() {
     const url = new URL("/?view=agent", window.location.origin);
     url.hash = "fill=" + copyToken({ network: walletScope, venue: terms.venue, id: terms.id, signature: position.signature });
-    try { await navigator.clipboard.writeText(url.href); setShare("Link copied"); }
-    catch { setShare(url.href); }
+    return url.href;
+  }
+  async function shareFill() {
+    const url = fillLink();
+    try { await navigator.clipboard.writeText(url); setShare("Link copied"); }
+    catch { setShare(url); }
   }
   return <article className="local-position-receipt">
     <div className="position-header">
@@ -126,9 +130,9 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       <div><dt>Entry</dt><dd>{cents(terms.entry / 10_000)}</dd></div>
       {state === "open" && <>
         <div><dt>{resolved ? "Venue result" : "Reference mark"}</dt>
-          {resolved ? <dd><a href={resolved.url} target="_blank" rel="noreferrer" aria-label={`${terms.venue} result, ${cents(resolved.price)}`}>
-            {terms.venue === "Kalshi" && (resolved.price ? "Yes · " : "No · ")}{cents(resolved.price)} <ExternalLink size={12} aria-hidden="true"/>
-          </a></dd> : isLive ? <>
+          {resolved ? <dd aria-label={`${terms.venue} result, ${cents(resolved.price)}`}>
+            {terms.venue === "Kalshi" && (resolved.price ? "Yes · " : "No · ")}{cents(resolved.price)}
+          </dd> : isLive ? <>
             <dd>{cents(reference.price)}</dd>
             <small className="position-mark-time"><time dateTime={reference.at} title={reference.at}>{clock(reference.at)}</time></small>
           </> : <dd className="position-missing">{phase === "refundable" || phase === "settling" ? "Term ended" : referenceStatus}</dd>}
@@ -217,6 +221,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     {!scenario && state === "open" && phase === "active" && !position.close && !position.refund &&
       <div className="copy-fill-share">
         <button className="text-button" type="button" onClick={() => { void shareFill(); }}>Share verified fill</button>
+        {onPostTrade && <button className="text-button" type="button" onClick={() => onPostTrade(fillLink())}>Post trade</button>}
         {share === "Link copied" ? <span className="fine" role="status">{share}</span>
           : share && <input aria-label="Verified fill link" readOnly value={share} onFocus={(event) => event.target.select()}/>}
       </div>}

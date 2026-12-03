@@ -12,17 +12,15 @@ npm ci
 npm run dev
 ```
 
-Open the app. The Home feed refreshes about every 45 seconds. Market detail and the trade ticket refresh separately. [Local Odds app](http://localhost:3000)
+Open the [local Odds app](http://localhost:3000). Home checks for new trader posts and headlines in the background. Tap the new-posts pill to bring them into view. Market detail and the trade ticket refresh separately.
 
 ## Try it
 
-- **Home.** Open a headline and reply `@Odds is there a market for this?` Follow a publisher to see it in your timeline. Post a take, a forecast or a self-reported bet.
+- **Home.** Follow traders and publishers, reply `@Odds is there a market for this?` under a headline, or write a post or forecast. Select **Bet** in the composer to open a trade ticket. Share the fill from your confirmed position receipt.
 - **Markets.** Browse open events from Kalshi and Polymarket. Search the events and outcomes already loaded, or use **Load more markets** to keep browsing. Bookmark a contract to find it under **Watching**.
 - **Agent.** Tag `@Odds` under a story for analysis of the publisher’s report, or open **Agent** for private chat. Use a market result in chat to ask how it resolves or to draft a position.
 
-Choose **Long** or **Short** to open trading with that side selected. Enter a contract size for an estimated entry from the venue’s order book. The ticket shows how trader margin and the protection deposit would cover the maximum price loss under the Localnet terms. It pauses the estimate when rules or fresh depth are unavailable.
-
-Posts, forecasts, bets, follows, bookmarks and chat history stay in this browser. A forecast or bet records the contract, outcome and version of the rules at the time of posting.
+Choose **Long** or **Short** and enter a margin budget in test SOL. Odds estimates the size and entry from live venue depth. The review shows what comes out of your wallet, including fees and vault rent, before you confirm. On a connected venue account, a buy ticket accepts USD on Kalshi or pUSD on Polymarket and shows the maximum cost before fees at your limit.
 
 Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds then calls Groq’s `qwen/qwen3.8-27b`. A local Qwen service can be configured with `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL`.
 
@@ -34,7 +32,7 @@ The demo wallet uses Solana Devnet by default. The sponsored faucet sends 0.01 t
 
 ## Odds profiles
 
-Guests can browse the desk from the landing page. Sign in with a connected Solana wallet or create an account with a passkey. Use **Accounts** to edit your public handle, add a sign-in method, or connect a venue. Posts, forecasts and publisher follows save to the signed-in profile. Guest posts stay on the device. Venue trading sessions follow each provider’s connection rules.
+Guests can browse the desk from the landing page. Sign in with a connected Solana wallet or create an account with a passkey. Use **Accounts** to edit your public handle, add a sign-in method, or connect a venue. Signed-in posts, forecast rules, replies and Odds Agent answers appear in the public feed. Likes and follows save to your profile. Guest posts, bookmarks and private Agent chat stay in the browser. Venue trading sessions follow each provider’s connection rules.
 
 The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 

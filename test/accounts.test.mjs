@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,6 +88,59 @@ test("wallet sign-in is single use, stable across sessions and isolates profile 
   assert.equal(publiclyVisible.following, undefined);
 });
 
+test("traders can discover, like and reply to another trader's post", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-timeline-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const owner = await signIn(wallet()), reader = await signIn(wallet());
+  const root = randomUUID(), reply = randomUUID();
+  const market = { venue: "Kalshi", id: "FIXTURE-RATE", title: "Will rates fall?", outcome: "Yes" };
+  const thesis = "Watching the December meeting";
+  const question = "@Odds What would invalidate this thesis?";
+  const answer = { title: "Check the resolution date", points: ["The contract uses the December meeting."], evidence: [] };
+  const agent = context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.href, origin + "/api/agent");
+    const input = JSON.parse(options.body);
+    assert.equal(input.prompt, question);
+    assert.deepEqual(input.market, market);
+    assert.deepEqual(input.postContext, { id: root, body: thesis });
+    assert.equal(input.routeTrade, true);
+    return Response.json(answer);
+  });
+  const mutate = (input, account) => POST(request(input, account?.cookie));
+  async function timeline(query, account) {
+    const response = await GET(request(undefined, account?.cookie, origin, "?timeline=1" + query));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    return (await response.json()).posts;
+  }
+
+  assert.equal((await mutate({ action: "publish", id: root, draft: { type: "Post", body: thesis, market } }, owner)).status, 200);
+  assert.deepEqual((await timeline("")).map(({ id, author }) => [id, author]), [[root, owner.profile.handle]]);
+  assert.equal((await mutate({ action: "like", id: root, wanted: true })).status, 401);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    assert.equal((await mutate({ action: "like", id: root, wanted: true }, reader)).status, 200);
+  }
+  const [liked] = await timeline("", reader);
+  const [observed] = await timeline("", owner);
+  assert.deepEqual([liked.liked, liked.likes, observed.liked, observed.likes], [true, 1, false, 1]);
+  assert.equal((await mutate({ action: "like", id: root, wanted: false }, reader)).status, 200);
+  assert.equal((await timeline("", owner))[0].likes, 0);
+
+  assert.equal((await mutate({ action: "publish", id: reply, draft: { type: "Post", body: question, replyTo: root } }, reader)).status, 200);
+  assert.deepEqual((await timeline("")).map(({ id, replies }) => [id, replies]), [[root, 1]]);
+  const thread = "&thread=" + root;
+  assert.deepEqual((await timeline(thread)).map(({ id, author, replyTo }) => [id, author, replyTo]), [
+    [root, owner.profile.handle, undefined], [reply, reader.profile.handle, root],
+  ]);
+  assert.equal((await mutate({ action: "ask", id: reply }, owner)).status, 404);
+  assert.equal(agent.mock.callCount(), 0);
+  assert.equal((await mutate({ action: "ask", id: reply }, reader)).status, 200);
+  assert.equal(agent.mock.callCount(), 1);
+  assert.deepEqual((await timeline(thread, owner))[1].agent, answer);
+  assert.deepEqual((await timeline(thread))[1].agent, answer);
+});
+
 test("the account relay passes profile cookies alone and protects position requests from them", async (context) => {
   const secret = "fixture-for-the-private-account-relay";
   configure(context, { ODDS_POSITION_ORIGIN: origin, ODDS_POSITION_SERVER_TOKEN: secret, ODDS_POSITION_SERVER_URL: "https://service.example" });
@@ -105,6 +158,9 @@ test("the account relay passes profile cookies alone and protects position reque
   assert.equal(upstream.mock.calls[0].arguments[0].searchParams.get("handle"), "first_trader");
   assert.equal(result.headers.getSetCookie().length, 1);
   assert.match(result.headers.getSetCookie()[0], /^__Host-odds-profile-session=/);
+  const post = randomUUID();
+  await forwardPositionRequest(request(undefined, supplied, origin, "?timeline=1&thread=" + post + "&unexpected=1"), "/api/account");
+  assert.deepEqual([...upstream.mock.calls[1].arguments[0].searchParams], [["timeline", "1"], ["thread", post]]);
   const position = await forwardPositionRequest(request({ action: "review" }, supplied), "/api/local-position");
   assert.deepEqual(position.headers.getSetCookie(), []);
 });

@@ -6,7 +6,7 @@ Home has For you and Following. Open a headline to read and reply inside Odds. T
 
 ## Accounts and conversation
 
-Publisher profiles show source posts and a follow control. Your profile shows posts and followed publishers. A headline can be liked, bookmarked or discussed in Odds. The composer supports a post, a probability forecast and a self-reported bet. Search by title, ticker or venue to attach a market inside the composer. Forecasts and bets retain the contract, tracked outcome and version of the rules. Posts, profiles and interactions are stored in the current browser.
+Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. The new-posts pill brings in updates when tapped.
 
 ## Markets
 

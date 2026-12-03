@@ -18,10 +18,11 @@ import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position
 import { PositionReviewDialog } from "./position-review-dialog";
 import { ScenarioSuggestion } from "./scenario-suggestion";
 
-export function LocalPosition({ detail, book, side, contracts, canQuote, now, entryWatch, onWatchDraft }: {
+export function LocalPosition({ detail, book, side, contracts, budget, canQuote, now, entryWatch, onWatchDraft, onPostTrade }: {
   detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
-  canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
+  budget: bigint | null; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
+  onPostTrade?: (link: string) => void;
 }) {
   const scenario = isScenarioMarket(detail.market);
   const officialReleaseWatch = detail.scenario?.officialReleaseWatch === true;
@@ -40,6 +41,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
   const active = quote && quote.terms.venue === detail.market.venue && quote.terms.id === detail.market.id &&
     quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts ? quote : null;
   const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts, scenario);
+  const withinBudget = budget === null || Boolean(amounts && amounts.trader <= budget);
   const seconds = active ? Math.max(0, Math.ceil((active.reviewUntil - now) / 1000)) : 0;
   const wantedThesis = allowExit ? officialReleaseWatch ? scenarioThesis : thesis.trim() : undefined;
   const matchesApproval = active?.thesisExit?.thesis === wantedThesis;
@@ -70,8 +72,13 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
     run(async () => {
       const signer = await localTrader();
       if (!signer) throw new Error("Create a test wallet from Wallet to continue.");
-      setQuote(await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
-        trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch }));
+      const next = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
+        trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch });
+      if (!watch && budget !== null && openingCollateral(next.terms.entry, side, amount, scenario).trader > budget) {
+        setQuote(null);
+        throw new Error("The price moved above your margin budget. Review the new price.");
+      }
+      setQuote(next);
     });
   }
 
@@ -83,7 +90,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
   }
 
   function open() {
-    if (!active || !seconds || !matchesApproval || pending) return;
+    if (!active || !seconds || !matchesApproval || pending || !withinBudget) return;
     run(async () => {
       const position = await signLocalPosition(active);
       if (!await reserveLocalPosition({ ...position, title: detail.market.title })) throw new Error("A position is already pending in this wallet.");
@@ -112,19 +119,23 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
           currentEntry={seconds ? active.terms.entry / 10_000 : null} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
       <dl className="ticket perp-breakdown" aria-label="Test position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
-        <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} contracts</dd></div>
-        <div><dt>Quoted entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
-        <div><dt>Your margin, including close fee</dt><dd>{sol(amounts.trader)}</dd></div>
-        <div><dt>Maker deposit</dt><dd>{sol(amounts.maker)}</dd></div>
-        {!scenario && <div><dt>Protection deposit</dt><dd>{sol(amounts.protection)}</dd></div>}
-        {active.worstFill !== undefined && <div><dt>Worst reference fill</dt><dd>{cents(active.worstFill / 10_000)}</dd></div>}
-        <div><dt>Close fee included above</dt><dd>{sol(amounts.closeFee)}</dd></div>
-        <div><dt>Vault rent held after close</dt><dd>{sol(BigInt(active.rent))}</dd></div>
-        {active.thesisExit && <div><dt>Thesis authorization account rent</dt><dd>{sol(BigInt(active.thesisExit.rent))}</dd></div>}
-        <div><dt>Opening network fee</dt><dd>{sol(BigInt(active.networkFee))}</dd></div>
+        <div><dt>Entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
+        <div><dt>Margin + close fee</dt><dd>{sol(amounts.trader)}</dd></div>
         <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
-        <div><dt>Position term</dt><dd>{scenario ? "Until both outcomes are final" : Math.floor(active.termSeconds / 60) + "m " + (active.termSeconds % 60) + "s"}</dd></div>
       </dl>
+      <details className="perp-scenarios review-details"><summary>Size, fees and settlement</summary>
+        <dl className="ticket perp-breakdown">
+          <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} units</dd></div>
+          <div><dt>Per 1¢ move</dt><dd>{sol(BigInt(active.terms.contracts) * 100n)}</dd></div>
+          {!scenario && <div><dt>Funded protection</dt><dd>{sol(amounts.protection)}</dd></div>}
+          {active.worstFill !== undefined && <div><dt>Worst reference fill</dt><dd>{cents(active.worstFill / 10_000)}</dd></div>}
+          <div><dt>Close fee included above</dt><dd>{sol(amounts.closeFee)}</dd></div>
+          <div><dt>Vault rent held after close</dt><dd>{sol(BigInt(active.rent))}</dd></div>
+          {active.thesisExit && <div><dt>Thesis authorization rent</dt><dd>{sol(BigInt(active.thesisExit.rent))}</dd></div>}
+          <div><dt>Network fee</dt><dd>{sol(BigInt(active.networkFee))}</dd></div>
+          <div><dt>Settlement</dt><dd>{scenario ? "After both outcomes are final" : Math.floor(active.termSeconds / 60) + "m " + (active.termSeconds % 60) + "s"}</dd></div>
+        </dl>
+      </details>
       {detail.scenario && <TestScenarioThesis window={detail.scenario}/>}
       {localThesisExitsEnabled && <div className="position-thesis-form position-opening-thesis">
         <label className="position-thesis-opt-in">
@@ -141,7 +152,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
       <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>
       {error && <p role="status" className="perp-blocked">{error}</p>}
       <div className="position-review-actions">
-        {seconds && matchesApproval ? <button ref={reviewAction} className="primary-button" type="button" onClick={open} disabled={busy || pending}>Sign and open position</button>
+        {seconds && matchesApproval && withinBudget ? <button ref={reviewAction} className="primary-button" type="button" onClick={open} disabled={busy || pending}>{busy ? "Signing…" : "Confirm open"}</button>
           : <button ref={reviewAction} className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending || (allowExit && !wantedThesis)}>
             {busy ? "Checking quote…" : matchesApproval ? "Refresh quote" : allowExit ? "Review with permission" : "Review order"}
           </button>}
@@ -153,7 +164,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
       {statusError && <p role="status" className="fine">Couldn’t refresh position status.</p>}
       {openPositions.map((position) => <PositionReceipt position={position}
         reference={positionReference(position.terms, { ...detail, book }, now)}
-        checkedAt={checks[position.signature]} onChange={() => setRefresh((value) => value + 1)} key={position.signature}>
+        checkedAt={checks[position.signature]} onPostTrade={onPostTrade} onChange={() => setRefresh((value) => value + 1)} key={position.signature}>
         {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}
           onClick={() => run(async () => {
             if (position.wire && (await localPositionStatus(position)).state === "pending") await broadcastTransfer(position.wire, position.signature);

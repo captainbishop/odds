@@ -2,13 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 import type { Draft, Post } from "./community.ts";
+import type { AgentReply } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
 import type { OddsProfile } from "./account-model.ts";
 
 type Method = "solana" | "passkey";
 export type Challenge = { method: Method | "register"; value: string; account: string | null; registration?: string; address?: string };
 type Login = { account: string; data: string | null };
-type PostRow = { id: string; draft: string; created: string };
+type PostRow = { id: string; draft: string; created: string; author: string; answer: string | null; likes: number; liked: number; replies: number };
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 export const accountToken = () => randomBytes(32).toString("base64url");
 export const challengeSeconds = 300;
@@ -36,6 +37,14 @@ export class AccountStore {
         id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES profiles(id), draft TEXT NOT NULL, created TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS posts_by_account ON posts(account, created DESC);
+      CREATE INDEX IF NOT EXISTS posts_reply_target ON posts(json_extract(draft, '$.replyTo'));
+      CREATE INDEX IF NOT EXISTS posts_story_target ON posts(json_extract(draft, '$.story.url'));
+      CREATE TABLE IF NOT EXISTS post_likes (
+        post TEXT NOT NULL REFERENCES posts(id), account TEXT NOT NULL REFERENCES profiles(id), PRIMARY KEY (post, account)
+      );
+      CREATE TABLE IF NOT EXISTS post_answers (
+        post TEXT PRIMARY KEY REFERENCES posts(id), reply TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS follows (
         account TEXT NOT NULL REFERENCES profiles(id), source TEXT NOT NULL, PRIMARY KEY (account, source)
       );
@@ -109,21 +118,57 @@ export class AccountStore {
 
   endSession(token: string) { this.db.prepare("DELETE FROM account_sessions WHERE token = ?").run(hash(token)); }
 
-  private posts(account: string): Post[] {
-    return (this.db.prepare("SELECT id, draft, created FROM posts WHERE account = ? ORDER BY created DESC, id DESC LIMIT 200").all(account) as PostRow[])
-      .map(({ id, draft, created }) => ({ ...JSON.parse(draft) as Draft, id, createdAt: created }));
+  private posts(where: string, bindings: string[], viewer: string | null, limit = 80): Post[] {
+    const rows = this.db.prepare(`SELECT p.id, p.draft, p.created, u.handle as author, a.reply as answer,
+      (SELECT count(*) FROM post_likes WHERE post = p.id) AS likes,
+      EXISTS(SELECT 1 FROM post_likes WHERE post = p.id AND account = ?) AS liked,
+      (SELECT count(*) FROM posts r WHERE json_extract(r.draft, '$.replyTo') = p.id) AS replies
+      FROM posts p JOIN profiles u ON u.id = p.account LEFT JOIN post_answers a ON a.post = p.id
+      WHERE ${where} ORDER BY p.created DESC, p.id DESC LIMIT ?`).all(viewer, ...bindings, limit) as PostRow[];
+    return rows.map(({ id, draft, created, author, answer, likes, liked, replies }) => ({
+      ...JSON.parse(draft) as Draft, id, createdAt: created, author, likes, liked: Boolean(liked), replies,
+      ...(answer ? { agent: JSON.parse(answer) as AgentReply } : {}),
+    }));
   }
 
-  publicProfile(handle: string) {
+  timeline(viewer: string | null, thread?: string, story?: string) {
+    if (thread) {
+      const root = this.posts("p.id = ?", [thread], viewer, 1)[0];
+      const replies = this.posts("json_extract(p.draft, '$.replyTo') = ?", [thread], viewer);
+      return root ? [root, ...replies] : [];
+    }
+    if (story) return this.posts("json_extract(p.draft, '$.story.url') = ? AND json_extract(p.draft, '$.replyTo') IS NULL", [story], viewer);
+    return this.posts("json_extract(p.draft, '$.replyTo') IS NULL AND json_extract(p.draft, '$.story') IS NULL", [], viewer);
+  }
+
+  ownPost(id: string, account: string) {
+    return this.posts("p.id = ? AND p.account = ?", [id, account], account, 1)[0];
+  }
+
+  findPost(id: string) { return this.posts("p.id = ?", [id], null, 1)[0]; }
+
+  hasPost(id: string) { return Boolean(this.db.prepare("SELECT 1 FROM posts WHERE id = ?").get(id)); }
+
+  like(id: string, account: string, wanted: boolean) {
+    if (wanted) this.db.prepare("INSERT OR IGNORE INTO post_likes VALUES (?, ?)").run(id, account);
+    else this.db.prepare("DELETE FROM post_likes WHERE post = ? AND account = ?").run(id, account);
+  }
+
+  answer(id: string, reply: AgentReply) {
+    this.db.prepare("INSERT INTO post_answers VALUES (?, ?) ON CONFLICT(post) DO UPDATE SET reply = excluded.reply").run(id, JSON.stringify(reply));
+  }
+
+  publicProfile(handle: string, viewer: string | null = null) {
     const profile = this.db.prepare("SELECT id, handle FROM profiles WHERE handle = ?").get(handle) as OddsProfile | undefined;
-    return profile ? { handle: profile.handle, posts: this.posts(profile.id).filter((post) => !post.replyTo && !post.story) } : null;
+    return profile ? { handle: profile.handle,
+      posts: this.posts("p.account = ? AND json_extract(p.draft, '$.replyTo') IS NULL AND json_extract(p.draft, '$.story') IS NULL", [profile.id], viewer) } : null;
   }
 
   state(account: string | null) {
     const profile = account && this.db.prepare("SELECT id, handle FROM profiles WHERE id = ?").get(account) as OddsProfile | undefined;
     if (!profile) return emptyAccount;
     const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
-    return { profile, posts: this.posts(profile.id), following: rows.map(({ source }) => String(source)) };
+    return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)) };
   }
 
   setHandle(account: string, handle: string) {

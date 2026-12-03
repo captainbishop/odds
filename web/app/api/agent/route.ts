@@ -7,14 +7,14 @@ import { httpsLink } from "../../../lib/upstream";
 import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, protectionFacts } from "../../../lib/agent-explanation";
 import { readMarketBriefs, signalFocus } from "../../../lib/market-briefs";
 import { diverseBriefs, signalLabels } from "../../../lib/types";
-import { readStoryAnalysis, storyAnalysisReply } from "../../../lib/story-thesis";
+import { analyzePublicPost, readStoryAnalysis, storyAnalysisReply } from "../../../lib/story-thesis";
 import { interpretTradeIntent } from "../../../lib/agent-trade-intent";
 
 export async function POST(request: Request) {
   const deadline = Date.now() + 17_000;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
     story?: unknown; headline?: unknown; previousLookup?: unknown; routeTrade?: unknown; intentOnly?: unknown;
-    sharedFill?: unknown; previousUser?: unknown } | null = null;
+    sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown } } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
     if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
@@ -31,6 +31,9 @@ export async function POST(request: Request) {
     return Response.json({ error }, { status: 400 });
   }
   const { id, venue } = input?.market ?? {};
+  const post = input?.postContext;
+  const postContext = !privateChat && typeof post?.id === "string" && /^[0-9a-f-]{36}$/i.test(post.id) &&
+    typeof post.body === "string" && post.body.trim() && post.body.length <= 500 ? { id: post.id, body: post.body } : null;
   const hasMarket = typeof id === "string" && id.length <= 160 && (venue === "Kalshi" || venue === "Polymarket");
   const topic = explanationQuestion(prompt);
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
@@ -98,6 +101,9 @@ export async function POST(request: Request) {
   if (topic === "market connection" && market && story) {
     return Response.json(await explainWithQwen({ ...reply, title: "How the headline and contract relate" }, topic,
       connectionFacts(story, { ...market.market, rule: market.rules.trim().split(/\n\s*\n/)[0] }), deadline - Date.now()), { headers });
+  }
+  if (postContext && !story) {
+    return Response.json(await analyzePublicPost(prompt, postContext, market ? reply.points.join("\n") : "", deadline - Date.now()), { headers });
   }
   if (market && reply.points.length >= 2) {
     const facts = reply.points.map((text, index) => ({ id: String(index + 1), text }));

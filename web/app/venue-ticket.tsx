@@ -5,6 +5,7 @@ import { placeKalshiOrder, reviewKalshiOrder } from "../lib/kalshi-orders";
 import type { PositionDraft } from "../lib/position-intent";
 import type { MarketDetail } from "../lib/types";
 import { limitUnits, venueOrderInput, VenueOrderError } from "../lib/venue-orders";
+import { sizeForDollars } from "../lib/trade-size";
 import type { VenueOrder, VenueOrderInput } from "../lib/venue-orders";
 import { cents } from "./display";
 import { PositionReviewDialog } from "./position-review-dialog";
@@ -34,7 +35,8 @@ function ConnectedTicket({ detail, direction, quantity, account }: {
     const primary = detail.market.outcome.toLowerCase() === "no" ? "no" : "yes";
     return direction === "down" ? (primary === "yes" ? "no" : "yes") : primary;
   });
-  const [contracts, setContracts] = useState(quantity?.toString() ?? "");
+  const [size, setSize] = useState(quantity?.toString() ?? "");
+  const [sizing, setSizing] = useState<"amount" | "units">(quantity ? "units" : "amount");
   const [price, setPrice] = useState("");
   const [review, setReview] = useState<{ detail: MarketDetail; input: VenueOrderInput; balance: number; clientId: string } | null>(null);
   const [receipt, setReceipt] = useState<VenueOrder | null>(null);
@@ -46,7 +48,8 @@ function ConnectedTicket({ detail, direction, quantity, account }: {
   const amountUnit = account.venue === "Kalshi" ? "USD" : "pUSD";
   const unit = account.venue === "Kalshi" ? "contracts" : "shares";
   const marketOpen = !detail.marketClosed && Boolean(detail.rules) && (account.venue === "Kalshi" || Boolean(detail.venueOutcomes));
-  const input = { action, outcome, contracts: Number(contracts), price: limitUnits(price) };
+  const limit = limitUnits(price);
+  const input = { action, outcome, contracts: action === "buy" && sizing === "amount" ? sizeForDollars(size, limit) : /^\d{1,6}$/.test(size) ? Number(size) : 0, price: limit };
   const valid = venueOrderInput(input);
 
   async function reviewOrder() {
@@ -96,20 +99,28 @@ function ConnectedTicket({ detail, direction, quantity, account }: {
     <div className="perp-heading"><h2>{account.venue} order</h2><span>{tradeAccountLabel(account)}</span></div>
     <div className="perp-sizes" role="group" aria-label="Order action">
       {(["buy", "sell"] as const).map((item) => <button type="button" key={item} aria-pressed={action === item} disabled={busy}
-        onClick={() => setAction(item)}>{item === "buy" ? "Buy" : "Sell"}</button>)}
+        onClick={() => { if (action !== item) { setAction(item); setSize(""); } }}>{item === "buy" ? "Buy" : "Sell"}</button>)}
     </div>
     <div className="perp-side" role="group" aria-label="Venue outcome">
       {(["yes", "no"] as const).map((item) => <button type="button" key={item} aria-pressed={outcome === item} disabled={busy}
         onClick={() => setOutcome(item)}><strong>{item === "yes" ? "Yes" : "No"}</strong></button>)}
     </div>
-    <label className="perp-input"><span>Size</span><span className="perp-quantity">
-      <input type="number" min="1" max="100000" step="1" inputMode="numeric" value={contracts} disabled={busy} onChange={(event) => setContracts(event.target.value)}/>
-      <span>{unit}</span>
+    <label className="perp-input"><span>{action === "buy" && sizing === "amount" ? "Amount before fees" : "Size"}</span><span className="perp-quantity">
+      <input type="text" inputMode={action === "buy" && sizing === "amount" ? "decimal" : "numeric"} value={size} placeholder="0" maxLength={11}
+        disabled={busy} onChange={(event) => setSize(event.target.value)}/>
+      <span>{action === "buy" && sizing === "amount" ? amountUnit : unit}</span>
     </span></label>
+    {action === "buy" && <button className="text-button size-switch" type="button" disabled={busy} onClick={() => {
+      setSizing(sizing === "amount" ? "units" : "amount"); setSize("");
+    }}>{sizing === "amount" ? "Size by " + unit : "Size by amount"}</button>}
     <label className="perp-input"><span>Limit price</span><span className="perp-quantity">
       <input type="text" placeholder="0" inputMode="decimal" maxLength={5} value={price} disabled={busy} onChange={(event) => setPrice(event.target.value)}/>
       <span>¢</span>
     </span></label>
+    {valid && <dl className="ticket perp-breakdown">
+      <div><dt>{action === "buy" ? "Max cost before fees" : "If fully filled at limit"}</dt>
+        <dd>{currency.format(input.contracts * input.price / 10_000)} {amountUnit}</dd></div>
+    </dl>}
     {!marketOpen && <p className="fine" role="status">Venue trading is unavailable for this contract.</p>}
     {!review && error && <p className="fine" role="status">{error}</p>}
     <button className="primary-button perp-review" type="button" disabled={!marketOpen || !valid || busy || uncertain} onClick={() => { void reviewOrder(); }}>

@@ -7,7 +7,7 @@ import type { EntryWatch, EntryWatchInput, EntryWatchReference, ScenarioWindow }
 import { cents } from "./display";
 import "./scenario-tools.css";
 
-export function ScenarioPayoff({ window, source }: { window: ScenarioWindow; source: string }) {
+export function ScenarioPayoff({ window }: { window: ScenarioWindow }) {
   return <section className="scenario-tools" aria-label="Scenario payout">
     <div className="section-heading"><h3>Payout at resolution</h3><span>Per contract</span></div>
     <dl className="ticket perp-breakdown">
@@ -16,7 +16,6 @@ export function ScenarioPayoff({ window, source }: { window: ScenarioWindow; sou
       <div><dt>Later or never</dt><dd>0</dd></div>
     </dl>
     <p className="fine">Pays when the earlier market resolves No and the later market resolves Yes. If either is unresolved seven days after the cutoff, you can claim back your original deposit.</p>
-    <a className="outbound" href={source} target="_blank" rel="noreferrer">View both source contracts</a>
   </section>;
 }
 
