@@ -467,6 +467,7 @@ export async function polyDetail(id: string, requestedOutcome?: "Yes" | "No"): P
   const category = tags.find(([tag]) => event?.tags?.some((item) => item.slug === tag))?.[1] ?? "Markets";
   const market = polyMarket(raw, event?.slug ?? raw.slug, category);
   const outcomes = asStrings(raw.outcomes);
+  if (requestedOutcome && !(outcomes.length === 2 && outcomes.includes("Yes") && outcomes.includes("No"))) return null;
   const index = requestedOutcome ? outcomes.indexOf(requestedOutcome) : 0;
   const token = asStrings(raw.clobTokenIds)[index];
   if (!market || !/^\d{1,80}$/.test(token)) return null;
@@ -507,4 +508,17 @@ export async function polyDetail(id: string, requestedOutcome?: "Yes" | "No"): P
     venueResult: raw.closed && raw.umaResolutionStatus === "resolved" && (primary === 0 || primary === 1) && complement === 1 - primary
       ? primary : undefined,
   };
+}
+
+export async function polyEventMarkets(slug: string) {
+  if (!slugPattern.test(slug)) return [];
+  const { value } = await jsonSource<PolyEvent>(gamma + "/events/slug/" + slug, listingTtl);
+  if (value.slug !== slug || !Array.isArray(value.markets)) return [];
+  return value.markets.slice(0, 100).flatMap(raw => {
+    const market = polyMarket(raw, slug, "Markets");
+    const outcomes = asStrings(raw.outcomes);
+    if (!market || outcomes.length !== 2 || !outcomes.includes("Yes") || !outcomes.includes("No")) return [];
+    return [{ market, rules: raw.description ?? "", marketClosed: raw.closed || !raw.active || !raw.acceptingOrders || !active(market),
+      resolutionSources: normalizeSources([{ name: "Polymarket’s named source", url: raw.resolutionSource ?? "" }]) }];
+  });
 }

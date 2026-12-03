@@ -1,5 +1,14 @@
 import type { Level, Market, MarketDetail } from "./types.ts";
 
+export const scenarioFallback = 7 * 86_400;
+const windowPattern = /^window:([a-f0-9]{64}):([a-f0-9]{64}):([1-9][0-9]{9})$/;
+
+export function scenarioIdentity(id: string) {
+  if (id === gtaScenario.id) return { earlyId: gtaScenario.legs[0].id, lateId: gtaScenario.legs[1].id, cutoff: Date.parse(gtaScenario.cutoff) };
+  const match = windowPattern.exec(id);
+  return match && match[1] !== match[2] ? { earlyId: "0x" + match[1], lateId: "0x" + match[2], cutoff: Number(match[3]) * 1000 } : null;
+}
+
 export const gtaScenario = {
   id: "gta-online-april-june-2027",
   title: "GTA VI Online launches April–June 2027",
@@ -7,7 +16,7 @@ export const gtaScenario = {
   start: "2027-04-01",
   end: "2027-06-30",
   cutoff: "2027-07-01T03:59:00Z",
-  fallback: 7 * 86_400,
+  fallback: scenarioFallback,
   legs: [
     { id: "0xfd7580149e1086a0c79ea8b9596c062062c9283d1728dbed7732653fc52a5c95", outcome: "No", deadline: "2027-04-01T03:59:00Z" },
     { id: "0x1e33622e30370ce8378d5e87d6a50de57100c7c8420329fa54aefd521aa1f229", outcome: "Yes", deadline: "2027-07-01T03:59:00Z" },
@@ -16,23 +25,26 @@ export const gtaScenario = {
 } as const;
 
 export function isScenarioMarket(market: Partial<Pick<Market, "venue" | "id">>) {
-  return market.venue === "Polymarket" && market.id === gtaScenario.id;
+  return market.venue === "Polymarket" && typeof market.id === "string" && scenarioIdentity(market.id) !== null;
 }
 
-export function supportsScenarioSuggestion(detail: Pick<MarketDetail, "market" | "marketClosed" | "rulesVersion">, side: "up" | "down" | null) {
-  const { market, marketClosed, rulesVersion } = detail;
-  const june = gtaScenario.legs[1];
-  return side === "up" && !marketClosed && market.venue === "Polymarket" &&
-    market.id === june.id && market.outcome === june.outcome &&
-    Date.parse(market.closeAt ?? "") === Date.parse(june.deadline) && rulesVersion === gtaScenario.rulesHash;
+export type ScenarioWindow = { start: string; end: string; early: string; cutoff: string; label: string; officialReleaseWatch?: true };
+
+const dateLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+export function scenarioDateLabel(date: string) {
+  return dateLabel.format(new Date(date + "T00:00:00Z"));
 }
 
-export function scenarioMatches(text: string) {
-  const query = text.toLowerCase().replaceAll("–", "-");
-  return /\bgta\s+(?:vi|6)\s+online\b/.test(query) && /\b2027\b/.test(query) &&
-    (/\bq2\b/.test(query) || (/\bapril(?:\s+1\b|\s*-)/.test(query) && /\bjune(?:\s+30\b|\s+2027\b)/.test(query))) &&
-    !/\b(?:pc|unless|except|before april|after june)\b/.test(query);
+export function windowLabel(start: string, end: string) {
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  return scenarioDateLabel(start) + (sameYear ? "" : ", " + start.slice(0, 4)) + " – " +
+    scenarioDateLabel(end) + ", " + end.slice(0, 4);
 }
+
+export const legacyScenarioWindow: ScenarioWindow = {
+  start: gtaScenario.start, end: gtaScenario.end, early: "2027-03-31", cutoff: gtaScenario.cutoff,
+  label: windowLabel(gtaScenario.start, gtaScenario.end), officialReleaseWatch: true,
+};
 
 export function scenarioOutcome(noEarly: 0 | 1, yesLate: 0 | 1): 0 | 1 | null {
   const result = noEarly + yesLate - 1;
@@ -62,16 +74,17 @@ export function pairedBook(left: NonNullable<MarketDetail["book"]>, right: NonNu
 
 export const scenarioThesis = "GTA VI Online first becomes publicly playable in the US between April 1 and June 30, 2027.";
 
-export function checkScenarioDate(date: string, access: "public" | "closed") {
+export function checkScenarioDate(date: string, access: "public" | "closed", window: Pick<ScenarioWindow, "start" | "end"> = legacyScenarioWindow) {
   const parsed = Date.parse(date + "T00:00:00Z");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== date) return null;
   if (access === "closed") return "excluded";
-  return date >= gtaScenario.start && date <= gtaScenario.end ? "inside" : "outside";
+  return date >= window.start && date <= window.end ? "inside" : "outside";
 }
 
 export type EntryWatchReference = { token: string; revision: string; limit: number };
 export type EntryWatchInput = { size: number; limit: number; until: number };
 export type EntryWatch = EntryWatchInput & {
+  marketId: string; rulesVersion: string | null;
   revision: string; startedAt: number; checkedAt: number | null;
   status: "waiting" | "ready" | "price-moved" | "outside-window" | "unavailable" | "ended";
   entry: number | null; worst: number | null; evidence: ReleaseEvidence | null;

@@ -1,3 +1,5 @@
+import type { ScenarioWindow } from "./scenario.ts";
+
 export type Venue = "Kalshi" | "Polymarket";
 
 export type Market = {
@@ -82,6 +84,7 @@ export type MarketDetail = {
   marketClosed?: boolean;
   venueResult?: 0 | 1;
   scenarioResult?: ScenarioResult;
+  scenario?: ScenarioWindow;
 };
 
 export const marketKey = ({ venue, id }: Pick<Market, "venue" | "id">) => venue + ":" + id;

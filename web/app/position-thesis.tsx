@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { revokePositionThesisExit } from "../lib/position-chain";
 import { thesisEvidenceDigest, thesisLimit } from "../lib/position-thesis";
 import type { ThesisAlert, ThesisWatch } from "../lib/position-thesis";
-import { isScenarioMarket, scenarioThesis } from "../lib/scenario";
+import { gtaScenario, scenarioThesis } from "../lib/scenario";
 import { positionThesisToken } from "../lib/wallet-store";
 import type { LocalPosition } from "../lib/wallet-store";
 import { clock } from "./display";
@@ -99,7 +99,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
 
   if (!enabled) return children(null, false);
   const delegated = position.thesisExit?.state === "armed";
-  const scenario = isScenarioMarket(position.terms);
+  const scenario = position.terms.id === gtaScenario.id;
   const alert = watch?.alert;
   return <>
     {delegated && <div className="position-thesis-permission">

@@ -1,0 +1,8 @@
+.position-accounting { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 11px; }
+.position-accounting-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.position-accounting-head h3 { font-size: 14px; }
+.position-accounting [data-pnl="1"] { color: var(--up); }
+.position-accounting [data-pnl="-1"] { color: var(--down); }
+.position-accounting .ticket { gap: 6px; }
+.position-accounting dd { overflow-wrap: anywhere; }
+.position-accounting .fine { font-size: 12px; }

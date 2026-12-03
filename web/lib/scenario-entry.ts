@@ -3,7 +3,7 @@ import { isAbsolute } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readScenarioNews } from "./news.ts";
 import { reviewDepth } from "./review.ts";
-import { checkScenarioDate, gtaScenario } from "./scenario.ts";
+import { checkScenarioDate, gtaScenario, scenarioIdentity } from "./scenario.ts";
 import { scenarioReleaseEvidence } from "./scenario-evidence.ts";
 import { scenarioDetail } from "./scenario-market.ts";
 import type { EntryWatch, EntryWatchInput } from "./scenario.ts";
@@ -16,11 +16,11 @@ const asWatch = (row: EntryRow): EntryWatch => {
   return { ...watch, evidence: evidence ? JSON.parse(evidence) : null };
 };
 
-export function entryWatchInput(value: unknown, now = Date.now()): EntryWatchInput | null {
+export function entryWatchInput(value: unknown, cutoff: number, now = Date.now()): EntryWatchInput | null {
   if (!value || typeof value !== "object") return null;
   const { size, limit, until } = value as EntryWatchInput;
   return Number.isSafeInteger(size) && size >= 1 && size <= 100_000 && Number.isInteger(limit) && limit >= 1 && limit < 10_000 &&
-    Number.isSafeInteger(until) && until > now && until <= Date.parse(gtaScenario.cutoff) ? { size, limit, until } : null;
+    Number.isSafeInteger(until) && until > now && until <= cutoff ? { size, limit, until } : null;
 }
 
 export function entryPrice(watch: EntryWatchInput, book: MarketDetail["book"], now: number) {
@@ -41,8 +41,16 @@ export function entryRegistry(path: string) {
       CREATE TABLE IF NOT EXISTS scenario_entries (
         key TEXT PRIMARY KEY, revision TEXT NOT NULL, size INTEGER NOT NULL, "limit" INTEGER NOT NULL,
         until INTEGER NOT NULL, startedAt INTEGER NOT NULL, checkedAt INTEGER, status TEXT NOT NULL,
-        entry INTEGER, worst INTEGER, evidence TEXT
+        entry INTEGER, worst INTEGER, evidence TEXT, marketId TEXT NOT NULL DEFAULT '${gtaScenario.id}', rulesVersion TEXT
       ) STRICT;`);
+    if (!(db.prepare("PRAGMA table_info(scenario_entries)").all().some(column => column.name === "marketId"))) {
+      db.exec("BEGIN IMMEDIATE");
+      if (!(db.prepare("PRAGMA table_info(scenario_entries)").all().some(column => column.name === "marketId"))) {
+        db.exec(`ALTER TABLE scenario_entries ADD COLUMN marketId TEXT NOT NULL DEFAULT '${gtaScenario.id}';
+          ALTER TABLE scenario_entries ADD COLUMN rulesVersion TEXT;`);
+      }
+      db.exec("COMMIT");
+    }
   } catch (error) { db.close(); throw error; }
 
   const read = (token: string) => {
@@ -53,12 +61,12 @@ export function entryRegistry(path: string) {
   };
   return {
     read,
-    save(token: string, input: EntryWatchInput) {
-      db.prepare(`INSERT INTO scenario_entries (key, revision, size, "limit", until, startedAt, status)
-        VALUES (?, ?, ?, ?, ?, ?, 'waiting') ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, size=excluded.size,
+    save(token: string, input: EntryWatchInput, marketId: string = gtaScenario.id, rulesVersion: string | null = null) {
+      db.prepare(`INSERT INTO scenario_entries (key, revision, size, "limit", until, startedAt, status, marketId, rulesVersion)
+        VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, size=excluded.size,
         "limit"=excluded."limit", until=excluded.until, startedAt=excluded.startedAt, checkedAt=NULL,
-        status='waiting', entry=NULL, worst=NULL, evidence=NULL`)
-        .run(keyFor(token), randomUUID(), input.size, input.limit, input.until, Math.ceil(Date.now() / 1000) * 1000);
+        status='waiting', entry=NULL, worst=NULL, evidence=NULL, marketId=excluded.marketId, rulesVersion=excluded.rulesVersion`)
+        .run(keyFor(token), randomUUID(), input.size, input.limit, input.until, Math.ceil(Date.now() / 1000) * 1000, marketId, rulesVersion);
       return read(token);
     },
     stop(token: string) { db.prepare("DELETE FROM scenario_entries WHERE key = ?").run(keyFor(token)); },
@@ -79,12 +87,31 @@ export async function checkScenarioEntries(registry: ReturnType<typeof entryRegi
   const now = Date.now();
   const watches = registry.due(now);
   if (!watches.length) return;
+  const legacy = watches.filter(watch => watch.marketId === gtaScenario.id);
+  const groups = new Map<string, typeof watches>();
+  for (const watch of watches) {
+    if (watch.marketId === gtaScenario.id || !scenarioIdentity(watch.marketId)) continue;
+    const group = groups.get(watch.marketId) ?? [];
+    group.push(watch);
+    groups.set(watch.marketId, group);
+  }
+  const markets = [...groups];
+  for (let index = 0; index < markets.length; index += 4) await Promise.all(markets.slice(index, index + 4).map(async ([id, group]) => {
+    const detail = await scenarioDetail(id).catch(() => null);
+    const version = detail && createHash("sha256").update(detail.rules).digest("hex");
+    for (const watch of group) {
+      const result = detail && version === watch.rulesVersion && !detail.marketClosed
+        ? entryPrice(watch, detail.book, Date.now()) : { status: "unavailable", entry: null, worst: null } as const;
+      registry.record(watch, { ...result, evidence: null }, now);
+    }
+  }));
+  if (!legacy.length) return;
   const source = await readScenarioNews();
   const known = source.state === "current"
-    ? await scenarioReleaseEvidence(source.items, Math.min(...watches.map(({ startedAt }) => startedAt))) : "unavailable";
+    ? await scenarioReleaseEvidence(source.items, Math.min(...legacy.map(({ startedAt }) => startedAt))) : "unavailable";
   const detail = known && known !== "unavailable" && checkScenarioDate(known.date, "public") === "inside"
     ? await scenarioDetail().catch(() => null) : null;
-  for (const watch of watches) {
+  for (const watch of legacy) {
     const evidence = known && known !== "unavailable" && Date.parse(known.publishedAt) >= watch.startedAt ? known : null;
     const status = known === "unavailable" ? "unavailable" : !evidence ? "waiting" : "outside-window";
     const result = evidence && checkScenarioDate(evidence.date, "public") === "inside"

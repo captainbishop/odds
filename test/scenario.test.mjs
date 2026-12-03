@@ -6,19 +6,30 @@ import test from "node:test";
 import { entryPrice, entryRegistry } from "../web/lib/scenario-entry.ts";
 import { scenarioReleaseEvidence } from "../web/lib/scenario-evidence.ts";
 import { openingCollateral, positionCloseAmounts } from "../web/lib/position-protocol.ts";
-import { checkScenarioDate, gtaScenario, pairedBook, scenarioOutcome, supportsScenarioSuggestion } from "../web/lib/scenario.ts";
+import { checkScenarioDate, gtaScenario, pairedBook, scenarioIdentity, scenarioOutcome } from "../web/lib/scenario.ts";
+import { verifiedScenarioWindow } from "../web/lib/scenario-market.ts";
 
-test("the scenario suggestion matches only a long on the verified June Yes market", () => {
-  const market = { venue: "Polymarket", id: gtaScenario.legs[1].id, outcome: "Yes",
-    closeAt: "2027-07-01T03:59:00.000Z" };
-  const detail = { market, rulesVersion: gtaScenario.rulesHash, marketClosed: false };
-  assert.equal(supportsScenarioSuggestion(detail, "up"), true);
-  assert.equal(supportsScenarioSuggestion(detail, "down"), false);
-  assert.equal(supportsScenarioSuggestion({ ...detail, market: { ...market, id: "0xf17ad24e" } }, "up"), false);
-  assert.equal(supportsScenarioSuggestion({ ...detail, market: { ...market, outcome: "No" } }, "up"), false);
-  assert.equal(supportsScenarioSuggestion({ ...detail, market: { ...market, closeAt: "2027-07-02T03:59:00Z" } }, "up"), false);
-  assert.equal(supportsScenarioSuggestion({ ...detail, rulesVersion: "changed" }, "up"), false);
-  assert.equal(supportsScenarioSuggestion({ ...detail, marketClosed: true }, "up"), false);
+test("different event families can form a window only with equivalent rules and consistent deadlines", () => {
+  function source(key, date, cutoff, eventId, subject, sourceUrl = "https://example.com/official") {
+    return { market: { venue: "Polymarket", id: "0x" + key.repeat(64), eventId, title: subject + " by " + date + "?", closeAt: cutoff },
+      rules: 'This market will resolve to "Yes" if ' + subject + ' by ' + date + ', 11:59 PM ET. Otherwise, this market will resolve to "No".',
+      resolutionSources: [{ url: sourceUrl }] };
+  }
+  for (const [family, event] of [["gpu-futures", "A GPU futures contract is traded"], ["museum", "A museum opens"]]) {
+    const early = source("a", "December 31, 2026", "2027-01-01T04:59:00Z", family, event);
+    const late = source("b", "March 31, 2027", "2027-04-01T03:59:00Z", family, event);
+    const window = verifiedScenarioWindow(early, late);
+    assert.equal(window?.window.start, "2027-01-01");
+    assert.equal(window?.window.end, "2027-03-31");
+    assert.equal(scenarioIdentity(window.id).lateId, late.market.id);
+    assert.equal(checkScenarioDate("2027-01-01", "public", window.window), "inside");
+    assert.equal(verifiedScenarioWindow(early, { ...late, market: { ...late.market, closeAt: "2027-04-01T04:59:00Z" } }), null);
+    assert.equal(verifiedScenarioWindow(early, { ...late, market: { ...late.market, eventId: "other" } }), null);
+    assert.equal(verifiedScenarioWindow(early, { ...late, rules: late.rules + " A different exception applies." }), null);
+    assert.equal(verifiedScenarioWindow(early, { ...late, resolutionSources: [{ url: "https://example.com/other" }] }), null);
+    const shifted = (item) => ({ ...item, rules: item.rules.replace(" by ", " after market creation and by ") });
+    assert.equal(verifiedScenarioWindow(shifted(early), shifted(late)), null);
+  }
 });
 
 test("only the window earns the full escrowed scenario payout", () => {

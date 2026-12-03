@@ -2,7 +2,7 @@ import { localCloseRequest, localPositionConfig } from "../../../../lib/position
 import { positionAddress } from "../../../../lib/position-protocol";
 import { verifyPositionVault } from "../../../../lib/position-vault";
 import { thesisLimit } from "../../../../lib/position-thesis";
-import { isScenarioMarket, scenarioThesis } from "../../../../lib/scenario";
+import { gtaScenario, scenarioThesis } from "../../../../lib/scenario";
 import { thesisRegistry } from "../../../../lib/thesis-registry";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "../../../../lib/wallet-chain";
 
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       const position = localCloseRequest(input?.position);
       if (!thesis || thesis.length > thesisLimit || !position) return reply("Write a short thesis for an open position.", 400);
       const { terms, vault, genesis } = position;
-      if (isScenarioMarket(terms) && thesis !== scenarioThesis) return reply("Use this scenario’s release window as your thesis.", 400);
+      if (terms.id === gtaScenario.id && thesis !== scenarioThesis) return reply("Use this scenario’s release window as your thesis.", 400);
       if ((terms.program !== config.program && terms.program !== config.legacyProgram) ||
           genesis !== await verifiedGenesis() || vault !== await positionAddress(terms)) {
         return reply("This position belongs to a different Localnet deployment.", 409);

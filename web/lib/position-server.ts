@@ -3,7 +3,7 @@ import { getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partially
 import type { Address } from "@solana/kit";
 import { readPositionMarket } from "./scenario-market";
 import { entryPrice, entryRegistry } from "./scenario-entry";
-import { gtaScenario, isScenarioMarket, scenarioThesis } from "./scenario";
+import { gtaScenario, isScenarioMarket, scenarioFallback, scenarioThesis } from "./scenario";
 import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
@@ -98,7 +98,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   if (scenario && (!config.scenarios || !settlementDb || request.side !== "up")) {
     throw new PositionQuoteError("The funded scenario is available as a long on the configured Localnet preview.");
   }
-  if (scenario && thesis && thesis !== scenarioThesis) throw new PositionQuoteError("Review the scenario’s exact release condition.");
+  if (request.id === gtaScenario.id && thesis && thesis !== scenarioThesis) throw new PositionQuoteError("Review the scenario’s exact release condition.");
   if (entryWatch && (!scenario || !settlementDb)) throw new PositionQuoteError("The entry watch is unavailable.");
   if (thesis && (!config.thesisExits || !settlementDb)) throw new PositionQuoteError("Thesis exits are unavailable on this preview.");
   const [genesis, detail, [maker, protector, oracle], deployment, latest, rent, slot, exitRent] = await Promise.all([
@@ -127,14 +127,15 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   // Localnet may resume a ledger whose clock is behind the live reference venue.
   const observed = now - age;
   const remaining = detail.market.closeAt ? Math.floor((Date.parse(detail.market.closeAt) - wallTime) / 1000) : Infinity;
-  const termSeconds = scenario && remaining >= 45 ? remaining + gtaScenario.fallback : Math.min(15 * 60, remaining);
+  const termSeconds = scenario && remaining >= 45 ? remaining + scenarioFallback : Math.min(15 * 60, remaining);
   const expires = now + termSeconds;
   let reviewUntil = bookTime + (QUOTE_WINDOW - 2) * 1000;
   if (entryWatch && settlementDb) {
     const registry = entryRegistry(settlementDb);
     try {
       const watch = registry.read(entryWatch.token);
-      if (!watch || watch.revision !== entryWatch.revision || watch.size !== request.contracts || watch.limit !== entryWatch.limit ||
+      if (!watch || watch.marketId !== request.id || (watch.rulesVersion !== null && watch.rulesVersion !== request.rulesVersion) ||
+          watch.revision !== entryWatch.revision || watch.size !== request.contracts || watch.limit !== entryWatch.limit ||
           watch.status !== "ready" || !watch.checkedAt || wallTime - watch.checkedAt > 40_000 ||
           entryPrice(watch, detail.book, wallTime).status !== "ready") {
         throw new PositionQuoteError("The watched entry no longer meets its evidence, price or size conditions.");
@@ -142,7 +143,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
       reviewUntil = Math.min(reviewUntil, watch.until);
     } finally { registry.close(); }
   }
-  if (age > QUOTE_WINDOW - 8 || termSeconds < 45) {
+  if (age > QUOTE_WINDOW - 8 || termSeconds < 45 || (scenario && (remaining < 45 || termSeconds > 370 * 86_400))) {
     throw new PositionQuoteError("The quote is too old or the market is about to close. Try another quote or market.");
   }
   if (new Set([request.trader, maker.address, protector.address, oracle.address]).size !== 4) {

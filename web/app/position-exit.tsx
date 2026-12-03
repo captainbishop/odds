@@ -63,7 +63,7 @@ export function PositionExitControl({ position, kind, onChange, closeLabel = "Cl
           <div><dt>Payout</dt><dd>{amount(review.details.payout)}</dd></div>
         </> : <div><dt>Deposit returned</dt><dd>{amount(review.details.amount)}</dd></div>}
         <div><dt>Network fee</dt><dd>{amount(review.details.fee)}</dd></div>
-        <div className="perp-total"><dt>Net wallet change</dt>
+        <div className="perp-total"><dt>Back to your wallet</dt>
           <dd>{amount((review.kind === "close" ? review.details.payout : review.details.amount) - review.details.fee)}</dd></div>
       </dl>
       {!review.details.canPayFee && <p className="fine">Add test SOL in Wallet to pay the network fee, then review again.</p>}

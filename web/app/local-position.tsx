@@ -5,7 +5,7 @@ import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, lo
 import { openingCollateral } from "../lib/position-protocol";
 import type { PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
-import { isScenarioMarket, scenarioThesis, supportsScenarioSuggestion } from "../lib/scenario";
+import { isScenarioMarket, scenarioThesis } from "../lib/scenario";
 import type { EntryWatchReference } from "../lib/scenario";
 import { ScenarioEntryWatch, TestScenarioThesis } from "./scenario-tools";
 import { thesisLimit } from "../lib/position-thesis";
@@ -24,6 +24,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
 }) {
   const scenario = isScenarioMarket(detail.market);
+  const officialReleaseWatch = detail.scenario?.officialReleaseWatch === true;
   const action = useRef(false);
   const reviewAction = useRef<HTMLButtonElement>(null);
   const positionsPanel = useRef<HTMLElement>(null);
@@ -40,7 +41,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
     quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts ? quote : null;
   const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts, scenario);
   const seconds = active ? Math.max(0, Math.ceil((active.reviewUntil - now) / 1000)) : 0;
-  const wantedThesis = allowExit ? scenario ? scenarioThesis : thesis.trim() : undefined;
+  const wantedThesis = allowExit ? officialReleaseWatch ? scenarioThesis : thesis.trim() : undefined;
   const matchesApproval = active?.thesisExit?.thesis === wantedThesis;
   const pending = records.some(({ state }) => state === "pending");
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
@@ -96,7 +97,8 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
   }
 
   return <section className="local-position" aria-label={scenario ? "Open Localnet scenario position" : "Open protected Localnet position"}>
-    {scenario && onWatchDraft && <ScenarioEntryWatch reviewDisabled={busy || pending || Boolean(active)} onReview={(size, watch) => {
+    {detail.scenario && detail.rulesVersion && onWatchDraft && <ScenarioEntryWatch window={detail.scenario} marketId={detail.market.id}
+      rulesVersion={detail.rulesVersion} reviewDisabled={busy || pending || Boolean(active)} onReview={(size, watch) => {
       onWatchDraft(size, watch);
       prepare(size, watch);
     }}/>}
@@ -104,9 +106,10 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
       {busy ? "Checking Localnet…" : entryWatch ? "Review watched entry" : "Review order"}
     </button>
     {active && amounts && <PositionReviewDialog market={detail.market} mode="Localnet test position" busy={busy} close={dismiss}>
-      {localScenariosEnabled && supportsScenarioSuggestion(detail, active.terms.side) &&
-        <ScenarioSuggestion contracts={active.terms.contracts} currentEntry={seconds ? active.terms.entry / 10_000 : null}
-          now={now} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
+      {localScenariosEnabled && !scenario && detail.market.venue === "Polymarket" && detail.market.outcome === "Yes" &&
+        !detail.marketClosed && active.terms.side === "up" &&
+        <ScenarioSuggestion id={active.terms.id} rules={active.terms.rulesVersion} contracts={active.terms.contracts}
+          currentEntry={seconds ? active.terms.entry / 10_000 : null} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
       <dl className="ticket perp-breakdown" aria-label="Localnet position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} contracts</dd></div>
@@ -116,20 +119,20 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
         {!scenario && <div><dt>Protection deposit</dt><dd>{sol(amounts.protection)}</dd></div>}
         {active.worstFill !== undefined && <div><dt>Worst reference fill</dt><dd>{cents(active.worstFill / 10_000)}</dd></div>}
         <div><dt>Close fee included above</dt><dd>{sol(amounts.closeFee)}</dd></div>
-        <div><dt>Vault rent retained with receipt</dt><dd>{sol(BigInt(active.rent))}</dd></div>
+        <div><dt>Vault rent held after close</dt><dd>{sol(BigInt(active.rent))}</dd></div>
         {active.thesisExit && <div><dt>Thesis authorization account rent</dt><dd>{sol(BigInt(active.thesisExit.rent))}</dd></div>}
         <div><dt>Opening network fee</dt><dd>{sol(BigInt(active.networkFee))}</dd></div>
         <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
         <div><dt>Position term</dt><dd>{scenario ? "Until both outcomes are final" : Math.floor(active.termSeconds / 60) + "m " + (active.termSeconds % 60) + "s"}</dd></div>
       </dl>
-      {scenario && <TestScenarioThesis/>}
+      {detail.scenario && <TestScenarioThesis window={detail.scenario}/>}
       {localThesisExitsEnabled && <div className="position-thesis-form position-opening-thesis">
         <label className="position-thesis-opt-in">
           <input type="checkbox" checked={allowExit} disabled={busy} onChange={event => setAllowExit(event.target.checked)}/>
           Let Odds close if my thesis changes
         </label>
         {allowExit && <>
-          {scenario ? <p className="fine">{scenarioThesis}</p> : <label>What needs to stay true?
+          {officialReleaseWatch ? <p className="fine">{scenarioThesis}</p> : <label>What needs to stay true?
             <textarea value={thesis} rows={2} maxLength={thesisLimit} disabled={busy} onChange={event => setThesis(event.target.value)}/>
           </label>}
           <p className="fine">Odds checks your thesis against publisher reports. Your opening signature lets Odds close this position at a fresh venue mark if a cited report contradicts it. You can revoke while the position is open.</p>

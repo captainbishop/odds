@@ -135,7 +135,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
             : market.outcome + (market.venue === "Kalshi" ? " · Last trade" : " · Indicative")}</span></div>
           <div><strong>{cents(book?.bids[0]?.price ?? null)} <small>/</small> {cents(book?.asks[0]?.price ?? null)}</strong><span>Bid / ask</span></div>
           {!scenario && <div><strong>{market.volumeUnit === "USD" ? "$" : ""}{compact.format(market.volume24h)}</strong><span>24h {market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>}
-          {market.closeAt && <div><strong>{scenario ? "Jun 30, 11:59 PM ET" : clock(market.closeAt)}</strong><span>{scenario ? "June cutoff" : "Venue-listed end"}</span></div>}
+          {market.closeAt && <div><strong>{clock(market.closeAt)}</strong><span>{scenario ? "Later cutoff" : "Venue-listed end"}</span></div>}
         </div>
       </section>
 
@@ -151,7 +151,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
           </section>
         </div>
         <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
-          {scenario && <ScenarioPayoff/>}
+          {detail.scenario && <ScenarioPayoff window={detail.scenario} source={market.url}/>}
           <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts}
             refreshBook={() => retry((value) => value + 1)} ask={ask}/>
         </aside>

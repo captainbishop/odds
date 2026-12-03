@@ -2,62 +2,64 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { checkScenarioDate, gtaScenario } from "../lib/scenario";
-import type { EntryWatch, EntryWatchInput, EntryWatchReference } from "../lib/scenario";
+import { checkScenarioDate, gtaScenario, scenarioDateLabel } from "../lib/scenario";
+import type { EntryWatch, EntryWatchInput, EntryWatchReference, ScenarioWindow } from "../lib/scenario";
 import { cents } from "./display";
 import "./scenario-tools.css";
 
-export function ScenarioPayoff() {
+export function ScenarioPayoff({ window, source }: { window: ScenarioWindow; source: string }) {
   return <section className="scenario-tools" aria-label="Scenario payout">
     <div className="section-heading"><h3>Payout at resolution</h3><span>Per contract</span></div>
     <dl className="ticket perp-breakdown">
-      <div><dt>Qualifying US release by March 31</dt><dd>0</dd></div>
-      <div><dt>April 1 through June 30</dt><dd>0.00001 test SOL</dd></div>
-      <div><dt>Later or no qualifying release</dt><dd>0</dd></div>
+      <div><dt>Event happens by {scenarioDateLabel(window.early)}</dt><dd>0</dd></div>
+      <div><dt>{window.label}</dt><dd>0.00001 test SOL</dd></div>
+      <div><dt>Later or never</dt><dd>0</dd></div>
     </dl>
-    <p className="fine">The March NO and June YES payouts, minus 1, determine the result. Original deposits become refundable if either market is still unresolved seven days after the June cutoff.</p>
-    <a className="outbound" href={gtaScenario.url} target="_blank" rel="noreferrer">View both source contracts</a>
+    <p className="fine">Pays when the earlier market resolves No and the later market resolves Yes. If either is unresolved seven days after the cutoff, you can claim back your original deposit.</p>
+    <a className="outbound" href={source} target="_blank" rel="noreferrer">View both source contracts</a>
   </section>;
 }
 
-export function TestScenarioThesis() {
-  const [date, setDate] = useState("2027-02-20");
+export function TestScenarioThesis({ window }: { window: ScenarioWindow }) {
+  const [date, setDate] = useState(window.early);
   const [access, setAccess] = useState<"public" | "closed">("public");
-  const result = checkScenarioDate(date, access);
+  const result = checkScenarioDate(date, access, window);
   return <details className="scenario-test">
     <summary>Test my thesis</summary>
-    <p className="fine">Try a sample release announcement. The venue counts public US betas and full releases.</p>
+    <p className="fine">{window.officialReleaseWatch ? "The venue counts public US betas and full releases." : "Try a date when the event meets the venue’s rules."}</p>
     <div className="scenario-fields">
-      <label>US release date<input type="date" value={date} onChange={event => setDate(event.target.value)}/></label>
-      <label>Access<select value={access} onChange={event => setAccess(event.target.value === "public" ? "public" : "closed")}>
+      <label>{window.officialReleaseWatch ? "US release date" : "Event date"}<input type="date" value={date} onChange={event => setDate(event.target.value)}/></label>
+      {window.officialReleaseWatch && <label>Access<select value={access} onChange={event => setAccess(event.target.value === "public" ? "public" : "closed")}>
         <option value="public">Public release or open beta</option>
         <option value="closed">Closed beta</option>
-      </select></label>
+      </select></label>}
     </div>
-    <p role="status">{result === "inside" ? "Inside the window. Hold the position."
-      : result === "outside" ? "Outside the window. A verified official announcement can trigger an authorized exit."
+    <p role="status">{result === "inside" ? "Inside the window. Full payout at resolution."
+      : result === "outside" ? "Outside the window. Zero payout at resolution."
       : result === "excluded" ? "Closed beta. The venue excludes it, so it leaves the thesis intact." : "Enter a valid date."}</p>
   </details>;
 }
 
-const storageKey = "odds.scenario-entry.gta.v1";
 const statuses: Record<EntryWatch["status"], string> = {
   waiting: "Waiting for an official release date", ready: "Evidence and price match",
   "price-moved": "Price moved or depth fell short", "outside-window": "The announced release is outside the window",
   unavailable: "Evidence or order book unavailable", ended: "Watch expired",
 };
 
-async function watchCall(action: "read" | "save" | "stop", token: string, watch?: EntryWatchInput, signal = AbortSignal.timeout(8_000)) {
+async function watchCall(action: "read" | "save" | "stop", token: string,
+  draft?: EntryWatchInput & { marketId: string; rulesVersion: string }, signal = AbortSignal.timeout(8_000)) {
   const response = await fetch("/api/scenario-entry", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, token, watch }), signal });
+    body: JSON.stringify({ action, token, watch: draft, marketId: draft?.marketId, rulesVersion: draft?.rulesVersion }), signal });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.error ?? "Entry watch unavailable.");
   return result.watch as EntryWatch | null;
 }
 
-export function ScenarioEntryWatch({ onReview, reviewDisabled }: {
+export function ScenarioEntryWatch({ window: scenarioWindow, marketId, rulesVersion, onReview, reviewDisabled }: {
+  window: ScenarioWindow; marketId: string; rulesVersion: string;
   onReview: (size: number, watch: EntryWatchReference) => void; reviewDisabled: boolean;
 }) {
+  const storageKey = marketId === gtaScenario.id ? "odds.scenario-entry.gta.v1" : "odds.scenario-entry." + marketId;
   const [token, setToken] = useState("");
   const [watch, setWatch] = useState<EntryWatch | null>(null);
   const [size, setSize] = useState("100");
@@ -65,7 +67,7 @@ export function ScenarioEntryWatch({ onReview, reviewDisabled }: {
   const [hours, setHours] = useState("24");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { setToken(localStorage.getItem(storageKey) ?? ""); }, []);
+  useEffect(() => { setToken(localStorage.getItem(storageKey) ?? ""); }, [storageKey]);
   useEffect(() => {
     if (!token || busy) return;
     const controller = new AbortController();
@@ -91,7 +93,7 @@ export function ScenarioEntryWatch({ onReview, reviewDisabled }: {
       if (!token) localStorage.setItem(storageKey, owner);
       const next = await watchCall(event ? "save" : "stop", owner, event ? {
         size: Number(size), limit: Math.round(Number(limit) * 100),
-        until: Math.min(Date.now() + Number(hours) * 3_600_000, Date.parse(gtaScenario.cutoff)),
+        until: Math.min(Date.now() + Number(hours) * 3_600_000, Date.parse(scenarioWindow.cutoff)), marketId, rulesVersion,
       } : undefined);
       setToken(owner);
       setWatch(next);
@@ -102,7 +104,10 @@ export function ScenarioEntryWatch({ onReview, reviewDisabled }: {
   return <details className="scenario-test">
     <summary>Watch this entry</summary>
     {watch ? <>
-      <p role="status"><strong>{statuses[watch.status]}</strong></p>
+      <p role="status"><strong>{!scenarioWindow.officialReleaseWatch && watch.status === "waiting" ? "Checking market depth"
+        : !scenarioWindow.officialReleaseWatch && watch.status === "ready" ? "Size and price match"
+          : !scenarioWindow.officialReleaseWatch && watch.status === "price-moved" ? "Above your limit or short on depth"
+            : statuses[watch.status]}</strong></p>
       <p className="fine">{watch.size} contracts at {cents(watch.limit / 10_000)} or better</p>
       {watch.evidence && <>
         <p className="fine">“{watch.evidence.quote}”</p>
@@ -115,7 +120,8 @@ export function ScenarioEntryWatch({ onReview, reviewDisabled }: {
         <button className="text-button" type="button" disabled={busy} onClick={() => void save()}>Stop watching</button>
       </div>
     </> : <form onSubmit={event => void save(event)}>
-      <p className="fine">Wait for Take-Two to announce a public release date inside the window and for enough depth at your limit.</p>
+      <p className="fine">{scenarioWindow.officialReleaseWatch ? "Wait for a qualifying Take-Two announcement and enough depth at your limit."
+        : "Wait for enough depth to fill your full size at your limit."}</p>
       <div className="scenario-fields">
         <label>Contracts<input name="watch-size" type="number" min="1" max="100000" value={size} required onChange={e => setSize(e.target.value)}/></label>
         <label>Worst fill (¢)<input type="number" min="0.01" max="99.99" step="0.01" value={limit} required onChange={e => setLimit(e.target.value)}/></label>

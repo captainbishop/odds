@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readPositionMarket } from "./scenario-market.ts";
-import { checkScenarioDate, isScenarioMarket, scenarioThesis } from "./scenario.ts";
+import { checkScenarioDate, gtaScenario, scenarioThesis } from "./scenario.ts";
 import { scenarioReleaseEvidence } from "./scenario-evidence.ts";
 import { readNews, readScenarioNews } from "./news.ts";
 import { assessPositionThesis } from "./position-thesis-agent.ts";
@@ -44,7 +44,7 @@ export async function checkPositionTheses(registry: ThesisRegistry) {
       }
       const [detail, sources] = await Promise.all([
         readPositionMarket(terms.venue, terms.id),
-        isScenarioMarket(terms) ? (scenarioNews ??= readScenarioNews()) : (news ??= readNews()),
+        terms.id === gtaScenario.id ? (scenarioNews ??= readScenarioNews()) : (news ??= readNews()),
       ]);
       if (!detail?.rules || detail.marketClosed || detail.market.venue !== terms.venue || detail.market.id !== terms.id ||
           detail.market.outcome !== terms.outcome || createHash("sha256").update(detail.rules).digest("hex") !== terms.rulesVersion) {

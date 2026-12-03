@@ -88,7 +88,7 @@ export function thesisRegistry(path: string) {
     },
     prune(before: number) {
       db.prepare(`DELETE FROM thesis_watches WHERE startedAt < ? AND state = 'ended'
-        AND (alert IS NULL OR json_extract(position, '$.terms.id') != ? OR startedAt < ?)`)
+        AND (alert IS NULL OR (json_extract(position, '$.terms.id') != ? AND json_extract(position, '$.terms.id') NOT LIKE 'window:%') OR startedAt < ?)`)
         .run(before, gtaScenario.id, before - 370 * 86_400_000);
     },
     close() { db.close(); },

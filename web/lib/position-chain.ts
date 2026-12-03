@@ -8,7 +8,7 @@ import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmo
   refundInstruction, setThesisExitInstruction, setTriggersInstruction, thesisExitAddress, traderCloseTransaction,
   POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE, TRIGGER_SIZE } from "./position-protocol";
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault";
-import { gtaScenario, isScenarioMarket } from "./scenario";
+import { isScenarioMarket, scenarioFallback, scenarioIdentity } from "./scenario";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, TriggerLevels } from "./position-protocol";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
@@ -58,7 +58,7 @@ async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds, t
     throw new Error("Localnet returned unexpected position accounts.");
   }
   const scenario = isScenarioMarket(terms);
-  const expectedDuration = Math.floor((Date.parse(gtaScenario.cutoff) - Date.now()) / 1000) + gtaScenario.fallback;
+  const expectedDuration = Math.floor(((scenarioIdentity(terms.id)?.cutoff ?? 0) - Date.now()) / 1000) + scenarioFallback;
   if (scenario && (!localScenariosEnabled || terms.side !== "up" || Math.abs(expectedDuration - termSeconds) > QUOTE_WINDOW)) {
     throw new Error("The scenario quote does not match its resolution window.");
   }

@@ -3,17 +3,19 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ExternalLink, ShieldCheck } from "lucide-react";
-import { gtaScenario, isScenarioMarket } from "../lib/scenario";
+import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
 import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
 import { positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol } from "../lib/wallet-chain";
 import { readLocalPositions } from "../lib/wallet-store";
 import type { LocalPosition, PositionState } from "../lib/wallet-store";
+import { readPositionCosts, realizedPosition } from "../lib/position-accounting";
 import { cents, clock, count } from "./display";
 import { PositionExitControl } from "./position-exit";
 import { PositionTriggerControl } from "./position-triggers";
 import { PositionThesisControl, ThesisExitEvidence } from "./position-thesis";
+import "./position-accounting.css";
 
 export const positionStatusLabels: Record<PositionState, string> = {
   pending: "Confirming", open: "Open", settled: "Settled", refunded: "Refunded",
@@ -21,6 +23,8 @@ export const positionStatusLabels: Record<PositionState, string> = {
 };
 
 export const testSol = (amount: bigint) => formatSol(amount) + " test SOL";
+const signedSol = (amount: bigint) => (amount < 0n ? "−" : amount > 0n ? "+" : "") + testSol(amount < 0n ? -amount : amount);
+const pnlTone = (amount: bigint) => amount < 0n ? -1 : amount > 0n ? 1 : 0;
 
 export function usePositionReceipts(enabled: boolean, revision: number) {
   const [records, setRecords] = useState<LocalPosition[]>([]);
@@ -78,7 +82,19 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   onChange?: () => void; children?: ReactNode;
 }) {
   const { terms, settlement, state } = position;
+  const realized = realizedPosition(position);
+  const [receipt, setReceipt] = useState<{ signature: string; costs: Awaited<ReturnType<typeof readPositionCosts>> }>();
+  const costs = receipt?.signature === position.signature ? receipt.costs : null;
+  useEffect(() => {
+    if (!settlement || receipt?.signature === position.signature) return;
+    let alive = true;
+    void readPositionCosts(position).catch(() => null).then(result => {
+      if (alive) setReceipt({ signature: position.signature, costs: result });
+    });
+    return () => { alive = false; };
+  }, [position, receipt?.signature, settlement]);
   const scenario = isScenarioMarket(terms);
+  const venuePair = scenario ? scenarioIdentity(terms.id) : null;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
   const exitKind = position.close ? "close" : position.refund ? "refund" : phase === "active" ? "close" : phase === "refundable" ? "refund" : null;
@@ -119,13 +135,33 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
         <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>
+    {realized && <section className="position-accounting" aria-label="Trade breakdown">
+      <div className="position-accounting-head">
+        <h3>{costs ? "Realized P&L after fees" : "Realized P&L before network fees"}</h3>
+        <strong data-pnl={pnlTone(realized.result - (costs?.networkFees ?? 0n))}>{signedSol(realized.result - (costs?.networkFees ?? 0n))}</strong>
+      </div>
+      <dl className="ticket perp-breakdown">
+        <div><dt>Price P&amp;L</dt><dd data-pnl={pnlTone(realized.pnl)}>{signedSol(realized.pnl)}</dd></div>
+        {realized.reserveUsed > 0n && <div><dt>Protection paid</dt><dd>{signedSol(realized.reserveUsed)}</dd></div>}
+        <div><dt>Odds close fee</dt><dd>{signedSol(-realized.closeFee)}</dd></div>
+        <div><dt>Solana network fees</dt><dd>{costs ? signedSol(-costs.networkFees)
+          : receipt?.signature === position.signature ? "History unavailable" : "Checking receipt…"}</dd></div>
+        {costs && <>
+          <div><dt>Account rent held</dt><dd>{testSol(costs.rent)}</dd></div>
+          <div className="perp-total"><dt>Wallet change incl. rent</dt>
+            <dd data-pnl={pnlTone(realized.result - costs.networkFees - costs.rent)}>{signedSol(realized.result - costs.networkFees - costs.rent)}</dd></div>
+        </>}
+      </dl>
+      {costs && costs.rent > 0n && <p className="fine">Rent is SOL still held in the trade’s accounts.</p>}
+    </section>}
     <div className="position-footer">
       {settlement?.thesisExit && <ThesisExitEvidence position={position}/>}
-      {settlement?.scenarioResult && <a className="outbound" href={gtaScenario.url} target="_blank" rel="noreferrer">
-        March NO {cents(settlement.scenarioResult[0])} · June YES {cents(settlement.scenarioResult[1])} <ExternalLink size={12} aria-hidden="true"/>
-      </a>}
+      {settlement?.scenarioResult && venuePair && <span>
+        <a className="outbound" href={"/?view=markets&venue=Polymarket&market=" + venuePair.earlyId}>Earlier NO {cents(settlement.scenarioResult[0])}</a>
+        {" · "}
+        <a className="outbound" href={"/?view=markets&venue=Polymarket&market=" + venuePair.lateId}>Later YES {cents(settlement.scenarioResult[1])}</a>
+      </span>}
       {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
-      {state === "settled" && settlement && !scenario && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
       {state === "open" && remaining !== null && <span>{remaining === 0 ? "Term ended" : <>
         Term left <strong>{remaining >= 86_400 ? Math.ceil(remaining / 86_400) + " days" : remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " sec"}</strong>
       </>}</span>}
@@ -160,8 +196,8 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     </section>}
     <details className="position-proof"><summary><ChevronDown size={14} aria-hidden="true"/> Vault &amp; transaction</summary>
       <dl><div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
-        {position.refundSignature && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature}</code></dd></div>}
-        {position.closeSignature && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature}</code></dd></div>}
+        {(position.refundSignature || (state === "refunded" && costs)) && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature ?? costs?.exit}</code></dd></div>}
+        {(position.closeSignature || (state === "settled" && costs)) && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature ?? costs?.exit}</code></dd></div>}
         <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div>
         {settlement?.thesisExit && <>
           <div><dt>Thesis exit approval</dt><dd><code>{settlement.thesisExit.address}</code></dd></div>

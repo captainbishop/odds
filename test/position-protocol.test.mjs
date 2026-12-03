@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as positionProtocol from "../web/lib/position-protocol.ts";
+import { realizedPosition } from "../web/lib/position-accounting.ts";
 
 const { marketDigest, openingCollateral } = positionProtocol;
 
@@ -95,4 +96,13 @@ test("TP/SL preserves boundary prices, encodes cancellation and links the oracle
   assert.deepEqual([...close.data], [4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0]);
   assert.equal(close.accounts.at(-1).address, trigger);
   await assert.rejects(setTriggersInstruction(terms, vault, "7", { takeProfit: 6000, stopLoss: 3000 }), /Invalid TP\/SL/);
+});
+test("closed receipts distinguish price loss, protection, the close fee and refunds", () => {
+  const terms = { entry: 4000, side: "up", contracts: 10, venue: "Kalshi", id: "KXFEDDECISION" };
+  assert.deepEqual(realizedPosition({ terms, state: "settled", settlement: { mark: 0, traderPayout: 0n } }),
+    { deposit: 25_000n, pnl: -40_000n, reserveUsed: 20_000n, closeFee: 5_000n, result: -25_000n });
+  assert.deepEqual(realizedPosition({ terms, state: "settled", settlement: { mark: 6500, traderPayout: 45_000n } }),
+    { deposit: 25_000n, pnl: 25_000n, reserveUsed: 0n, closeFee: 5_000n, result: 20_000n });
+  assert.deepEqual(realizedPosition({ terms, state: "refunded", settlement: { mark: 4000, traderPayout: 25_000n } }),
+    { deposit: 25_000n, pnl: 0n, reserveUsed: 0n, closeFee: 0n, result: 0n });
 });
