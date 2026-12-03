@@ -30,6 +30,7 @@ import { defaultMarketFilters, MarketCatalog } from "./market-catalog";
 import { useMarketDirectory } from "./use-market-directory";
 import { useLocal, useRemote } from "./use-odds";
 import { StoryMarkets } from "./story-markets";
+import { usePolyAccount } from "./use-venue-account";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
@@ -244,7 +245,8 @@ export function Desk() {
   const [walletOpen, setWalletOpen] = useState(false);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
-  const privateChat = useAgentChat(polyWallet);
+  const polyAccount = usePolyAccount();
+  const privateChat = useAgentChat(polyAccount?.address ?? polyWallet);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const headlines = useRemote<Feed>("/api/feed?section=headlines", 45_000, newsRevision);
@@ -453,7 +455,7 @@ export function Desk() {
           : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable in this browser."}</p>}
         {replyContext && <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor} submit={publish}/>}
         {threadReplies.map(postRow)}
-        {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyWallet}
+        {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyAccount?.address ?? polyWallet}
           openPosition={(matched) => setPositionDraft({ market: marketRef(matched), side: null, contracts: null })}
           askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
       </> : view === "Profile" ? <>

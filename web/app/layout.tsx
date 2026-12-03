@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./venue-trading.css";
 
 export const metadata: Metadata = {
   title: "Odds",

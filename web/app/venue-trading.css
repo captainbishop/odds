@@ -1,0 +1,10 @@
+.venue-account-title { display: flex; align-items: center; gap: 9px; }
+.venue-account-title img { flex: none; border-radius: 5px; }
+
+.venue-ticket-switch { margin-block-end: 8px; }
+.venue-ticket-switch + .perp-ticket { margin-block-start: 0; }
+.venue-order-row { display: grid; gap: 3px; padding-block: 10px; border-block-start: 1px solid var(--outline); }
+.venue-order-row > button { justify-self: start; }
+.venue-order-row .fine { margin: 0; }
+.venue-order-id { overflow-wrap: anywhere; }
+.venue-order-actions { display: flex; flex-wrap: wrap; gap: 12px; }

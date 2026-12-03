@@ -14,6 +14,7 @@ import { cents, clock } from "./display";
 import { LocalPosition } from "./local-position";
 import { testSol } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
+import { VenueTicket } from "./venue-ticket";
 
 const blocked = {
   size: "Enter 1 to 100,000 whole contracts.",
@@ -42,6 +43,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const [side, setSide] = useState(scenario ? "up" : draft ? draft.side : initialSide ?? "up");
   const [size, setSize] = useState((draft?.contracts ?? initialContracts)?.toString() ?? "");
   const [review, setReview] = useState<OrderEstimate | null>(null);
+  const [venueOrder, setVenueOrder] = useState(false);
   const contracts = Number(size);
   const validSize = Number.isSafeInteger(contracts) && contracts >= 1 && contracts <= 100_000;
   const exposure = side && now && validSize ? reviewDepth(book, side, contracts, now) : null;
@@ -61,7 +63,14 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     setSize(value);
   }
 
+  const accountTabs = !scenario && <div className="perp-sizes venue-ticket-switch" role="group" aria-label="Trading account">
+    <button type="button" aria-pressed={!venueOrder} onClick={() => setVenueOrder(false)}>Odds</button>
+    <button type="button" aria-pressed={venueOrder} onClick={() => setVenueOrder(true)}>{detail.market.venue}</button>
+  </div>;
+  if (venueOrder) return <>{accountTabs}<VenueTicket detail={detail} direction={side} quantity={validSize ? contracts : null}/></>;
+
   return <div className="perp-ticket" data-direction={side ?? undefined}>
+    {accountTabs}
     <div className="perp-heading"><h2>{scenario ? "Scenario order" : "Order ticket"}</h2><span>{funded ? "Localnet" : "Preview"}</span></div>
     <p className="fine perp-outcome"><strong>{detail.market.outcome}</strong> · {detail.market.venue}</p>
 

@@ -37,6 +37,7 @@ type PolyMarket = {
   outcomes: string;
   outcomePrices: string;
   clobTokenIds: string;
+  positionIds?: string;
   groupItemTitle?: string;
   volume24hr?: number;
   endDate?: string;
@@ -498,12 +499,22 @@ export async function polyDetail(id: string, requestedOutcome?: "Yes" | "No"): P
   ]);
   const prices = asStrings(raw.outcomePrices).map(probability);
   const primary = prices[index], complement = prices[1 - index];
+  const tokens = asStrings(raw.clobTokenIds);
+  const positions = asStrings(raw.positionIds ?? "");
+  const outcomeAsset = (name: string) => {
+    const option = outcomes.indexOf(name);
+    const token = tokens[option], position = positions[option];
+    return /^\d{1,80}$/.test(token) ? { token, ...(/^\d{1,80}$/.test(position) && { position }) } : null;
+  };
+  const yes = outcomeAsset("Yes"), no = outcomeAsset("No");
   return {
     market: requestedOutcome ? { ...market, outcome: requestedOutcome, price: primary } : market,
     rules: raw.description ?? "",
     resolutionSources: normalizeSources([{ name: "Polymarket’s named source", url: raw.resolutionSource ?? "" }]),
     book: valueOr(book, null),
     history: valueOr(history, []),
+    venueOutcomes: raw.active && !raw.closed && raw.acceptingOrders && active(market) && outcomes.length === 2 && yes && no && yes.token !== no.token
+      ? { yes, no } : undefined,
     marketClosed: raw.closed || !active(market),
     venueResult: raw.closed && raw.umaResolutionStatus === "resolved" && (primary === 0 || primary === 1) && complement === 1 - primary
       ? primary : undefined,

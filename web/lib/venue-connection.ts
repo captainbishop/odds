@@ -7,6 +7,13 @@ export const kalshiKeyPaths = {
   activity: "/trade-api/v2/portfolio/fills",
 } as const;
 
+export const kalshiOrderPath = "/trade-api/v2/portfolio/events/orders";
+export const kalshiOrderListPath = "/trade-api/v2/portfolio/orders";
+export const kalshiBalancePath = "/trade-api/v2/portfolio/balance";
+export const kalshiMarketPath = "/trade-api/v2/markets/";
+export const kalshiOrigin = (network: KalshiKeyNetwork) => network === "demo"
+  ? "https://external-api.demo.kalshi.co" : "https://external-api.kalshi.com";
+
 export type KalshiKeyView = PortfolioView | "verify";
 export type KalshiKeyNetwork = "live" | "demo";
 export type KalshiKeyConnection = {

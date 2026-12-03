@@ -80,6 +80,7 @@ export type MarketDetail = {
   rulesVersion?: string;
   resolutionSources: { name: string; url: string }[];
   book: { bids: Level[]; asks: Level[]; fetchedAt: string; publishedAt: string | null } | null;
+  venueOutcomes?: { yes: { token: string; position?: string }; no: { token: string; position?: string } };
   history: Point[];
   marketClosed?: boolean;
   venueResult?: 0 | 1;

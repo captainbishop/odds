@@ -1,6 +1,15 @@
 import { saveKalshiKey } from "./wallet-store.ts";
 import { isKalshiKeyId, kalshiKeyPaths } from "./venue-connection.ts";
 import type { KalshiKeyConnection, KalshiKeyNetwork, KalshiKeyView } from "./venue-connection";
+import { kalshiBalancePath, kalshiOrderListPath, kalshiOrderPath } from "./venue-connection.ts";
+import { VenueOrderError } from "./venue-orders.ts";
+
+async function signRequest(connection: KalshiKeyConnection, method: string, path: string) {
+  const timestamp = Date.now().toString();
+  const algorithm = connection.signer.algorithm.name === "Ed25519" ? "Ed25519" : { name: "RSA-PSS", saltLength: 32 };
+  const bytes = await crypto.subtle.sign(algorithm, connection.signer, new TextEncoder().encode(timestamp + method + path));
+  return { id: connection.id, network: connection.network, timestamp, signature: btoa(String.fromCharCode(...new Uint8Array(bytes))) };
+}
 
 function pemBytes(pem: string) {
   const match = pem.trim().match(/^-----BEGIN (PRIVATE KEY|RSA PRIVATE KEY)-----\s+([a-zA-Z0-9+/=\s]+)-----END \1-----$/);
@@ -23,15 +32,30 @@ async function importSigner(pem: string) {
 }
 
 export async function readKalshiWithKey(connection: KalshiKeyConnection, view: KalshiKeyView, cursor?: string, signal?: AbortSignal) {
-  const timestamp = Date.now().toString();
-  const algorithm = connection.signer.algorithm.name === "Ed25519" ? "Ed25519" : { name: "RSA-PSS", saltLength: 32 };
-  const bytes = await crypto.subtle.sign(algorithm, connection.signer, new TextEncoder().encode(timestamp + "GET" + kalshiKeyPaths[view]));
   return fetch("/api/portfolio/kalshi-key", { method: "POST", signal, cache: "no-store", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: connection.id, network: connection.network, view, timestamp, cursor,
-      signature: btoa(String.fromCharCode(...new Uint8Array(bytes))) }) });
+    body: JSON.stringify({ ...await signRequest(connection, "GET", kalshiKeyPaths[view]), view, cursor }) });
 }
 
-export async function connectKalshiKey(id: string, file: File, network: KalshiKeyNetwork) {
+export async function requestKalshiTrade(connection: KalshiKeyConnection, operation: "balance" | "market" | "orders" | "place" | "cancel",
+  order: { orderId?: string; [key: string]: unknown } = {}) {
+  const method = operation === "place" ? "POST" : operation === "cancel" ? "DELETE" : "GET";
+  if (method !== "GET" && !connection.canTrade) throw new VenueOrderError("Connect a Kalshi key with trade permission.");
+  const path = operation === "balance" ? kalshiBalancePath : operation === "orders" ? kalshiOrderListPath
+    : operation === "cancel" ? kalshiOrderPath + "/" + order.orderId : kalshiOrderPath;
+  const auth = operation === "market" ? { network: connection.network } : await signRequest(connection, method, path);
+  try {
+    const response = await fetch("/api/portfolio/kalshi-trade", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(18_000),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...order, ...auth, operation }) });
+    const data = await response.json();
+    if (!response.ok) throw new VenueOrderError(data.error ?? "Kalshi is unavailable.", data.uncertain === true);
+    return data;
+  } catch (error) {
+    if (error instanceof VenueOrderError) throw error;
+    throw new VenueOrderError("Kalshi did not confirm the request. Check orders and fills.", method !== "GET");
+  }
+}
+
+export async function connectKalshiKey(id: string, file: File, network: KalshiKeyNetwork, requireTrade = false) {
   if (!isKalshiKeyId(id) || file.size > 8192) throw new Error("Enter the Kalshi API key ID and choose its key file.");
   const signer = await importSigner(await file.text()).catch(() => { throw new Error("This file is not a supported Kalshi signing key."); });
   const connection: KalshiKeyConnection = { id, network, signer, canTrade: false };
@@ -39,6 +63,7 @@ export async function connectKalshiKey(id: string, file: File, network: KalshiKe
   const data = await response.json();
   if (!response.ok || typeof data.canTrade !== "boolean") throw new Error(data.error ?? "Kalshi could not verify this key.");
   connection.canTrade = data.canTrade;
+  if (requireTrade && !connection.canTrade) throw new Error("This key can only read the account. Choose a key with trade permission.");
   await saveKalshiKey(connection);
   return connection;
 }
