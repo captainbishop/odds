@@ -5,6 +5,7 @@ import type { DefaultTreeAdapterTypes } from "parse5";
 import { httpsLink, isoTime, listingFallback, listingTtl, readSource } from "./upstream.ts";
 import type { Story, StoryText } from "./types";
 
+const takeTwoFeed = ["Take-Two Interactive", "Entertainment", "https://ir.take2games.com/rss/news-releases.xml"] as const;
 const nasaFeed = ["NASA", "Science", "https://www.nasa.gov/news-release/feed/"] as const;
 const feeds = [
   ["The Guardian", "World", "https://www.theguardian.com/world/rss"],
@@ -49,7 +50,7 @@ function publisherExcerpt(value: unknown) {
   return text.slice(0, 800).replace(/\s+\S*$/, "") + "…";
 }
 
-async function readNewsFeed([name, category, url]: typeof feeds[number]) {
+async function readNewsFeed([name, category, url]: typeof feeds[number] | typeof takeTwoFeed) {
     try {
       const result = await readSource(url, listingTtl, async (response) => {
         const xml = await response.text();
@@ -78,6 +79,10 @@ async function readNewsFeed([name, category, url]: typeof feeds[number]) {
 export async function readNews() {
   const sources = await Promise.all(feeds.map(readNewsFeed));
   return sources.map(({ items, ...source }) => ({ ...source, items: items.map(({ fullText, ...story }) => story) }));
+}
+
+export function readScenarioNews() {
+  return readNewsFeed(takeTwoFeed);
 }
 
 export async function readStoryText(url: string) {

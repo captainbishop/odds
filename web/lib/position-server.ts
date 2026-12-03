@@ -1,9 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partiallySignTransaction } from "@solana/kit";
 import type { Address } from "@solana/kit";
-import { kalshiDetail, polyDetail } from "./markets";
+import { readPositionMarket } from "./scenario-market";
+import { entryPrice, entryRegistry } from "./scenario-entry";
+import { gtaScenario, isScenarioMarket, scenarioThesis } from "./scenario";
 import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
-import type { CloseQuote, PositionQuote, PositionRequest, PositionTerms } from "./position-protocol";
+import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
 import { localPositionConfig, readPositionSigners } from "./local-position-config";
@@ -17,15 +19,18 @@ export { localPositionConfig };
 
 export class PositionQuoteError extends Error {}
 
-export function localPositionRequest(value: unknown): (PositionRequest & { thesis?: string }) | null {
+export function localPositionRequest(value: unknown): PositionQuoteRequest | null {
   if (!value || typeof value !== "object") return null;
-  const { venue, id, outcome, rulesVersion, trader, side, contracts, thesis } = value as Partial<PositionRequest> & { thesis?: unknown };
+  const { venue, id, outcome, rulesVersion, trader, side, contracts, thesis, entryWatch } = value as Partial<PositionQuoteRequest>;
   if ((venue !== "Kalshi" && venue !== "Polymarket") || typeof id !== "string" || id.length > 160 || !id ||
       typeof outcome !== "string" || !outcome || outcome.length > 180 || typeof rulesVersion !== "string" || !/^[a-f0-9]{64}$/.test(rulesVersion) ||
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
       typeof contracts !== "number" || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) return null;
   if (thesis !== undefined && (typeof thesis !== "string" || !thesis.trim() || thesis.length > thesisLimit)) return null;
-  return { venue, id, outcome, rulesVersion, trader, side, contracts, thesis: thesis?.trim() };
+  if (entryWatch !== undefined && (!entryWatch || typeof entryWatch.token !== "string" || !/^[a-f0-9]{64}$/.test(entryWatch.token) ||
+      typeof entryWatch.revision !== "string" || !/^[a-f0-9-]{36}$/.test(entryWatch.revision) ||
+      !Number.isInteger(entryWatch.limit) || entryWatch.limit < 1 || entryWatch.limit >= 10_000)) return null;
+  return { venue, id, outcome, rulesVersion, trader, side, contracts, thesis: thesis?.trim(), entryWatch };
 }
 
 type CloseRequest = { vault: Address; genesis: string; terms: PositionTerms };
@@ -50,7 +55,7 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
     throw new PositionQuoteError("This vault has no open position matching your trade.");
   }
   const [detail, [oracle]] = await Promise.all([
-    terms.venue === "Kalshi" ? kalshiDetail(terms.id) : polyDetail(terms.id), readPositionSigners(config.signers, ["oracle"]),
+    readPositionMarket(terms.venue, terms.id), readPositionSigners(config.signers, ["oracle"]),
   ]);
   if (oracle.address !== terms.oracle) throw new PositionQuoteError("The position’s original oracle is unavailable.");
   const { context, value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions());
@@ -87,11 +92,17 @@ export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequ
   finally { registry.close(); }
 }
 
-export async function quoteLocalPosition({ thesis, ...request }: PositionRequest & { thesis?: string }, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {
+export async function quoteLocalPosition({ thesis, entryWatch, ...request }: PositionQuoteRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {
   const { program, signers, settlementDb } = config;
+  const scenario = isScenarioMarket(request);
+  if (scenario && (!config.scenarios || !settlementDb || request.side !== "up")) {
+    throw new PositionQuoteError("The funded scenario is available as a long on the configured Localnet preview.");
+  }
+  if (scenario && thesis && thesis !== scenarioThesis) throw new PositionQuoteError("Review the scenario’s exact release condition.");
+  if (entryWatch && (!scenario || !settlementDb)) throw new PositionQuoteError("The entry watch is unavailable.");
   if (thesis && (!config.thesisExits || !settlementDb)) throw new PositionQuoteError("Thesis exits are unavailable on this preview.");
   const [genesis, detail, [maker, protector, oracle], deployment, latest, rent, slot, exitRent] = await Promise.all([
-    verifiedGenesis(), request.venue === "Kalshi" ? kalshiDetail(request.id) : polyDetail(request.id),
+    verifiedGenesis(), readPositionMarket(request.venue, request.id),
     readPositionSigners(signers, ["maker", "protector", "oracle"]),
     rpc.getAccountInfo(program, { commitment: "confirmed", encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions()),
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
@@ -108,16 +119,29 @@ export async function quoteLocalPosition({ thesis, ...request }: PositionRequest
   if (chainTime === null) throw new PositionQuoteError("Localnet has not reported its clock yet.");
   const wallTime = Date.now();
   const depth = reviewDepth(detail.book, request.side, request.contracts, wallTime);
-  if (!detail.book || depth.status !== "ready") throw new PositionQuoteError("The venue must return fresh depth for this size.");
+  if (!detail.book || depth.status !== "ready" || (scenario && (!detail.book.bids.length ||
+      detail.book.bids[0].price >= detail.book.asks[0].price))) throw new PositionQuoteError("The venue must return fresh depth for this size.");
   const now = Number(chainTime);
   const bookTime = Math.min(wallTime, Date.parse(detail.book.fetchedAt), Date.parse(detail.book.publishedAt ?? detail.book.fetchedAt));
   const age = Math.ceil((wallTime - bookTime) / 1000);
   // Localnet may resume a ledger whose clock is behind the live reference venue.
   const observed = now - age;
   const remaining = detail.market.closeAt ? Math.floor((Date.parse(detail.market.closeAt) - wallTime) / 1000) : Infinity;
-  const termSeconds = Math.min(15 * 60, remaining);
+  const termSeconds = scenario && remaining >= 45 ? remaining + gtaScenario.fallback : Math.min(15 * 60, remaining);
   const expires = now + termSeconds;
-  const reviewUntil = bookTime + (QUOTE_WINDOW - 2) * 1000;
+  let reviewUntil = bookTime + (QUOTE_WINDOW - 2) * 1000;
+  if (entryWatch && settlementDb) {
+    const registry = entryRegistry(settlementDb);
+    try {
+      const watch = registry.read(entryWatch.token);
+      if (!watch || watch.revision !== entryWatch.revision || watch.size !== request.contracts || watch.limit !== entryWatch.limit ||
+          watch.status !== "ready" || !watch.checkedAt || wallTime - watch.checkedAt > 40_000 ||
+          entryPrice(watch, detail.book, wallTime).status !== "ready") {
+        throw new PositionQuoteError("The watched entry no longer meets its evidence, price or size conditions.");
+      }
+      reviewUntil = Math.min(reviewUntil, watch.until);
+    } finally { registry.close(); }
+  }
   if (age > QUOTE_WINDOW - 8 || termSeconds < 45) {
     throw new PositionQuoteError("The quote is too old or the market is about to close. Try another quote or market.");
   }
@@ -139,7 +163,7 @@ export async function quoteLocalPosition({ thesis, ...request }: PositionRequest
     }).send(rpcOptions()),
   ]);
   if (fee.value === null) throw new PositionQuoteError("The quote expired before the network could price its fee.");
-  const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);
+  const amounts = openingCollateral(terms.entry, terms.side, terms.contracts, scenario);
   const [traderBalance, makerBalance, protectionBalance] = balances.value.map((account) => account?.lamports ?? 0n);
   if (traderBalance < amounts.trader + rent + exitRent + fee.value) throw new PositionQuoteError("Add test SOL to cover your deposit, vault rent, and network fee.");
   if (makerBalance < amounts.maker || protectionBalance < amounts.protection) throw new PositionQuoteError("The Localnet maker or protection account needs test SOL.");
@@ -157,6 +181,6 @@ export async function quoteLocalPosition({ thesis, ...request }: PositionRequest
       }
     } finally { registry.close(); }
   }
-  return { terms, vault, genesis, thesisExit, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
+  return { terms, vault, genesis, thesisExit, worstFill: scenario ? Math.round(depth.limit * 10_000) : undefined, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
     wire: getBase64EncodedWireTransaction(signed) };
 }

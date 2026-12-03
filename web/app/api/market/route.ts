@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { kalshiDetail, polyDetail } from "../../../lib/markets";
+import { readPositionMarket } from "../../../lib/scenario-market";
 
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "Choose an exact venue and market." }, { status: 400 });
   }
   try {
-    const detail = await (venue === "Kalshi" ? kalshiDetail(id) : polyDetail(id));
+    const detail = await readPositionMarket(venue, id);
     if (!detail) return Response.json({ error: "Market not found." }, { status: 404 });
     const rulesVersion = detail.rules ? createHash("sha256").update(detail.rules).digest("hex") : undefined;
     return Response.json({ ...detail, rulesVersion }, { headers: { "Cache-Control": "no-store" } });

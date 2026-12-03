@@ -38,6 +38,12 @@ Use **Close position** before maturity to review a fresh closing mark, payout, p
 
 Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Use three distinct test accounts, fund the maker and protector on the validator, and keep the file outside the repository. The trader opens and funds their own test wallet in Odds.
 
+## Scenario trades
+
+Open **Trade a scenario** in Markets or tell Odds Agent “GTA VI Online launches in Q2 2027.” Odds verifies the March NO and June YES rules and pairs equal size at visible depth. The reference price subtracts 1 from the sum of the two share prices. The Localnet order locks test SOL from the trader and maker. Odds' oracle submits the two final Polymarket outcomes to the Solana vault, which calculates the payout and records both outcomes in the receipt. Early closes use a fresh paired mark.
+
+**Watch this entry** checks official Take-Two releases for a qualifying date and checks visible depth at the trader's limit for the full size. Open the watched order to recheck the limit, review terms and sign. **Test my thesis** replays a public release or closed beta against the exact window. A trader can authorize Odds to close the position if a verified official announcement puts the release outside the window. The scenario uses a fixed release rule. Test orders settle in the Odds vault. The source books provide reference pricing.
+
 ## Wallet
 
 Wallet opens from navigation and stays inside the desk. Tap **+** beside the balance to request starter SOL. The sponsor faucet sends 0.01 test SOL and hides the icon when the wallet’s grant is confirmed. The default Localnet setup requests funds from the validator. Devnet can use the official Solana faucet when the sponsor faucet is disabled. The test wallet is tied to the current browser and the selected network.

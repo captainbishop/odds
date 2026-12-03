@@ -1,5 +1,6 @@
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../../../lib/odds-agent";
-import { discoverMarkets, kalshiDetail, polyDetail } from "../../../lib/markets";
+import { discoverMarkets } from "../../../lib/markets";
+import { readPositionMarket } from "../../../lib/scenario-market";
 import { marketLookupPrompt, marketLookupQuery } from "../../../lib/market-discovery";
 import { readNews } from "../../../lib/news";
 import { httpsLink } from "../../../lib/upstream";
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "I couldn’t verify this story in the publisher’s feed." }, { status: 502, headers });
   }
   const [market, story] = await Promise.all([
-    hasMarket ? (venue === "Kalshi" ? kalshiDetail(id) : polyDetail(id)).catch(() => null) : null,
+    hasMarket ? readPositionMarket(venue, id).catch(() => null) : null,
     storyRequest,
   ]);
   if (hasMarket && !market) return Response.json({ error: "Couldn’t verify the attached market. Try again after the venue refreshes." }, { status: 502 });

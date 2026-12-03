@@ -17,6 +17,9 @@ mod thesis_exit;
 const SCALE: u16 = 10_000;
 const MAX_MARK_AGE: i64 = 30;
 const MAX_TERM: i64 = 7 * 86_400;
+const MAX_SCENARIO_TERM: i64 = 370 * 86_400;
+const SCENARIO_OPEN: u8 = 4;
+const SCENARIO_RESOLVED_BASE: u8 = 5;
 const REFUND_DELAY: i64 = 60;
 const POSITION_LEN: usize = 246;
 const SEED: &[u8] = b"position";
@@ -28,17 +31,7 @@ entrypoint!(process_instruction);
 
 #[derive(BorshDeserialize)]
 enum Order {
-    Open {
-        nonce: u64,
-        market: [u8; 32],
-        short: bool,
-        entry: u16,
-        lamports_per_tick: u64,
-        trader_margin: u64,
-        close_fee: u64,
-        observed: i64,
-        expires: i64,
-    },
+    Open(OpenPosition),
     Close {
         mark: u16,
         observed: i64,
@@ -63,6 +56,25 @@ enum Order {
         commitment: [u8; 32],
         evidence: [u8; 32],
     },
+    OpenScenario(OpenPosition),
+    ResolveScenario {
+        no_early: bool,
+        yes_late: bool,
+        observed: i64,
+    },
+}
+
+#[derive(BorshDeserialize)]
+struct OpenPosition {
+    nonce: u64,
+    market: [u8; 32],
+    short: bool,
+    entry: u16,
+    lamports_per_tick: u64,
+    trader_margin: u64,
+    close_fee: u64,
+    observed: i64,
+    expires: i64,
 }
 
 #[derive(BorshDeserialize, BorshSerialize)]
@@ -205,18 +217,19 @@ pub fn process_instruction(
         ProgramError::InvalidAccountData,
     )?;
 
-    if let Order::Open {
-        nonce,
-        market,
-        short,
-        entry,
-        lamports_per_tick,
-        trader_margin,
-        close_fee,
-        observed,
-        expires,
-    } = order
-    {
+    let scenario = matches!(order, Order::OpenScenario(_));
+    if let Order::Open(opening) | Order::OpenScenario(opening) = order {
+        let OpenPosition {
+            nonce,
+            market,
+            short,
+            entry,
+            lamports_per_tick,
+            trader_margin,
+            close_fee,
+            observed,
+            expires,
+        } = opening;
         let system_program = next_account_info(&mut accounts)?;
         require(
             system_program.key == &SYSTEM_ID,
@@ -237,7 +250,14 @@ pub fn process_instruction(
             ProgramError::InvalidArgument,
         )?;
         require(
-            fresh(observed, now) && expires > now && expires <= now.saturating_add(MAX_TERM),
+            fresh(observed, now)
+                && expires > now
+                && expires
+                    <= now.saturating_add(if scenario {
+                        MAX_SCENARIO_TERM
+                    } else {
+                        MAX_TERM
+                    }),
             ProgramError::InvalidArgument,
         )?;
         let nonce_bytes = nonce.to_le_bytes();
@@ -258,6 +278,10 @@ pub fn process_instruction(
             .checked_sub(price_margin)
             .ok_or(ProgramError::InvalidArgument)?;
 
+        require(
+            !scenario || (!short && protected_margin == 0),
+            ProgramError::InvalidArgument,
+        )?;
         let minimum = Rent::get()?.minimum_balance(POSITION_LEN);
         let rent_top_up = minimum.saturating_sub(vault.lamports());
         vault
@@ -287,7 +311,7 @@ pub fn process_instruction(
         transfer(protector, vault, system_program, protected_margin)?;
 
         let position = Position {
-            status: 1,
+            status: if scenario { SCENARIO_OPEN } else { 1 },
             trader: trader.key.to_bytes(),
             maker: maker.key.to_bytes(),
             protector: protector.key.to_bytes(),
@@ -327,7 +351,12 @@ pub fn process_instruction(
     let (status, mark, amounts) = match order {
         Order::Close { mark, observed } => {
             require(
-                oracle.is_signer && (trader.is_signer || now >= position.expires),
+                oracle.is_signer
+                    && if position.status == SCENARIO_OPEN {
+                        trader.is_signer && now < position.expires
+                    } else {
+                        trader.is_signer || now >= position.expires
+                    },
                 ProgramError::MissingRequiredSignature,
             )?;
             require(
@@ -335,6 +364,23 @@ pub fn process_instruction(
                 ProgramError::InvalidArgument,
             )?;
             (2, mark, position.settle(mark)?)
+        }
+        Order::ResolveScenario {
+            no_early,
+            yes_late,
+            observed,
+        } => {
+            require(oracle.is_signer, ProgramError::MissingRequiredSignature)?;
+            require(
+                position.status == SCENARIO_OPEN
+                    && (no_early || yes_late)
+                    && now < refund_at
+                    && fresh(observed, now),
+                ProgramError::InvalidArgument,
+            )?;
+            let mark = if no_early && yes_late { SCALE } else { 0 };
+            let status = SCENARIO_RESOLVED_BASE + 2 * u8::from(no_early) + u8::from(yes_late);
+            (status, mark, position.settle(mark)?)
         }
         Order::Refund => {
             require(now >= refund_at, ProgramError::InvalidArgument)?;
@@ -395,9 +441,10 @@ pub fn process_instruction(
             )?;
             (2, mark, position.settle(mark)?)
         }
-        Order::Open { .. } | Order::SetTriggers { .. } | Order::SetThesisExit { .. } => {
-            return Err(ProgramError::InvalidInstructionData)
-        }
+        Order::Open(_)
+        | Order::OpenScenario(_)
+        | Order::SetTriggers { .. }
+        | Order::SetThesisExit { .. } => return Err(ProgramError::InvalidInstructionData),
     };
     let total = amounts
         .iter()
@@ -438,7 +485,8 @@ fn open_vault(
     let position = Position::try_from_slice(&vault.try_borrow_data()?)
         .map_err(|_| ProgramError::InvalidAccountData)?;
     require(
-        position.status == 1 && position.trader == trader.to_bytes(),
+        (position.status == 1 || position.status == SCENARIO_OPEN)
+            && position.trader == trader.to_bytes(),
         ProgramError::InvalidAccountData,
     )?;
     let (expected, _) = Pubkey::find_program_address(

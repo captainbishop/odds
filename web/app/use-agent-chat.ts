@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MarketRef } from "../lib/community";
+import { scenarioMatches } from "../lib/scenario";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import type { AgentReply } from "../lib/odds-agent";
 import { positionIntent } from "../lib/position-intent";
@@ -11,7 +12,7 @@ import { useLocal } from "./use-odds";
 import { compareHeadlineToPortfolio, portfolioQuestion } from "../lib/portfolio-agent";
 
 type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source"> };
-type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string };
+type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string } | { kind: "scenario" };
 type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
 const emptyHistory: Conversation[] = [];
@@ -55,6 +56,14 @@ export function useAgentChat(polyWallet: string) {
         ? { ...item, turns: item.turns.map((entry) => entry.id === turn.id ? { ...entry, ...change } : entry) } : item));
     }
 
+    if (scenarioMatches(turn.text)) {
+      update({ reply: { kind: "scenario" } });
+      return;
+    }
+    if (/\b(?:trade|find|build|price)\s+(?:a|this|the)\s+scenario\b/i.test(turn.text)) {
+      update({ reply: { kind: "message", value: "The first supported scenario is GTA VI Online launching April through June 2027. Try that window to review its two source markets." } });
+      return;
+    }
     const intent = positionIntent("@Odds " + turn.text);
     if (intent?.kind === "copy") {
       update({ reply: { kind: "message", value: "Copy trading starts from a verified fill that the trader shares. Once fill sharing is available, you’ll review a fresh quote and choose your own size before signing." } });

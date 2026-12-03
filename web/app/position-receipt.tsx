@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ExternalLink, ShieldCheck } from "lucide-react";
+import { gtaScenario, isScenarioMarket } from "../lib/scenario";
 import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
 import { positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
@@ -77,6 +78,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   onChange?: () => void; children?: ReactNode;
 }) {
   const { terms, settlement, state } = position;
+  const scenario = isScenarioMarket(terms);
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
   const exitKind = position.close ? "close" : position.refund ? "refund" : phase === "active" ? "close" : phase === "refundable" ? "refund" : null;
@@ -113,16 +115,19 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
               {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>}
         </div>
       </>}
-      {state === "settled" && settlement && <div><dt>{settlement.trigger || settlement.thesisExit ? "Closing mark" : "Settlement mark"}</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
+      {state === "settled" && settlement && <div><dt>{settlement.scenarioResult ? "Final payout mark" : scenario || settlement.trigger || settlement.thesisExit ? "Closing mark" : "Settlement mark"}</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
       {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
         <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>
     <div className="position-footer">
       {settlement?.thesisExit && <ThesisExitEvidence position={position}/>}
+      {settlement?.scenarioResult && <a className="outbound" href={gtaScenario.url} target="_blank" rel="noreferrer">
+        March NO {cents(settlement.scenarioResult[0])} · June YES {cents(settlement.scenarioResult[1])} <ExternalLink size={12} aria-hidden="true"/>
+      </a>}
       {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
-      {state === "settled" && settlement && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
+      {state === "settled" && settlement && !scenario && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
       {state === "open" && remaining !== null && <span>{remaining === 0 ? "Term ended" : <>
-        Term left <strong>{remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " sec"}</strong>
+        Term left <strong>{remaining >= 86_400 ? Math.ceil(remaining / 86_400) + " days" : remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " sec"}</strong>
       </>}</span>}
     </div>
     {state === "open" && exitKind && onChange && <PositionThesisControl position={position} onChange={onChange}
@@ -136,7 +141,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeLabel={challenged ? "Review exit" : undefined}/>
       </div>}
     </PositionThesisControl>}
-    {state === "open" && <section className="position-risk" aria-label="Funded protection">
+    {state === "open" && !scenario && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
         <small>{checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
       </div>

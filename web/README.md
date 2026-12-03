@@ -48,6 +48,8 @@ Run `npm run watch:local` alongside the web app to enable thesis checks while Lo
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` for the web app and settlement worker after upgrading the Localnet Position program to support thesis approvals. Run both workers so Odds can evaluate reporting and submit eligible exits. Each opening signature fixes the market, position and thesis it authorizes.
 
+Set `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` after deploying scenario support. Run both Localnet workers for entry watches, delegated exits and automatic settlement of the two finalized source markets.
+
 ## Checks
 
 ```sh

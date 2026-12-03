@@ -458,7 +458,7 @@ export async function kalshiDetail(id: string): Promise<MarketDetail | null> {
   };
 }
 
-export async function polyDetail(id: string): Promise<MarketDetail | null> {
+export async function polyDetail(id: string, requestedOutcome?: "Yes" | "No"): Promise<MarketDetail | null> {
   if (!conditionPattern.test(id)) return null;
   const { value } = await jsonSource<PolyMarket[]>(gamma + "/markets?condition_ids=" + id + "&limit=1", bookTtl);
   const raw = value[0];
@@ -466,7 +466,9 @@ export async function polyDetail(id: string): Promise<MarketDetail | null> {
   const event = raw.events?.[0];
   const category = tags.find(([tag]) => event?.tags?.some((item) => item.slug === tag))?.[1] ?? "Markets";
   const market = polyMarket(raw, event?.slug ?? raw.slug, category);
-  const token = asStrings(raw.clobTokenIds)[0];
+  const outcomes = asStrings(raw.outcomes);
+  const index = requestedOutcome ? outcomes.indexOf(requestedOutcome) : 0;
+  const token = asStrings(raw.clobTokenIds)[index];
   if (!market || !/^\d{1,80}$/.test(token)) return null;
   const [book, history] = await Promise.allSettled([
     raw.active && !raw.closed && raw.acceptingOrders && active(market)
@@ -493,9 +495,10 @@ export async function polyDetail(id: string): Promise<MarketDetail | null> {
       clob + "/prices-history?interval=1d&fidelity=30&market=" + token, historyTtl,
     ).then(({ value }) => value.history.flatMap(({ t, p }) => point(t, p)).sort((a, b) => a.time - b.time)),
   ]);
-  const [primary, complement] = asStrings(raw.outcomePrices).map(probability);
+  const prices = asStrings(raw.outcomePrices).map(probability);
+  const primary = prices[index], complement = prices[1 - index];
   return {
-    market,
+    market: requestedOutcome ? { ...market, outcome: requestedOutcome, price: primary } : market,
     rules: raw.description ?? "",
     resolutionSources: normalizeSources([{ name: "Polymarket’s named source", url: raw.resolutionSource ?? "" }]),
     book: valueOr(book, null),

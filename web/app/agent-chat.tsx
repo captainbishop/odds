@@ -2,6 +2,7 @@
 
 import { ArrowUp, History, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { gtaScenario } from "../lib/scenario";
 import { marketRef } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import { portfolioQuestion } from "../lib/portfolio-agent";
@@ -13,7 +14,7 @@ import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import type { useAgentChat } from "./use-agent-chat";
 
-const suggestions = ["What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
+const suggestions = ["Trade a scenario: GTA VI Online launches in Q2 2027", "What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
 
 export function AgentChat({ chat, markets, reviewPosition }: {
   chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void;
@@ -81,6 +82,10 @@ export function AgentChat({ chat, markets, reviewPosition }: {
                   <OddsAnswer answer={turn.reply.value} useMarket={(next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
                   {(turn.reply.value.markets || wantsMarketLookup(turn.text)) && <button type="button" className="text-button"
                     onClick={() => active && !busy && void chat.reply(active.id, turn)}>Search markets again</button>}
+                </>
+                : turn.reply?.kind === "scenario" ? <>
+                  <p>Pair the March NO and June YES contracts. This scenario pays only for a qualifying release in April, May or June 2027.</p>
+                  <a className="primary-button" href={"/?view=markets&venue=Polymarket&market=" + gtaScenario.id}>Review scenario</a>
                 </>
                 : turn.reply?.kind === "draft" ? <><p>Review current venue prices and your exposure before taking a position.</p>
                   <button type="button" className="primary-button" onClick={() => {

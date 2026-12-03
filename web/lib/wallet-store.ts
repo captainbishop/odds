@@ -1,6 +1,7 @@
 import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/kit";
 import type { PositionQuote, PositionTriggers, ThesisExitApproval, TriggerKind, PositionTerms } from "./position-protocol";
 import type { KalshiKeyConnection } from "./venue-connection";
+import type { ScenarioResult } from "./types";
 
 export type PendingTransfer = { signature: Signature; genesis: string; lastValidBlockHeight: bigint };
 
@@ -78,6 +79,7 @@ export function releaseTransfer(scope: string, signature: Signature) {
 
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
 export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint;
+  scenarioResult?: ScenarioResult;
   thesisExit?: { evidence: string; address: Address };
   trigger?: { kind: TriggerKind; mark: number; address: Address } };
 export type PositionStatus = { state: PositionState; settlement?: PositionSettlement; triggers?: PositionTriggers | null; thesisExit?: ThesisExitApproval | null };

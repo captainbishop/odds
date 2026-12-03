@@ -1,0 +1,10 @@
+.scenario-tools { padding: 15px 15px 6px; display: grid; gap: 8px; }
+@media (max-width: 850px) { .scenario-tools { padding-inline: 18px; } }
+.scenario-catalog-link { display: inline-flex; margin: 8px 18px; min-height: 36px; align-items: center; width: fit-content; }
+.scenario-test { margin: 10px 0; padding-block: 8px; border-block: 1px solid var(--line); }
+.scenario-test summary { cursor: pointer; min-height: 36px; align-content: center; font-weight: 650; }
+.scenario-test p { margin: 5px 0; }
+.scenario-fields { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.scenario-fields label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.scenario-fields :is(input,select) { min-width: 0; max-width: 100%; min-height: 42px; padding: 5px 8px; border: 1px solid var(--outline); border-radius: 7px; color: var(--ink); background: var(--paper); font-size: 16px; }
+.scenario-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

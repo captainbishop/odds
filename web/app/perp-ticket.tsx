@@ -4,7 +4,9 @@ import { ArrowDownRight, ArrowUpRight, ChevronDown, ExternalLink, Radio, ShieldC
 import { useState } from "react";
 import type { PositionDraft } from "../lib/position-intent";
 import { localnetReviewLink } from "../lib/position-intent";
-import { localPositionsEnabled } from "../lib/position-chain";
+import { isScenarioMarket } from "../lib/scenario";
+import type { EntryWatchReference } from "../lib/scenario";
+import { localPositionsEnabled, localScenariosEnabled } from "../lib/position-chain";
 import { openingCollateral, positionProtection } from "../lib/position-protocol";
 import { reviewDepth } from "../lib/review";
 import type { MarketDetail } from "../lib/types";
@@ -34,7 +36,10 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   refreshBook: () => void;
   ask?: (side: PositionDraft["side"], contracts: number | null) => void;
 }) {
-  const [side, setSide] = useState(draft ? draft.side : initialSide ?? "up");
+  const scenario = isScenarioMarket(detail.market);
+  const funded = localPositionsEnabled && (!scenario || localScenariosEnabled);
+  const [entryWatch, setEntryWatch] = useState<EntryWatchReference>();
+  const [side, setSide] = useState(scenario ? "up" : draft ? draft.side : initialSide ?? "up");
   const [size, setSize] = useState((draft?.contracts ?? initialContracts)?.toString() ?? "");
   const [review, setReview] = useState<OrderEstimate | null>(null);
   const contracts = Number(size);
@@ -42,8 +47,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const exposure = side && now && validSize ? reviewDepth(book, side, contracts, now) : null;
   const entry = exposure?.status === "ready" ? Math.round(exposure.average * 10_000) : null;
   const terms = side && detail.rules && entry !== null && entry > 0 && entry < 10_000
-    ? openingCollateral(entry, side, contracts) : null;
-  const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts }) : null;
+    ? openingCollateral(entry, side, contracts, scenario) : null;
+  const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts, id: detail.market.id, venue: detail.market.venue }) : null;
   const priceLoss = terms ? terms.trader - terms.closeFee + terms.protection : 0n;
   const traderShare = terms ? Number(terms.trader - terms.closeFee) / Number(priceLoss) : 0;
   const adverse = side === "up" ? "0¢" : "100¢";
@@ -51,26 +56,31 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const bookTime = book?.publishedAt ?? book?.fetchedAt;
   const refreshable = exposure?.status === "stale" || exposure?.status === "unavailable" || exposure?.status === "crossed";
 
+  function changeSize(value: string) {
+    setEntryWatch(undefined);
+    setSize(value);
+  }
+
   return <div className="perp-ticket" data-direction={side ?? undefined}>
-    <div className="perp-heading"><h2>Order ticket</h2><span>{localPositionsEnabled ? "Localnet" : "Preview"}</span></div>
+    <div className="perp-heading"><h2>{scenario ? "Scenario order" : "Order ticket"}</h2><span>{funded ? "Localnet" : "Preview"}</span></div>
     <p className="fine perp-outcome"><strong>{detail.market.outcome}</strong> · {detail.market.venue}</p>
 
-    <div className="perp-side" role="group" aria-label="Position direction">
+    {!scenario && <div className="perp-side" role="group" aria-label="Position direction">
       <button type="button" aria-pressed={side === "up"} onClick={() => setSide("up")}>
         <strong><ArrowUpRight size={17}/> Long</strong><span>Price rises</span>
       </button>
       <button type="button" aria-pressed={side === "down"} onClick={() => setSide("down")}>
         <strong><ArrowDownRight size={17}/> Short</strong><span>Price falls</span>
       </button>
-    </div>
+    </div>}
 
     <label className="perp-input"><span>Size</span><span className="perp-quantity">
       <input type="number" name="contracts" aria-label="Contracts" autoComplete="off" inputMode="numeric" min="1" max="100000" step="1"
-        value={size} placeholder="0" onChange={(event) => setSize(event.target.value)} />
+        value={size} placeholder="0" onChange={(event) => changeSize(event.target.value)} />
       <span>contracts</span>
     </span></label>
     <div className="perp-sizes" role="group" aria-label="Set contract size">
-      {sizes.map((amount) => <button type="button" aria-pressed={contracts === amount} key={amount} onClick={() => setSize(String(amount))}>{amount}</button>)}
+      {sizes.map((amount) => <button type="button" aria-pressed={contracts === amount} key={amount} onClick={() => changeSize(String(amount))}>{amount}</button>)}
     </div>
 
     <dl className="ticket perp-breakdown perp-entry">
@@ -85,7 +95,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       </p>
       : exposure?.status === "ready" && !terms ? <p className="perp-blocked" role="status">This price is outside the supported entry range.</p> : null}
 
-    <section className="perp-protection" aria-label="Protection estimate">
+    {scenario && entryWatch && <p className="fine">Watched entry · Limit {cents(entryWatch.limit / 10_000)}</p>}
+    {!scenario && <section className="perp-protection" aria-label="Protection estimate">
       <div className="perp-protection-head"><h3><ShieldCheck size={17} aria-hidden="true"/> Funded protection</h3><span>{localPositionsEnabled ? "Quote required" : "Test SOL estimate"}</span></div>
       {terms && risk ? <>
         <p className="fine">Reserve kicks in at {side === "up" ? "≤" : "≥"} {cents(risk.firstCoveredMark / 10_000)} and covers the move to {adverse} at settlement.</p>
@@ -96,9 +107,9 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
         </dl>
       </> : <p className="fine">{side && validSize ? "A quotable order book is required for the protection estimate."
         : "Choose a side and size to estimate margin and protection."}</p>}
-    </section>
+    </section>}
 
-    {terms && <details className="perp-scenarios">
+    {terms && !scenario && <details className="perp-scenarios">
       <summary>P&amp;L at the bounds <ChevronDown size={15} aria-hidden="true"/></summary>
       <dl className="ticket perp-breakdown">
         <div><dt>Close at {adverse}</dt><dd data-pnl="-1">−{testSol(priceLoss)}</dd></div>
@@ -107,11 +118,12 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <p className="fine">Gross price P&amp;L in test SOL, before fees and protection. The position settles at its closing price.</p>
     </details>}
 
-    {localPositionsEnabled ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}/>
-      : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
+    {funded ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}
+      entryWatch={entryWatch} onWatchDraft={(amount, watch) => { setSize(String(amount)); setEntryWatch(watch); }}/>
+      : scenario ? <p className="fine">Funded scenario orders are available on the Localnet preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
         if (side && entry !== null && terms) setReview({ side, contracts, entry });
       }}>Review order</button>}
-    {review && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
+    {review && !scenario && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
     {ask && <button className="text-button perp-ask" type="button" onClick={() => ask(side, validSize ? contracts : null)}><Radio size={15}/> Ask Odds about this trade</button>}
     {bookTime && <p className="fine perp-freshness">{detail.market.venue} depth · {clock(bookTime)}</p>}
   </div>;

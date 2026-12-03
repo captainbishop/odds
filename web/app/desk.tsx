@@ -1,5 +1,6 @@
 "use client";
 
+import { gtaScenario } from "../lib/scenario";
 import {
   Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
   Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
@@ -470,6 +471,7 @@ export function Desk() {
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
       </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : showingCatalog ? <>
+        <a className="text-button scenario-catalog-link" href={pagePath({ view, market: { venue: "Polymarket", id: gtaScenario.id } })}>Trade a scenario</a>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}

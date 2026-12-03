@@ -115,6 +115,8 @@ test("a thesis exit uses only new reporting for the approved position and thesis
     assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt), null);
     const newest = { ...alert, publishedAt: new Date(openedAt + 1_000).toISOString() };
     registry.record(registry.due("local", openedAt + 1_000)[0], openedAt + 1_000, { state: "watching", fingerprint: "new", alert: newest });
+    registry.prune(openedAt + 86_400_000);
+    assert.equal(registry.read(token)?.state, "watching");
     assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt + 1_000), await thesisEvidenceDigest(newest));
     assert.equal(await registry.closeEvidence(position.vault, "different-network", commitment, openedAt + 1_000), null);
     assert.equal(await registry.closeEvidence(position.vault, "local", "f".repeat(64), openedAt + 1_000), null);

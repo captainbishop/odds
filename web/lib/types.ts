@@ -71,6 +71,7 @@ export function diverseBriefs(items: MarketBrief[]) {
 
 export type Level = { price: number; size: number };
 export type Point = { time: number; price: number | null; volume?: number };
+export type ScenarioResult = readonly [noEarly: 0 | 1, yesLate: 0 | 1];
 export type MarketDetail = {
   market: Market;
   rules: string;
@@ -80,6 +81,7 @@ export type MarketDetail = {
   history: Point[];
   marketClosed?: boolean;
   venueResult?: 0 | 1;
+  scenarioResult?: ScenarioResult;
 };
 
 export const marketKey = ({ venue, id }: Pick<Market, "venue" | "id">) => venue + ":" + id;

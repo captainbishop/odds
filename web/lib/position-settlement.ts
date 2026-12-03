@@ -4,8 +4,9 @@ import {
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from "@solana/kit";
 import type { Address, KeyPairSigner } from "@solana/kit";
-import { kalshiDetail, polyDetail } from "./markets.ts";
-import { crossedTrigger, oracleCloseInstruction, oracleThesisExitInstruction, oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, thesisExitAddress, QUOTE_WINDOW } from "./position-protocol.ts";
+import { readPositionMarket } from "./scenario-market.ts";
+import { isScenarioMarket } from "./scenario.ts";
+import { crossedTrigger, oracleCloseInstruction, oracleScenarioResolution, oracleThesisExitInstruction, oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, thesisExitAddress, QUOTE_WINDOW } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault.ts";
@@ -56,14 +57,14 @@ async function chainClock(slot?: bigint) {
 type SettlementLog = (entry: { status: string; vault: Address; signature?: string; mark?: number }) => void;
 
 export async function settleLocalPositions(
-  registry: SettlementRegistry, config: Pick<NonNullable<ReturnType<typeof localPositionConfig>>, "program" | "legacyProgram" | "triggers" | "thesisExits">,
+  registry: SettlementRegistry, config: Pick<NonNullable<ReturnType<typeof localPositionConfig>>, "program" | "legacyProgram" | "triggers" | "thesisExits" | "scenarios">,
   oracle: KeyPairSigner, log: SettlementLog, theses?: ThesisRegistry,
 ) {
   const [genesis, now] = await Promise.all([verifiedGenesis(), chainClock()]);
   const { program, legacyProgram } = config;
   const before = now + sampleWindow;
   const due = registry.due(genesis, before);
-  const jobs = [...due, ...(config.triggers || theses ? registry.watch(genesis, before) : [])];
+  const jobs = [...due, ...(config.triggers || theses || config.scenarios ? registry.watch(genesis, before) : [])];
   if (!jobs.length) return;
   const addresses = jobs.map(({ vault }) => vault);
   const triggerAddresses = await Promise.all(jobs.map(async ({ vault, terms }) =>
@@ -77,14 +78,22 @@ export async function settleLocalPositions(
   const approvals = addressesForTheses.length ? (await rpc.getMultipleAccounts(addressesForTheses,
     { commitment, encoding: "base64", minContextSlot: context.slot }).send(rpcOptions())).value : [];
   const observedAt = await chainClock(context.slot);
+  let finalizedHeight: ReturnType<ReturnType<typeof rpc.getBlockHeight>["send"]> | undefined;
 
   await Promise.all(jobs.map(async (job, index) => {
     const { vault, terms, attempt } = job;
     const account = value[index];
     try {
+      const scenario = config.scenarios && isScenarioMarket(terms);
       const phase = positionPhase(terms.expires, observedAt);
       if (!account) {
         if (observedAt >= terms.expires + 5) registry.finish(vault);
+        else if (scenario && await (finalizedHeight ??= rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions())) >
+          BigInt(terms.lastValidBlockHeight)) {
+          const { value: finalizedVault } = await rpc.getAccountInfo(vault, { commitment: "finalized",
+            encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions());
+          if (!finalizedVault) registry.finish(vault);
+        }
         return;
       }
       if ((terms.program !== program && terms.program !== legacyProgram) || terms.oracle !== oracle.address) {
@@ -118,7 +127,7 @@ export async function settleLocalPositions(
             await rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions()) > BigInt(attempt.lastValidBlockHeight)) {
             registry.release(vault, attempt);
           }
-        } else if (!status && phase === (triggered || thesisExit ? "active" : "settling")) {
+        } else if (!status && (attempt.scenarioResolution || phase === (triggered || thesisExit ? "active" : "settling"))) {
           await broadcastTransfer(attempt.wire, attempt.signature);
         }
         return;
@@ -127,14 +136,16 @@ export async function settleLocalPositions(
       const nearMaturity = observedAt >= terms.expires - sampleWindow;
       const armed = phase === "active" && triggers && !triggers.fired &&
         (triggers.takeProfit !== null || triggers.stopLoss !== null) ? triggers : null;
-      if (!nearMaturity && !armed && !evidence) return;
-      const detail = await (terms.venue === "Kalshi" ? kalshiDetail(terms.id) : polyDetail(terms.id)).catch(() => null);
+      if (!nearMaturity && !armed && !evidence && !scenario) return;
+      const detail = await readPositionMarket(terms.venue, terms.id).catch(() => null);
       const current = await chainClock();
       const sample = observePositionMark(terms, detail, current, Date.now());
       if (sample === "changed") {
         registry.discardMark(vault, job.sample);
         return;
       }
+      const final = scenario && detail?.scenarioResult && detail.venueResult !== undefined
+        ? { legs: detail.scenarioResult, outcome: detail.venueResult } : undefined;
       let mark = job.sample;
       const useBeforeMaturity = mark && fresh(mark, current) && mark.observed <= terms.expires;
       if (sample && withinMaturityWindow(terms, sample) &&
@@ -149,11 +160,14 @@ export async function settleLocalPositions(
       const thesisEvidence = triggerRevision === undefined && approval && evidence && sample && currentPhase === "active" &&
         sample.observed > approval.armed ? evidence : undefined;
       if (triggerRevision !== undefined || thesisEvidence) mark = sample;
-      const requiredPhase = triggerRevision !== undefined || thesisEvidence ? "active" : "settling";
-      if (!mark || !fresh(mark, current) || currentPhase !== requiredPhase) return;
+      if (final) mark = { mark: final.outcome * 10_000, observed: current, sourceTime: Date.now() };
+      else if (scenario && triggerRevision === undefined && !thesisEvidence) return;
+      const requiredPhase = final !== undefined ? currentPhase : triggerRevision !== undefined || thesisEvidence ? "active" : "settling";
+      if (requiredPhase === "refundable" || !mark || !fresh(mark, current) || currentPhase !== requiredPhase) return;
 
       const [instruction, latest] = await Promise.all([
-        triggerRevision !== undefined ? oracleTriggerCloseInstruction(terms, vault, mark.mark, mark.observed, triggerRevision)
+        final ? oracleScenarioResolution(terms, vault, final.legs, mark.observed)
+          : triggerRevision !== undefined ? oracleTriggerCloseInstruction(terms, vault, mark.mark, mark.observed, triggerRevision)
           : thesisEvidence && approval ? oracleThesisExitInstruction(terms, vault, mark.mark, mark.observed, approval.commitment, thesisEvidence)
             : oracleCloseInstruction(terms, vault, mark.mark, mark.observed),
         rpc.getLatestBlockhash({ commitment }).send(rpcOptions()),
@@ -162,10 +176,10 @@ export async function settleLocalPositions(
         setTransactionMessageFeePayerSigner(oracle, createTransactionMessage({ version: 0 }))));
       const signed = await signTransactionMessageWithSigners(message);
       const reserved = { ...mark, signature: getSignatureFromTransaction(signed), wire: getBase64EncodedWireTransaction(signed),
-        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision, thesisEvidence };
+        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision, thesisEvidence, scenarioResolution: final !== undefined || undefined };
       const sendAt = await chainClock();
       if (positionPhase(terms.expires, sendAt) !== requiredPhase || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;
-      if (thesisEvidence && approval && await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== thesisEvidence) {
+      if (final === undefined && thesisEvidence && approval && await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== thesisEvidence) {
         registry.release(vault, reserved);
         return;
       }

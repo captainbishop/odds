@@ -3,7 +3,9 @@ import {
   getAddressEncoder, getProgramDerivedAddress, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 import type { Address, Instruction } from "@solana/kit";
-import type { Venue } from "./types";
+import type { EntryWatchReference } from "./scenario.ts";
+import { isScenarioMarket, scenarioOutcome } from "./scenario.ts";
+import type { ScenarioResult, Venue } from "./types";
 import type { ThesisExitTerms } from "./position-thesis";
 
 export const SYSTEM = "11111111111111111111111111111111" as Address;
@@ -27,9 +29,11 @@ export type PositionTerms = PositionRequest & {
   blockhash: string; lastValidBlockHeight: string;
 };
 
+export type PositionQuoteRequest = PositionRequest & { thesis?: string; entryWatch?: EntryWatchReference };
+
 export type PositionQuote = {
   terms: PositionTerms; vault: Address; genesis: string; rent: string; networkFee: string; wire: string;
-  reviewUntil: number; termSeconds: number; thesisExit?: ThesisExitTerms;
+  reviewUntil: number; termSeconds: number; worstFill?: number; thesisExit?: ThesisExitTerms;
 };
 export type CloseQuote = {
   vault: Address; genesis: string; mark: number; observed: number; reviewUntil: number;
@@ -53,20 +57,21 @@ export function crossedTrigger(side: PositionTerms["side"], { takeProfit, stopLo
   return null;
 }
 
-export function openingCollateral(entry: number, side: PositionRequest["side"], contracts: number) {
+export function openingCollateral(entry: number, side: PositionRequest["side"], contracts: number, scenario = false) {
   if (!Number.isInteger(entry) || entry <= 0 || entry >= SCALE || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) {
     throw new Error("The position needs an entry inside 0–100¢ and 1 to 100,000 contracts.");
   }
   const adverseTicks = side === "up" ? entry : SCALE - entry;
   const maxLoss = BigInt(adverseTicks) * BigInt(contracts);
-  const protection = (maxLoss + 1n) / 2n;
+  const protection = scenario ? 0n : (maxLoss + 1n) / 2n;
   return { trader: maxLoss - protection + CLOSE_FEE, protection, maker: BigInt(SCALE - adverseTicks) * BigInt(contracts), closeFee: CLOSE_FEE };
 }
 
-type PriceTerms = Pick<PositionTerms, "entry" | "side" | "contracts">;
+type PriceTerms = Pick<PositionTerms, "entry" | "side" | "contracts"> & Partial<Pick<PositionTerms, "venue" | "id">>;
 
-export function positionProtection({ entry, side, contracts }: PriceTerms) {
-  const { trader, closeFee, protection } = openingCollateral(entry, side, contracts);
+export function positionProtection(terms: PriceTerms) {
+  const { entry, side, contracts } = terms;
+  const { trader, closeFee, protection } = openingCollateral(entry, side, contracts, isScenarioMarket(terms));
   const priceMargin = trader - closeFee;
   const firstCoveredMove = Number(priceMargin / BigInt(contracts)) + 1;
   const adverseMark = side === "up" ? 0 : SCALE;
@@ -82,7 +87,7 @@ export function positionPriceResult(terms: PriceTerms, mark: number) {
 }
 
 export function positionCloseAmounts(terms: PriceTerms, mark: number) {
-  const { trader, closeFee } = openingCollateral(terms.entry, terms.side, terms.contracts);
+  const { trader, closeFee } = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms));
   const { pnl, reserveUsed } = positionPriceResult(terms, mark);
   return { pnl, reserveUsed, payout: trader - closeFee + pnl + reserveUsed };
 }
@@ -207,6 +212,18 @@ function closeInstruction(terms: PositionTerms, vault: Address, mark: number, ob
   return resolutionInstruction(terms, vault, data, kind);
 }
 
+export function oracleScenarioResolution(terms: PositionTerms, vault: Address, result: ScenarioResult, observed: number) {
+  if (!isScenarioMarket(terms) || scenarioOutcome(...result) === null || !Number.isSafeInteger(observed) || observed < 1) {
+    throw new Error("A final scenario result is required.");
+  }
+  const data = new Uint8Array(11);
+  const view = new DataView(data.buffer);
+  data[0] = 8;
+  data.set(result, 1);
+  view.setBigInt64(3, BigInt(observed), true);
+  return resolutionInstruction(terms, vault, data, "maturity");
+}
+
 export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number) {
   return closeInstruction(terms, vault, mark, observed, "maturity");
 }
@@ -223,9 +240,10 @@ export async function traderCloseTransaction(terms: PositionTerms, quote: Pick<C
   return compileTransaction(message);
 }
 export async function openingTransaction(terms: PositionTerms, commitment?: string) {
-  const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);
+  const amounts = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms));
   const data = new Uint8Array(84);
   const view = new DataView(data.buffer);
+  if (isScenarioMarket(terms)) data[0] = 7;
   view.setBigUint64(1, positionNonce(terms.nonce), true);
   data.set(await marketDigest(terms), 9);
   view.setUint8(41, Number(terms.side === "down"));

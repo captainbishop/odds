@@ -21,6 +21,7 @@ export function localPositionConfig() {
   const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
   const triggers = process.env.NEXT_PUBLIC_ODDS_LOCAL_TPSL === "1";
   const thesisExits = process.env.NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS === "1";
+  const scenarios = process.env.NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS === "1";
   const settlementDb = process.env.ODDS_LOCAL_SETTLEMENT_DB;
-  return localWallet && program && isAddress(program) && signers ? { program, signers, settlementDb, triggers, thesisExits, legacyProgram: legacyProgram && isAddress(legacyProgram) ? legacyProgram : null } : null;
+  return localWallet && program && isAddress(program) && signers ? { program, signers, settlementDb, triggers, thesisExits, scenarios, legacyProgram: legacyProgram && isAddress(legacyProgram) ? legacyProgram : null } : null;
 }

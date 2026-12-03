@@ -4,11 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import type { Address } from "@solana/kit";
 import type { RegisteredPosition } from "./settlement-registry.ts";
 import { thesisEvidenceDigest, thesisExitCommitment } from "./position-thesis.ts";
+import { gtaScenario } from "./scenario.ts";
 import type { ThesisState, ThesisWatch } from "./position-thesis.ts";
 
 type Record = ThesisWatch & { id: string; position: RegisteredPosition; fingerprint: string | null };
 type Row = Omit<Record, "position" | "alert"> & { position: string; alert: string | null };
-type Scan = Pick<Record, "state" | "alert" | "fingerprint">;
+type Scan = Pick<Record, "state" | "alert" | "fingerprint"> & { clearAlert?: boolean };
 const key = (token: string) => createHash("sha256").update(token).digest("hex");
 
 function deserialize({ position, alert, ...row }: Row): Record {
@@ -80,12 +81,16 @@ export function thesisRegistry(path: string) {
     record(watch: Record, checkedAt: number, scan: Scan | null) {
       const state: ThesisState = scan?.state ?? watch.state;
       const fingerprint = scan ? scan.fingerprint : watch.fingerprint;
-      db.prepare(`UPDATE thesis_watches SET checkedAt = ?, state = ?, fingerprint = ?, alert = COALESCE(?, alert)
+      db.prepare(`UPDATE thesis_watches SET checkedAt = ?, state = ?, fingerprint = ?, alert = CASE WHEN ? THEN NULL ELSE COALESCE(?, alert) END
         WHERE id = ? AND revision = ? AND (checkedAt IS NULL OR checkedAt <= ?)`).run(
-        checkedAt, state, fingerprint, scan?.alert ? JSON.stringify(scan.alert) : null, watch.id, watch.revision, watch.checkedAt ?? 0,
+        checkedAt, state, fingerprint, scan?.clearAlert ? 1 : 0, scan?.alert ? JSON.stringify(scan.alert) : null, watch.id, watch.revision, watch.checkedAt ?? 0,
       );
     },
-    prune(before: number) { db.prepare("DELETE FROM thesis_watches WHERE startedAt < ?").run(before); },
+    prune(before: number) {
+      db.prepare(`DELETE FROM thesis_watches WHERE startedAt < ? AND state = 'ended'
+        AND (alert IS NULL OR json_extract(position, '$.terms.id') != ? OR startedAt < ?)`)
+        .run(before, gtaScenario.id, before - 370 * 86_400_000);
+    },
     close() { db.close(); },
   };
 }

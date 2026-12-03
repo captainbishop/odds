@@ -8,7 +8,8 @@ import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmo
   refundInstruction, setThesisExitInstruction, setTriggersInstruction, thesisExitAddress, traderCloseTransaction,
   POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE, TRIGGER_SIZE } from "./position-protocol";
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault";
-import type { CloseQuote, PositionQuote, PositionRequest, TriggerLevels } from "./position-protocol";
+import { gtaScenario, isScenarioMarket } from "./scenario";
+import type { CloseQuote, PositionQuote, PositionQuoteRequest, TriggerLevels } from "./position-protocol";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
@@ -17,6 +18,7 @@ import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
 const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
 export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
+export const localScenariosEnabled = localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS === "1";
 export const localThesisExitsEnabled = localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS === "1";
 
 export function positionSupportsTriggers(position: LocalPosition) {
@@ -36,7 +38,7 @@ export async function localTrader() {
   return keyPair ? createSignerFromKeyPair(keyPair) : null;
 }
 
-export async function requestLocalQuote(request: PositionRequest & { thesis?: string }) {
+export async function requestLocalQuote(request: PositionQuoteRequest) {
   const response = await fetch("/api/local-position", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request), signal: AbortSignal.timeout(16_000) });
   const payload = await response.json().catch(() => null);
@@ -44,6 +46,9 @@ export async function requestLocalQuote(request: PositionRequest & { thesis?: st
   const quote = payload as PositionQuote;
   if (!keysOfRequest.every((key) => quote.terms?.[key] === request[key])) throw new Error("The quote does not match your draft.");
   if (quote.thesisExit?.thesis !== request.thesis) throw new Error("The quote does not match your thesis exit preference.");
+  if (request.entryWatch && (!Number.isInteger(quote.worstFill) || quote.worstFill! > request.entryWatch.limit)) {
+    throw new Error("The watched entry moved beyond your price limit.");
+  }
   await verifiedOpening(quote);
   return quote;
 }
@@ -52,8 +57,13 @@ async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds, t
   if (!localPositionsEnabled || terms.program !== program || new Set([terms.trader, terms.maker, terms.protector, terms.oracle]).size !== 4) {
     throw new Error("Localnet returned unexpected position accounts.");
   }
+  const scenario = isScenarioMarket(terms);
+  const expectedDuration = Math.floor((Date.parse(gtaScenario.cutoff) - Date.now()) / 1000) + gtaScenario.fallback;
+  if (scenario && (!localScenariosEnabled || terms.side !== "up" || Math.abs(expectedDuration - termSeconds) > QUOTE_WINDOW)) {
+    throw new Error("The scenario quote does not match its resolution window.");
+  }
   if (!Number.isSafeInteger(terms.observed) || !Number.isSafeInteger(terms.expires) || !Number.isSafeInteger(reviewUntil) ||
-      reviewUntil > Date.now() + QUOTE_WINDOW * 1000 || !Number.isInteger(termSeconds) || termSeconds < 45 || termSeconds > 900 ||
+      reviewUntil > Date.now() + QUOTE_WINDOW * 1000 || !Number.isInteger(termSeconds) || termSeconds < 45 || termSeconds > (scenario ? 370 * 86_400 : 900) ||
       terms.expires - terms.observed < termSeconds || terms.expires - terms.observed > termSeconds + QUOTE_WINDOW) {
     throw new Error("Localnet returned invalid quote times.");
   }
@@ -95,7 +105,7 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
       exitRent !== BigInt(quote.thesisExit?.rent ?? "0")) {
     throw new Error("The network costs changed. Review a fresh quote.");
   }
-  if (balance.value < openingCollateral(terms.entry, terms.side, terms.contracts).trader + networkFee.value + rent + exitRent) {
+  if (balance.value < openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms)).trader + networkFee.value + rent + exitRent) {
     throw new Error("Your test SOL balance changed. Review again.");
   }
   const signed = await partiallySignTransaction([signer.keyPair], transaction);
@@ -131,7 +141,7 @@ export async function preparePositionRefund(position: LocalPosition) {
   ]);
   if (fee === null) throw new Error("The network fee is unavailable. Review the refund again.");
   const { terms } = position;
-  const amount = openingCollateral(terms.entry, terms.side, terms.contracts).trader;
+  const amount = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms)).trader;
   return { message, vault: position.vault, owner: signer.address, genesis: position.genesis,
     lastValidBlockHeight: latest.value.lastValidBlockHeight, amount, fee, canPayFee: balance >= fee };
 }

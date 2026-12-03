@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { revokePositionThesisExit } from "../lib/position-chain";
 import { thesisEvidenceDigest, thesisLimit } from "../lib/position-thesis";
 import type { ThesisAlert, ThesisWatch } from "../lib/position-thesis";
+import { isScenarioMarket, scenarioThesis } from "../lib/scenario";
 import { positionThesisToken } from "../lib/wallet-store";
 import type { LocalPosition } from "../lib/wallet-store";
 import { clock } from "./display";
@@ -98,6 +99,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
 
   if (!enabled) return children(null, false);
   const delegated = position.thesisExit?.state === "armed";
+  const scenario = isScenarioMarket(position.terms);
   const alert = watch?.alert;
   return <>
     {delegated && <div className="position-thesis-permission">
@@ -123,15 +125,15 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
     </section>}
     {children(delegated ? null : <button className="text-button position-watch-button" type="button" onClick={() => {
       setError("");
-      setDraft({ text: watch?.thesis ?? "", revision: watch?.revision ?? null });
-    }}>{watch ? "Edit thesis" : "Watch thesis"}</button>, Boolean(alert))}
+      setDraft({ text: scenario ? scenarioThesis : watch?.thesis ?? "", revision: watch?.revision ?? null });
+    }}>{watch ? scenario ? "Manage watch" : "Edit thesis" : "Watch thesis"}</button>, Boolean(alert))}
     {draft && <PositionReviewDialog heading="Watch thesis" market={{ title: position.title ?? position.terms.id, venue: position.terms.venue }}
       mode="News monitoring" busy={busy} close={() => setDraft(null)}>
       <form className="position-thesis-form" onSubmit={event => { event.preventDefault(); void update("save"); }}>
-        <label>What needs to stay true for this trade?
+        {scenario ? <p>{scenarioThesis}</p> : <label>What needs to stay true for this trade?
           <textarea rows={3} maxLength={thesisLimit} disabled={busy} required value={draft.text}
             onChange={event => setDraft({ ...draft, text: event.target.value })}/>
-        </label>
+        </label>}
         <p className="fine">Odds sends your thesis and relevant public reporting to its analysis model. You can review an exit from any alert.</p>
         {error && <p className="fine" role="alert">{error}</p>}
         <div className="position-review-actions">

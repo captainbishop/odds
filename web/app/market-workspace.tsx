@@ -10,12 +10,14 @@ import type { Market, MarketDetail, Point, Venue } from "../lib/types";
 import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count } from "./display";
 import { LoadingMark } from "./loading-mark";
+import { isScenarioMarket } from "../lib/scenario";
+import { ScenarioPayoff } from "./scenario-tools";
 import { PerpTicket } from "./perp-ticket";
 import { useClock, useRemote } from "./use-odds";
 
 export type Selection = { venue: Venue; id: string };
 
-function PriceChart({ history, outcome, venue }: { history: Point[]; outcome: string; venue: Venue }) {
+function PriceChart({ history, outcome, venue, scenario }: { history: Point[]; outcome: string; venue: Venue; scenario: boolean }) {
   const fill = useId();
   const [cursor, setCursor] = useState<number | null>(null);
   const prices = history.filter((point): point is Point & { price: number } => point.price !== null);
@@ -58,7 +60,7 @@ function PriceChart({ history, outcome, venue }: { history: Point[]; outcome: st
       {cursor !== null && <path className="chart-crosshair" d={`M${point.x} 19V218`}/>}
       <circle cx={point.x} cy={point.y} r="4" fill="currentColor"/>
     </svg>
-    <figcaption><span>{clock(start * 1000)}</span><span>{venue === "Kalshi" ? "Hourly closes" : "CLOB history"}</span><span>{clock(end * 1000)}</span></figcaption>
+    <figcaption><span>{clock(start * 1000)}</span><span>{scenario ? "Paired reference history" : venue === "Kalshi" ? "Hourly closes" : "CLOB history"}</span><span>{clock(end * 1000)}</span></figcaption>
   </figure>;
 }
 
@@ -104,6 +106,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
   const result = useRemote<MarketDetail>("/api/market?" + query, 8_000, revision);
   const detail = result.value;
   const market = detail?.market;
+  const scenario = Boolean(market && isScenarioMarket(market));
   const book = result.error ? null : detail?.book ?? null;
   const rush = market?.venue === "Kalshi" && detail && now ? findVolumeRush(detail.history, now) : null;
 
@@ -125,13 +128,14 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
     {result.error && <p role="status" className="notice">{result.error} <button className="text-button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
     {detail && market && <>
       <section className="market-intro terminal-intro">
-        <p className="fine">{market.venue} · {market.category}</p>
+        <p className="fine">{scenario ? "Odds scenario" : market.venue} · {market.category}</p>
         <h2>{market.title}</h2>
         <div className="market-stats terminal-stats">
-          <div><strong>{cents(market.price)}</strong><span>{market.outcome} · {market.venue === "Kalshi" ? "Last trade" : "Indicative"}</span></div>
+          <div><strong>{cents(market.price)}</strong><span>{scenario ? detail.venueResult !== undefined ? "Final result" : "Indicative mark"
+            : market.outcome + (market.venue === "Kalshi" ? " · Last trade" : " · Indicative")}</span></div>
           <div><strong>{cents(book?.bids[0]?.price ?? null)} <small>/</small> {cents(book?.asks[0]?.price ?? null)}</strong><span>Bid / ask</span></div>
-          <div><strong>{market.volumeUnit === "USD" ? "$" : ""}{compact.format(market.volume24h)}</strong><span>24h {market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>
-          {market.closeAt && <div><strong>{clock(market.closeAt)}</strong><span>Venue-listed end</span></div>}
+          {!scenario && <div><strong>{market.volumeUnit === "USD" ? "$" : ""}{compact.format(market.volume24h)}</strong><span>24h {market.volumeUnit === "USD" ? "volume" : "contracts"}</span></div>}
+          {market.closeAt && <div><strong>{scenario ? "Jun 30, 11:59 PM ET" : clock(market.closeAt)}</strong><span>{scenario ? "June cutoff" : "Venue-listed end"}</span></div>}
         </div>
       </section>
 
@@ -139,7 +143,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
         <div className="terminal-data">
           <section className="terminal-chart">
             <div className="section-heading"><h3>{market.outcome} price</h3><span>{market.venue}</span></div>
-            <PriceChart history={detail.history} outcome={market.outcome} venue={market.venue}/>
+            <PriceChart history={detail.history} outcome={market.outcome} venue={market.venue} scenario={scenario}/>
           </section>
           <section className="terminal-book">
             <div className="section-heading"><h3>Order book</h3><span>Reference</span></div>
@@ -147,6 +151,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
           </section>
         </div>
         <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
+          {scenario && <ScenarioPayoff/>}
           <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts}
             refreshBook={() => retry((value) => value + 1)} ask={ask}/>
         </aside>
