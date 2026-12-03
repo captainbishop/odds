@@ -6,7 +6,20 @@ import test from "node:test";
 import { entryPrice, entryRegistry } from "../web/lib/scenario-entry.ts";
 import { scenarioReleaseEvidence } from "../web/lib/scenario-evidence.ts";
 import { openingCollateral, positionCloseAmounts } from "../web/lib/position-protocol.ts";
-import { checkScenarioDate, gtaScenario, pairedBook, scenarioOutcome } from "../web/lib/scenario.ts";
+import { checkScenarioDate, gtaScenario, pairedBook, scenarioOutcome, supportsScenarioSuggestion } from "../web/lib/scenario.ts";
+
+test("the scenario suggestion matches only a long on the verified June Yes market", () => {
+  const market = { venue: "Polymarket", id: gtaScenario.legs[1].id, outcome: "Yes",
+    closeAt: "2027-07-01T03:59:00.000Z" };
+  const detail = { market, rulesVersion: gtaScenario.rulesHash, marketClosed: false };
+  assert.equal(supportsScenarioSuggestion(detail, "up"), true);
+  assert.equal(supportsScenarioSuggestion(detail, "down"), false);
+  assert.equal(supportsScenarioSuggestion({ ...detail, market: { ...market, id: "0xf17ad24e" } }, "up"), false);
+  assert.equal(supportsScenarioSuggestion({ ...detail, market: { ...market, outcome: "No" } }, "up"), false);
+  assert.equal(supportsScenarioSuggestion({ ...detail, market: { ...market, closeAt: "2027-07-02T03:59:00Z" } }, "up"), false);
+  assert.equal(supportsScenarioSuggestion({ ...detail, rulesVersion: "changed" }, "up"), false);
+  assert.equal(supportsScenarioSuggestion({ ...detail, marketClosed: true }, "up"), false);
+});
 
 test("only the window earns the full escrowed scenario payout", () => {
   assert.equal(scenarioOutcome(0, 1), 0);

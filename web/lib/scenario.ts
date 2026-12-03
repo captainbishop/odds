@@ -19,6 +19,14 @@ export function isScenarioMarket(market: Partial<Pick<Market, "venue" | "id">>) 
   return market.venue === "Polymarket" && market.id === gtaScenario.id;
 }
 
+export function supportsScenarioSuggestion(detail: Pick<MarketDetail, "market" | "marketClosed" | "rulesVersion">, side: "up" | "down" | null) {
+  const { market, marketClosed, rulesVersion } = detail;
+  const june = gtaScenario.legs[1];
+  return side === "up" && !marketClosed && market.venue === "Polymarket" &&
+    market.id === june.id && market.outcome === june.outcome &&
+    Date.parse(market.closeAt ?? "") === Date.parse(june.deadline) && rulesVersion === gtaScenario.rulesHash;
+}
+
 export function scenarioMatches(text: string) {
   const query = text.toLowerCase().replaceAll("–", "-");
   return /\bgta\s+(?:vi|6)\s+online\b/.test(query) && /\b2027\b/.test(query) &&

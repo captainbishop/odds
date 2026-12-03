@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
+import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
 import { openingCollateral } from "../lib/position-protocol";
 import type { PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
-import { isScenarioMarket, scenarioThesis } from "../lib/scenario";
+import { isScenarioMarket, scenarioThesis, supportsScenarioSuggestion } from "../lib/scenario";
 import type { EntryWatchReference } from "../lib/scenario";
 import { ScenarioEntryWatch, TestScenarioThesis } from "./scenario-tools";
 import { thesisLimit } from "../lib/position-thesis";
@@ -16,6 +16,7 @@ import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
 import { cents } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
+import { ScenarioSuggestion } from "./scenario-suggestion";
 
 export function LocalPosition({ detail, book, side, contracts, canQuote, now, entryWatch, onWatchDraft }: {
   detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
@@ -24,6 +25,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
 }) {
   const scenario = isScenarioMarket(detail.market);
   const action = useRef(false);
+  const reviewAction = useRef<HTMLButtonElement>(null);
   const positionsPanel = useRef<HTMLElement>(null);
   const submitted = useRef<LocalPositionRecord["signature"] | null>(null);
   const positionsHeading = useId();
@@ -102,6 +104,9 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
       {busy ? "Checking Localnet…" : entryWatch ? "Review watched entry" : "Review order"}
     </button>
     {active && amounts && <PositionReviewDialog market={detail.market} mode="Localnet test position" busy={busy} close={dismiss}>
+      {localScenariosEnabled && supportsScenarioSuggestion(detail, active.terms.side) &&
+        <ScenarioSuggestion contracts={active.terms.contracts} currentEntry={seconds ? active.terms.entry / 10_000 : null}
+          now={now} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
       <dl className="ticket perp-breakdown" aria-label="Localnet position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} contracts</dd></div>
@@ -133,8 +138,8 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
       <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>
       {error && <p role="status" className="perp-blocked">{error}</p>}
       <div className="position-review-actions">
-        {seconds && matchesApproval ? <button className="primary-button" type="button" onClick={open} disabled={busy || pending}>Sign and open position</button>
-          : <button className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending || (allowExit && !wantedThesis)}>
+        {seconds && matchesApproval ? <button ref={reviewAction} className="primary-button" type="button" onClick={open} disabled={busy || pending}>Sign and open position</button>
+          : <button ref={reviewAction} className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending || (allowExit && !wantedThesis)}>
             {busy ? "Checking quote…" : matchesApproval ? "Refresh quote" : allowExit ? "Review with permission" : "Review order"}
           </button>}
       </div>

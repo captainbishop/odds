@@ -40,6 +40,8 @@ Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `N
 
 ## Scenario trades
 
+Review a long on the June GTA VI Online market to see the Odds Agent suggestion when the April–June window has fresh depth for your size. **Keep current order** dismisses the suggestion. **Open April–June ticket** carries your quantity to the window order for a fresh review.
+
 Open **Trade a scenario** in Markets or tell Odds Agent “GTA VI Online launches in Q2 2027.” Odds verifies the March NO and June YES rules and pairs equal size at visible depth. The reference price subtracts 1 from the sum of the two share prices. The Localnet order locks test SOL from the trader and maker. Odds' oracle submits the two final Polymarket outcomes to the Solana vault, which calculates the payout and records both outcomes in the receipt. Early closes use a fresh paired mark.
 
 **Watch this entry** checks official Take-Two releases for a qualifying date and checks visible depth at the trader's limit for the full size. Open the watched order to recheck the limit, review terms and sign. **Test my thesis** replays a public release or closed beta against the exact window. A trader can authorize Odds to close the position if a verified official announcement puts the release outside the window. The scenario uses a fixed release rule. Test orders settle in the Odds vault. The source books provide reference pricing.

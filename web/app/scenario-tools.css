@@ -8,3 +8,14 @@
 .scenario-fields label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
 .scenario-fields :is(input,select) { min-width: 0; max-width: 100%; min-height: 42px; padding: 5px 8px; border: 1px solid var(--outline); border-radius: 7px; color: var(--ink); background: var(--paper); font-size: 16px; }
 .scenario-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scenario-suggestion { display: grid; gap: 5px; padding-block: 11px 5px; border-block: 1px solid var(--line); }
+.scenario-suggestion-source { display: inline-flex; align-items: center; gap: 5px; color: var(--link); font-size: 12px; font-weight: 650; }
+.scenario-suggestion h4 { margin: 0; font-size: 15px; }
+.scenario-suggestion p { font-size: 13px; }
+.scenario-suggestion-prices { display: flex; flex-wrap: wrap; column-gap: 20px; row-gap: 3px; margin: 1px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.scenario-suggestion-prices div { display: flex; align-items: baseline; gap: 6px; }
+.scenario-suggestion-prices dt { color: var(--muted); }
+.scenario-suggestion-prices dd { margin: 0; font-weight: 700; }
+.scenario-suggestion .scenario-actions { column-gap: 14px; row-gap: 0; }
+.scenario-suggestion .scenario-actions .text-button { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; }
+.scenario-suggestion .scenario-actions .scenario-keep { color: var(--muted); }
