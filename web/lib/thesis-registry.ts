@@ -1,0 +1,74 @@
+import { createHash, randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { RegisteredPosition } from "./settlement-registry.ts";
+import type { ThesisState, ThesisWatch } from "./position-thesis.ts";
+
+type Record = ThesisWatch & { id: string; position: RegisteredPosition; fingerprint: string | null };
+type Row = Omit<Record, "position" | "alert"> & { position: string; alert: string | null };
+type Scan = Pick<Record, "state" | "alert" | "fingerprint">;
+const key = (token: string) => createHash("sha256").update(token).digest("hex");
+
+function deserialize({ position, alert, ...row }: Row): Record {
+  return { ...row, position: JSON.parse(position), alert: alert ? JSON.parse(alert) : null };
+}
+
+function publicWatch(row?: Row): ThesisWatch | null {
+  if (!row) return null;
+  const { thesis, revision, startedAt, checkedAt, state, alert } = deserialize(row);
+  return { thesis, revision, startedAt, checkedAt, state, alert };
+}
+
+export function thesisRegistry(path: string) {
+  if (!isAbsolute(path)) throw new Error("The thesis database needs an absolute path.");
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`
+      PRAGMA busy_timeout = 3000;
+      CREATE TABLE IF NOT EXISTS thesis_watches (
+        id TEXT PRIMARY KEY, revision TEXT NOT NULL, genesis TEXT NOT NULL, vault TEXT NOT NULL,
+        position TEXT NOT NULL, thesis TEXT NOT NULL, startedAt INTEGER NOT NULL,
+        checkedAt INTEGER, fingerprint TEXT, alert TEXT, state TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS thesis_watches_due ON thesis_watches(genesis, state, checkedAt);
+    `);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  const get = (id: string) => db.prepare("SELECT * FROM thesis_watches WHERE id = ?").get(id) as Row | undefined;
+  return {
+    read(token: string) { return publicWatch(get(key(token))); },
+    save(token: string, position: RegisteredPosition, thesis: string, expected: string | null) {
+      const id = key(token), revision = randomUUID();
+      const payload = JSON.stringify(position);
+      const startedAt = Math.floor(Date.now() / 1000) * 1000;
+      const changed = expected === null
+        ? db.prepare("INSERT INTO thesis_watches (id, revision, genesis, vault, position, thesis, startedAt, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting') ON CONFLICT(id) DO NOTHING")
+          .run(id, revision, position.genesis, position.vault, payload, thesis, startedAt).changes
+        : db.prepare(`UPDATE thesis_watches SET revision = ?, thesis = ?, startedAt = ?, checkedAt = NULL,
+            fingerprint = NULL, alert = NULL, state = 'waiting' WHERE id = ? AND revision = ? AND genesis = ? AND vault = ?`)
+          .run(revision, thesis, startedAt, id, expected, position.genesis, position.vault).changes;
+      return changed ? publicWatch(get(id)) : null;
+    },
+    stop(token: string, expected: string) {
+      return db.prepare("DELETE FROM thesis_watches WHERE id = ? AND revision = ?").run(key(token), expected).changes === 1;
+    },
+    due(genesis: string, before: number) {
+      const rows = db.prepare(`SELECT * FROM thesis_watches WHERE genesis = ? AND state != 'ended'
+        AND (checkedAt IS NULL OR checkedAt <= ?) ORDER BY checkedAt LIMIT 8`).all(genesis, before) as Row[];
+      return rows.map(deserialize);
+    },
+    record(watch: Record, checkedAt: number, scan: Scan | null) {
+      const state: ThesisState = scan?.state ?? watch.state;
+      const fingerprint = scan ? scan.fingerprint : watch.fingerprint;
+      db.prepare(`UPDATE thesis_watches SET checkedAt = ?, state = ?, fingerprint = ?, alert = COALESCE(?, alert)
+        WHERE id = ? AND revision = ? AND (checkedAt IS NULL OR checkedAt <= ?)`).run(
+        checkedAt, state, fingerprint, scan?.alert ? JSON.stringify(scan.alert) : null, watch.id, watch.revision, watch.checkedAt ?? 0,
+      );
+    },
+    prune(before: number) { db.prepare("DELETE FROM thesis_watches WHERE startedAt < ?").run(before); },
+    close() { db.close(); },
+  };
+}
+export type ThesisRegistry = ReturnType<typeof thesisRegistry>;

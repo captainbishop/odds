@@ -44,6 +44,8 @@ Run `npm run settle:local` from `web` alongside the app. The worker checks regis
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1` for the app and worker once the configured Position program supports TP/SL. When deploying to a new address on the same ledger, set `NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM` to keep manual and automatic exits available for positions on the earlier program.
 
+Run `npm run watch:local` alongside the web app to enable thesis checks while Localnet positions are open, including when the browser is closed. The watcher uses the same SQLite path and the configured Qwen provider. The database holds the saved thesis and its latest alert. The browser retains the key that can open or edit that watch.
+
 ## Checks
 
 ```sh

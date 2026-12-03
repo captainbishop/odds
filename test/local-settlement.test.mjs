@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { selectClosingMark } from "../web/lib/position-settlement.ts";
+import { thesisRegistry } from "../web/lib/thesis-registry.ts";
 import { settlementRegistry } from "../web/lib/settlement-registry.ts";
 
 const rules = "The test market resolves Yes if the specified result occurs.";
@@ -57,6 +58,35 @@ test("a pre-maturity sample and one signed attempt survive restarts and competin
   } finally {
     first.close();
     second.close();
+    await unlink(path);
+    await rmdir(dir);
+  }
+});
+
+
+test("a thesis watch survives restart and an old assessment cannot overwrite an edit", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "odds-thesis-"));
+  const path = join(dir, "theses.sqlite");
+  let registry = thesisRegistry(path);
+  const token = "a".repeat(64);
+  const position = { vault: "11111111111111111111111111111111", genesis: "local", terms };
+  try {
+    const watch = registry.save(token, position, "The opening takes place in December.", null);
+    assert.ok(watch);
+    assert.equal(registry.read("b".repeat(64)), null);
+    const [old] = registry.due("local", Date.now());
+    registry.close();
+    registry = thesisRegistry(path);
+    assert.equal(registry.read(token).thesis, watch.thesis);
+    const edit = registry.save(token, position, "The film keeps its opening date.", watch.revision);
+    registry.record(old, Date.now(), { state: "watching", alert: { reason: "Old reply" }, fingerprint: "past" });
+    assert.equal(registry.read(token).thesis, edit.thesis);
+    assert.equal(registry.read(token).alert, null);
+    assert.equal(registry.stop(token, watch.revision), false);
+    assert.equal(registry.stop(token, edit.revision), true);
+    assert.equal(registry.read(token), null);
+  } finally {
+    registry.close();
     await unlink(path);
     await rmdir(dir);
   }

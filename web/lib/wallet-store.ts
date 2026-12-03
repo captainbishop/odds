@@ -99,6 +99,12 @@ export async function readLocalPositions(owner: string) {
   return await storeValue<LocalPosition[]>(positionKey(owner)) ?? [];
 }
 
+export function positionThesisToken(position: LocalPosition, create = false) {
+  const key = JSON.stringify(["thesis-watch", position.terms.trader, position.genesis, position.vault]);
+  return storeValue<string>(key, create ? (current) => current ?? Array.from(crypto.getRandomValues(new Uint8Array(32)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("") : undefined);
+}
+
 export async function reserveLocalPosition(position: LocalPosition) {
   let reserved = false;
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items = []) => {

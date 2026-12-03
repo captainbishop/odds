@@ -14,7 +14,9 @@ function amount(value: bigint) {
 
 type ExitReview = { kind: "close"; details: PositionCloseReview } | { kind: "refund"; details: PositionRefundReview };
 
-export function PositionExitControl({ position, kind, onChange }: { position: LocalPosition; kind: PositionExit; onChange: () => void }) {
+export function PositionExitControl({ position, kind, onChange, closeLabel = "Close position" }: {
+  position: LocalPosition; kind: PositionExit; onChange: () => void; closeLabel?: string;
+}) {
   const active = useRef(false);
   const [review, setReview] = useState<ExitReview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,7 +49,7 @@ export function PositionExitControl({ position, kind, onChange }: { position: Lo
       onClick={() => run(() => resendPositionExit(position, kind), true)}>Resend signed {kind}</button>
       : <button className="primary-button" type="button" disabled={busy}
         onClick={() => run(prepare)}>
-        {busy ? "Reviewing…" : kind === "close" ? "Close position" : "Claim refund"}
+        {busy ? "Reviewing…" : kind === "close" ? closeLabel : "Claim refund"}
       </button>}
     {error && <p className="fine" role="status">{error}</p>}
     {review && <PositionReviewDialog market={{ title: position.title ?? position.terms.id, venue: position.terms.venue }}

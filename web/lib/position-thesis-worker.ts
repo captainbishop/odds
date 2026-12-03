@@ -1,0 +1,48 @@
+import { createHash } from "node:crypto";
+import { kalshiDetail, polyDetail } from "./markets.ts";
+import { readNews } from "./news.ts";
+import { assessPositionThesis } from "./position-thesis-agent.ts";
+import { verifyPositionVault } from "./position-vault.ts";
+import type { ThesisRegistry } from "./thesis-registry.ts";
+import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
+
+const commitment = "confirmed" as const;
+const unavailable = { state: "unavailable" as const, alert: null, fingerprint: null };
+const ended = { state: "ended" as const, alert: null, fingerprint: null };
+
+export async function checkPositionTheses(registry: ThesisRegistry) {
+  const now = Date.now();
+  const genesis = await verifiedGenesis();
+  registry.prune(now - 24 * 60 * 60_000);
+  const watches = registry.due(genesis, now - 15_000);
+  if (!watches.length) return;
+  const accounts = await rpc.getMultipleAccounts(watches.map(({ position }) => position.vault), {
+    commitment, encoding: "base64",
+  }).send(rpcOptions());
+  const chainTime = await rpc.getBlockTime(accounts.context.slot).send(rpcOptions());
+  if (chainTime === null) throw new Error("The position clock is unavailable.");
+  let news: ReturnType<typeof readNews> | undefined;
+
+  await Promise.all(watches.map(async (watch, index) => {
+    const { terms } = watch.position;
+    const account = accounts.value[index];
+    try {
+      if (terms.expires <= Number(chainTime) || !account || (await verifyPositionVault(terms, account)).state !== "open") {
+        registry.record(watch, now, ended);
+        return;
+      }
+      const [detail, sources] = await Promise.all([
+        terms.venue === "Kalshi" ? kalshiDetail(terms.id) : polyDetail(terms.id),
+        news ??= readNews(),
+      ]);
+      if (!detail?.rules || detail.marketClosed || detail.market.venue !== terms.venue || detail.market.id !== terms.id ||
+          detail.market.outcome !== terms.outcome || createHash("sha256").update(detail.rules).digest("hex") !== terms.rulesVersion) {
+        registry.record(watch, now, unavailable);
+        return;
+      }
+      registry.record(watch, now, await assessPositionThesis(watch, detail, sources));
+    } catch {
+      registry.record(watch, now, unavailable);
+    }
+  }));
+}

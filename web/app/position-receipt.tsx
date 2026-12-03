@@ -12,6 +12,7 @@ import type { LocalPosition, PositionState } from "../lib/wallet-store";
 import { cents, clock, count } from "./display";
 import { PositionExitControl } from "./position-exit";
 import { PositionTriggerControl } from "./position-triggers";
+import { PositionThesisControl } from "./position-thesis";
 
 export const positionStatusLabels: Record<PositionState, string> = {
   pending: "Confirming", open: "Open", settled: "Settled", refunded: "Refunded",
@@ -85,7 +86,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const pnl = isLive ? positionPriceResult(terms, Math.round(reference.price * 10_000)).pnl : null;
   const resolved = reference?.kind === "resolved" ? reference : null;
   const referenceStatus = reference && reference.kind !== "live" && reference.kind !== "resolved" ? markStatus[reference.kind] : "Unavailable";
-  const expiresAt = new Date(terms.expires * 1000);
+  const remaining = checkedAt == null ? null : Math.max(0, terms.expires - checkedAt);
   return <article className="local-position-receipt">
     <div className="position-header">
       <div>{market}
@@ -119,14 +120,21 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     <div className="position-footer">
       {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
       {state === "settled" && settlement && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
-      {(state === "open" || state === "pending") && <span>{phase === "refundable" || phase === "settling" ? "Term ended" : "Term ends"}{" "}
-        <time dateTime={expiresAt.toISOString()}>{clock(expiresAt.getTime())}</time></span>}
+      {state === "open" && remaining !== null && <span>{remaining === 0 ? "Term ended" : <>
+        Term left <strong>{remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " sec"}</strong>
+      </>}</span>}
     </div>
-    {state === "open" && exitKind && onChange && <div className="position-actions">
-      {phase === "active" && !position.close && !position.refund && positionSupportsTriggers(position) &&
-        <PositionTriggerControl position={position} mark={isLive ? Math.round(reference.price * 10_000) : null} onChange={onChange}/>}
-      <PositionExitControl position={position} kind={exitKind} onChange={onChange}/>
-    </div>}
+    {state === "open" && exitKind && onChange && <PositionThesisControl position={position}
+      enabled={phase === "active" && !position.close && !position.refund}>
+      {(thesis, challenged) => <div className="position-actions">
+        <div className="position-tools">
+          {phase === "active" && !position.close && !position.refund && positionSupportsTriggers(position) &&
+            <PositionTriggerControl position={position} mark={isLive ? Math.round(reference.price * 10_000) : null} onChange={onChange}/>}
+          {thesis}
+        </div>
+        <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeLabel={challenged ? "Review exit" : undefined}/>
+      </div>}
+    </PositionThesisControl>}
     {state === "open" && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
         <small>{checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>

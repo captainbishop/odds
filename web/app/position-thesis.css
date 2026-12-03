@@ -1,0 +1,26 @@
+.position-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.position-tools:empty { display: none; }
+.position-watch-button { min-height: 44px; }
+.position-thesis { display: grid; gap: 5px; padding-block: 10px 2px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.position-thesis-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.position-thesis-head svg { color: var(--link); }
+.position-thesis-head time { margin-inline-start: auto; color: var(--muted); font-size: 11px; }
+.position-thesis blockquote { margin: 2px 0; padding-inline-start: 9px; border-inline-start: 2px solid var(--outline); color: var(--muted); }
+.position-thesis .outbound { width: fit-content; }
+.position-thesis summary { min-height: 36px; align-content: center; cursor: pointer; color: var(--muted); }
+.position-thesis-form { display: grid; gap: 10px; }
+.position-thesis-form label { display: grid; gap: 7px; font-size: 14px; font-weight: 650; }
+.position-thesis-form textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 9px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+.position-thesis-form textarea:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }

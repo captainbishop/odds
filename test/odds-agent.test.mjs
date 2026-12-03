@@ -197,3 +197,43 @@ test("natural-language discovery is limited to a grounded query and venue-return
   content = '[99,true]';
   assert.deepEqual(await compareStoryMarkets(reply, story, 5000), reply);
 });
+
+
+test("a position thesis alert cites the exact current report and venue rule", async (t) => {
+  const { assessPositionThesis } = await import("../web/lib/position-thesis-agent.ts");
+  const start = Date.now() - 60_000;
+  const title = "Dune 3 release moves to January";
+  const rule = "Only the December opening weekend counts.";
+  const market = { title: "Will Dune 3 win its December opening weekend?", outcome: "Dune 3" };
+  const story = { title, excerpt: "The studio said Dune 3 will now open in January.", source: "Variety",
+    url: "https://variety.com/dune-3-release", publishedAt: new Date(start + 1000).toISOString() };
+  const earlier = { ...story, url: "https://variety.com/previous-release", publishedAt: new Date(start - 1000).toISOString() };
+  const delayed = { ...story, url: "https://variety.com/delayed-release", title: "Dune 3 moves to March" };
+  const thesis = "Dune 3 opens in December.";
+  let reply = [0, "Dune 3 will now open in January.", rule, "The reported move puts the opening outside December."];
+  const request = t.mock.method(globalThis, "fetch", async (url, options) => {
+    const content = JSON.parse(JSON.parse(options.body).messages[1].content);
+    assert.deepEqual(content.reports.map(({ title }) => title), [story.title]);
+    assert.equal(content.thesis, thesis);
+    assert.equal(content.market.outcome, "Dune 3");
+    return Response.json({ choices: [{ message: { content: JSON.stringify(reply) } }] });
+  });
+  const prior = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
+  t.after(() => {
+    if (prior === undefined) delete process.env.ODDS_QWEN_URL;
+    else process.env.ODDS_QWEN_URL = prior;
+  });
+  const sources = [{ state: "current", items: [earlier, story] }, { state: "delayed", items: [delayed] }];
+  const watch = { thesis, startedAt: start, fingerprint: null };
+  const result = await assessPositionThesis(watch, { market, rules: rule }, sources);
+  assert.equal(result.state, "watching");
+  assert.deepEqual(result.alert, { title, source: story.source, url: story.url, publishedAt: story.publishedAt,
+    quote: "Dune 3 will now open in January.", rule, reason: reply[3] });
+  assert.equal(await assessPositionThesis({ ...watch, fingerprint: result.fingerprint }, { market, rules: rule }, sources), null);
+  assert.equal(request.mock.callCount(), 1);
+  reply = [0, "The studio cancelled the movie.", rule, "It will no longer open in December."];
+  const invented = await assessPositionThesis(watch, { market, rules: rule }, sources);
+  assert.equal(invented.state, "unavailable");
+  assert.equal(invented.alert, null);
+});
