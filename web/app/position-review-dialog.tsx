@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Market } from "../lib/types";
 
 export function PositionReviewDialog({ market, mode, heading = "Review order", busy = false, close, children }: {
-  market: Pick<Market, "venue" | "title">; mode: string; heading?: "Review order" | "Review refund"; busy?: boolean;
+  market: Pick<Market, "venue" | "title">; mode: string; heading?: "Review order" | "Review refund" | "Review close"; busy?: boolean;
   close: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -17,7 +17,7 @@ export function PositionReviewDialog({ market, mode, heading = "Review order", b
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <header className="feed-trade-head">
       <h2 id={title}>{heading}</h2>
-      <button className="icon-button" type="button" aria-label={heading === "Review refund" ? "Close refund review" : "Close order review"}
+      <button className="icon-button" type="button" aria-label={heading === "Review close" ? "Cancel close review" : "Close " + heading.slice("Review ".length) + " review"}
         disabled={busy} onClick={() => dialog.current?.close()}><X size={20}/></button>
     </header>
     <section className="position-review-body">

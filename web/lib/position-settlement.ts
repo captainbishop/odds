@@ -17,7 +17,7 @@ const sampleWindow = 15;
 const maxMarkAge = QUOTE_WINDOW - 6;
 const commitment = "confirmed" as const;
 
-export function selectClosingMark(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number): ClosingMark | "changed" | null {
+export function observePositionMark(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number): ClosingMark | "changed" | null {
   if (!detail) return null;
   const rulesVersion = detail.rules && createHash("sha256").update(detail.rules).digest("hex");
   const reference = positionReference(terms, { ...detail, rulesVersion }, wallTime);
@@ -25,10 +25,15 @@ export function selectClosingMark(terms: PositionTerms, detail: MarketDetail | n
   if (reference.kind !== "live" || !detail.book) return null;
   const sourceTime = Math.min(Date.parse(reference.at), Date.parse(detail.book.fetchedAt));
   const observed = chainTime - Math.max(0, Math.ceil((wallTime - sourceTime) / 1000));
-  if (sourceTime > wallTime || observed < terms.expires - sampleWindow || observed > terms.expires + sampleWindow) return null;
+  if (sourceTime > wallTime) return null;
   return { mark: Math.round(reference.price * 10_000), observed, sourceTime };
 }
 
+export function selectClosingMark(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number) {
+  const sample = observePositionMark(terms, detail, chainTime, wallTime);
+  if (!sample || sample === "changed") return sample;
+  return sample.observed < terms.expires - sampleWindow || sample.observed > terms.expires + sampleWindow ? null : sample;
+}
 function fresh(sample: ClosingMark, chainTime: number) {
   const chainAge = chainTime - sample.observed;
   const wallAge = Date.now() - sample.sourceTime;

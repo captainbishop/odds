@@ -79,14 +79,17 @@ export function releaseTransfer(scope: string, signature: Signature) {
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
 export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint };
 export type PositionStatus = { state: PositionState; settlement?: PositionSettlement };
-export type PendingPositionRefund = PendingTransfer & { wire: Base64EncodedWireTransaction };
+export type PositionExit = "close" | "refund";
+export type PendingPositionExit = PendingTransfer & { wire: Base64EncodedWireTransaction; observed?: number };
 export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
   terms: PositionTerms;
   title?: string;
   reviewUntil: number;
   wire?: Base64EncodedWireTransaction;
-  refund?: PendingPositionRefund;
+  refund?: PendingPositionExit;
+  close?: PendingPositionExit;
   refundSignature?: Signature;
+  closeSignature?: Signature;
 } & PositionStatus;
 
 const positionKey = (owner: string) => "positions:localnet:" + owner;
@@ -105,24 +108,26 @@ export async function reserveLocalPosition(position: LocalPosition) {
   return reserved;
 }
 
-export async function recordPositionState(position: LocalPosition, status: PositionStatus, refundSignature?: Signature) {
+export async function recordPositionState(position: LocalPosition, status: PositionStatus, signature?: Signature) {
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
     item.signature === position.signature && item.state === position.state
       ? { ...item, ...status, wire: undefined, refund: status.state === "open" ? item.refund : undefined,
-        refundSignature: refundSignature ?? item.refundSignature } : item));
+        close: status.state === "open" ? item.close : undefined,
+        refundSignature: status.state === "refunded" ? signature ?? item.refundSignature : item.refundSignature,
+        closeSignature: status.state === "settled" ? signature ?? item.closeSignature : item.closeSignature } : item));
 }
 
-export async function reservePositionRefund(position: LocalPosition, refund: PendingPositionRefund) {
+export async function reservePositionExit(position: LocalPosition, kind: PositionExit, pending: PendingPositionExit) {
   let reserved = false;
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) => {
-    if (item.signature !== position.signature || item.state !== "open" || item.refund) return item;
+    if (item.signature !== position.signature || item.state !== "open" || item.refund || item.close) return item;
     reserved = true;
-    return { ...item, refund };
+    return { ...item, [kind]: pending };
   }));
   return reserved;
 }
 
-export async function releasePositionRefund(position: LocalPosition, signature: Signature) {
+export async function releasePositionExit(position: LocalPosition, kind: PositionExit, signature: Signature) {
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
-    item.signature === position.signature && item.refund?.signature === signature ? { ...item, refund: undefined } : item));
+    item.signature === position.signature && item[kind]?.signature === signature ? { ...item, [kind]: undefined } : item));
 }

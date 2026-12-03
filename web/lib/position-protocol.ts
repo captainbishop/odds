@@ -27,6 +27,10 @@ export type PositionQuote = {
   terms: PositionTerms; vault: Address; genesis: string; rent: string; networkFee: string; wire: string;
   reviewUntil: number; termSeconds: number;
 };
+export type CloseQuote = {
+  vault: Address; genesis: string; mark: number; observed: number; reviewUntil: number;
+  blockhash: string; lastValidBlockHeight: string; networkFee: string; wire: string;
+};
 
 export function openingCollateral(entry: number, side: PositionRequest["side"], contracts: number) {
   if (!Number.isInteger(entry) || entry <= 0 || entry >= SCALE || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) {
@@ -56,6 +60,12 @@ export function positionPriceResult(terms: PriceTerms, mark: number) {
   return { pnl, reserveUsed: -pnl > priceMargin ? -pnl - priceMargin : 0n };
 }
 
+export function positionCloseAmounts(terms: PriceTerms, mark: number) {
+  const { trader, closeFee } = openingCollateral(terms.entry, terms.side, terms.contracts);
+  const { pnl, reserveUsed } = positionPriceResult(terms, mark);
+  return { pnl, reserveUsed, payout: trader - closeFee + pnl + reserveUsed };
+}
+
 export function positionPhase(expires: number, chainTime: number | null) {
   if (chainTime === null) return "unknown";
   if (chainTime < expires) return "active";
@@ -78,27 +88,27 @@ function positionNonce(value: string) {
   return nonce;
 }
 
-async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, oracleSigns: boolean): Promise<Instruction> {
+async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, kind: "refund" | "maturity" | "early"): Promise<Instruction> {
   const nonce = new Uint8Array(8);
   new DataView(nonce.buffer).setBigUint64(0, positionNonce(terms.nonce), true);
   if (vault !== await positionVault(terms, nonce)) throw new Error("The vault does not match the position.");
   return {
     programAddress: terms.program, data,
     accounts: [
-      { address: terms.trader, role: AccountRole.WRITABLE },
+      { address: terms.trader, role: kind === "early" ? AccountRole.WRITABLE_SIGNER : AccountRole.WRITABLE },
       { address: terms.maker, role: AccountRole.WRITABLE },
       { address: terms.protector, role: AccountRole.WRITABLE },
-      { address: terms.oracle, role: oracleSigns ? AccountRole.READONLY_SIGNER : AccountRole.READONLY },
+      { address: terms.oracle, role: kind === "refund" ? AccountRole.READONLY : AccountRole.READONLY_SIGNER },
       { address: vault, role: AccountRole.WRITABLE },
     ],
   };
 }
 
 export function refundInstruction(terms: PositionTerms, vault: Address) {
-  return resolutionInstruction(terms, vault, Uint8Array.of(2), false);
+  return resolutionInstruction(terms, vault, Uint8Array.of(2), "refund");
 }
 
-export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number) {
+function closeInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number, kind: "maturity" | "early") {
   if (!Number.isInteger(mark) || mark < 0 || mark > SCALE || !Number.isSafeInteger(observed) || observed < 1) {
     throw new Error("Invalid oracle close mark.");
   }
@@ -107,7 +117,19 @@ export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mar
   view.setUint8(0, 1);
   view.setUint16(1, mark, true);
   view.setBigInt64(3, BigInt(observed), true);
-  return resolutionInstruction(terms, vault, data, true);
+  return resolutionInstruction(terms, vault, data, kind);
+}
+
+export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number) {
+  return closeInstruction(terms, vault, mark, observed, "maturity");
+}
+
+export async function traderCloseTransaction(terms: PositionTerms, quote: Pick<CloseQuote, "vault" | "mark" | "observed" | "blockhash" | "lastValidBlockHeight">) {
+  const instruction = await closeInstruction(terms, quote.vault, quote.mark, quote.observed, "early");
+  const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash({
+    blockhash: blockhash(quote.blockhash), lastValidBlockHeight: BigInt(quote.lastValidBlockHeight),
+  }, setTransactionMessageFeePayer(terms.trader, createTransactionMessage({ version: 0 }))));
+  return compileTransaction(message);
 }
 export async function openingTransaction(terms: PositionTerms) {
   const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);

@@ -10,7 +10,7 @@ import { formatSol } from "../lib/wallet-chain";
 import { readLocalPositions } from "../lib/wallet-store";
 import type { LocalPosition, PositionState } from "../lib/wallet-store";
 import { cents, clock, count } from "./display";
-import { PositionRefund } from "./position-refund";
+import { PositionExitControl } from "./position-exit";
 
 export const positionStatusLabels: Record<PositionState, string> = {
   pending: "Confirming", open: "Open", settled: "Settled", refunded: "Refunded",
@@ -36,7 +36,7 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
         if (!alive) return;
         setRecords(saved);
         setLoaded(true);
-        if (saved.some(({ state, refund }) => state === "pending" || refund)) interval = 2_500;
+        if (saved.some(({ state, refund, close }) => state === "pending" || refund || close)) interval = 2_500;
         const results = await Promise.allSettled(saved.filter(({ state, settlement }) => state === "pending" || state === "open" ||
           (!settlement && (state === "settled" || state === "refunded"))).map(async (position) => {
           return [position.signature, await refreshLocalPosition(position)] as const;
@@ -76,7 +76,8 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const { terms, settlement, state } = position;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
-  const status = state !== "open" ? positionStatusLabels[state] : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
+  const exitKind = position.close ? "close" : position.refund ? "refund" : phase === "active" ? "close" : phase === "refundable" ? "refund" : null;
+  const status = state !== "open" ? positionStatusLabels[state] : position.close ? "Close pending" : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
     : phase === "settling" ? "Awaiting settlement" : phase === "active" ? "Open" : "Open · last known";
   const isLive = state === "open" && phase === "active" && reference?.kind === "live";
   const pnl = isLive ? positionPriceResult(terms, Math.round(reference.price * 10_000)).pnl : null;
@@ -118,6 +119,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       {(state === "open" || state === "pending") && <span>{phase === "refundable" || phase === "settling" ? "Term ended" : "Term ends"}{" "}
         <time dateTime={expiresAt.toISOString()}>{clock(expiresAt.getTime())}</time></span>}
     </div>
+    {state === "open" && exitKind && onChange && <PositionExitControl position={position} kind={exitKind} onChange={onChange}/>}
     {state === "open" && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
         <small>{checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
@@ -131,14 +133,14 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         <div><dt>Your margin for price loss</dt><dd>{testSol(risk.priceMargin)}</dd></div>
         <div><dt>Reserve funded to {cents(risk.adverseMark / 10_000)}</dt><dd>{testSol(risk.reserve)}</dd></div>
       </dl>
-      <p className="fine">{position.refund ? "Waiting for the vault to confirm the refund." : phase === "refundable" ? "The settlement window ended. Claim to return the original deposits."
+      <p className="fine">{position.close ? "Waiting for the vault to confirm the close." : position.refund ? "Waiting for the vault to confirm the refund."
+        : phase === "refundable" ? "The settlement window ended. Claim to return the original deposits."
         : "At settlement, the reserve covers losses beyond your price margin. Your payout can reach zero."}</p>
     </section>}
-    {state === "open" && (phase === "refundable" || position.refund) && onChange &&
-      <PositionRefund position={position} onChange={onChange}/>}
     <details className="position-proof"><summary><ChevronDown size={14} aria-hidden="true"/> Vault &amp; transaction</summary>
       <dl><div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
         {position.refundSignature && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature}</code></dd></div>}
+        {position.closeSignature && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature}</code></dd></div>}
         <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div></dl>
     </details>
     {children}

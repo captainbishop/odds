@@ -1,12 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partiallySignTransaction } from "@solana/kit";
+import type { Address } from "@solana/kit";
 import { kalshiDetail, polyDetail } from "./markets";
-import { openingCollateral, openingTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
-import type { PositionQuote, PositionRequest, PositionTerms } from "./position-protocol";
+import { openingCollateral, openingTransaction, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import type { CloseQuote, PositionQuote, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
 import { localPositionConfig, readPositionSigners } from "./local-position-config";
 import { settlementRegistry } from "./settlement-registry";
+import { observePositionMark } from "./position-settlement";
+import { verifyPositionVault } from "./position-vault";
 
 export { localPositionConfig };
 
@@ -20,6 +23,48 @@ export function localPositionRequest(value: unknown): PositionRequest | null {
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
       typeof contracts !== "number" || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) return null;
   return { venue, id, outcome, rulesVersion, trader, side, contracts };
+}
+
+type CloseRequest = { vault: Address; genesis: string; terms: PositionTerms };
+
+export function localCloseRequest(value: unknown): CloseRequest | null {
+  if (!value || typeof value !== "object") return null;
+  const { vault, genesis, terms } = value as Partial<CloseRequest>;
+  if (typeof vault !== "string" || !isAddress(vault) || typeof genesis !== "string" || !isAddress(genesis) ||
+      !terms || !localPositionRequest(terms)) return null;
+  if (![terms.program, terms.maker, terms.protector, terms.oracle].every(address => typeof address === "string" && isAddress(address)) ||
+      typeof terms.nonce !== "string" || !/^\d{1,20}$/.test(terms.nonce) || BigInt(terms.nonce) > 0xffff_ffff_ffff_ffffn ||
+      !Number.isInteger(terms.entry) || terms.entry < 1 || terms.entry >= 10_000 || !Number.isSafeInteger(terms.expires)) return null;
+  return { vault, genesis, terms };
+}
+
+export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<CloseQuote> {
+  if (terms.program !== config.program || await verifiedGenesis() !== genesis) throw new PositionQuoteError("This position belongs to a different Localnet deployment.");
+  const { value } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
+  if (!value || (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
+    throw new PositionQuoteError("This vault has no open position matching your trade.");
+  }
+  const [detail, [oracle]] = await Promise.all([
+    terms.venue === "Kalshi" ? kalshiDetail(terms.id) : polyDetail(terms.id), readPositionSigners(config.signers, ["oracle"]),
+  ]);
+  if (oracle.address !== terms.oracle) throw new PositionQuoteError("The position’s original oracle is unavailable.");
+  const { context, value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions());
+  const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions());
+  if (blockTime === null) throw new PositionQuoteError("Localnet has not reported its clock yet.");
+  const now = Number(blockTime);
+  const wall = Date.now();
+  const sample = observePositionMark(terms, detail, now, wall);
+  if (!sample || sample === "changed") throw new PositionQuoteError("Closing requires a fresh two-sided mark for the original market.");
+  const reviewUntil = Math.min(sample.sourceTime + (QUOTE_WINDOW - 3) * 1000, wall + (terms.expires - now - 2) * 1000);
+  if (reviewUntil - wall < 4_000) throw new PositionQuoteError("The mark is too old or the position is approaching maturity.");
+  const quote = { vault, genesis, mark: sample.mark, observed: sample.observed, reviewUntil,
+    blockhash: lifetime.blockhash, lastValidBlockHeight: lifetime.lastValidBlockHeight.toString() };
+  const transaction = await traderCloseTransaction(terms, quote);
+  const message = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
+  const { value: fee } = await rpc.getFeeForMessage(message, { commitment: "confirmed" }).send(rpcOptions());
+  if (fee === null) throw new PositionQuoteError("The closing quote expired. Review a fresh mark.");
+  const signed = await partiallySignTransaction([oracle.keyPair], transaction);
+  return { ...quote, networkFee: fee.toString(), wire: getBase64EncodedWireTransaction(signed) };
 }
 
 export async function quoteLocalPosition(request: PositionRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {

@@ -4,12 +4,12 @@ import {
   getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress, partiallySignTransaction,
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from "@solana/kit";
-import { openingCollateral, openingTransaction, positionPhase, refundInstruction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { openingCollateral, openingTransaction, positionCloseAmounts, positionPhase, refundInstruction, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
 import { verifyPositionVault } from "./position-vault";
-import type { PositionQuote, PositionRequest } from "./position-protocol";
+import type { CloseQuote, PositionQuote, PositionRequest } from "./position-protocol";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
-import { readWallet, recordPositionState, releasePositionRefund, reservePositionRefund } from "./wallet-store";
-import type { LocalPosition, PositionStatus } from "./wallet-store";
+import { readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
+import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store";
 
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
 export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
@@ -86,21 +86,22 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
     wire: getBase64EncodedWireTransaction(signed), state: "pending" };
 }
 
-async function verifyPositionRefund(position: LocalPosition) {
-  if (position.terms.program !== program || position.state !== "open" || position.refund) {
-    throw new Error("Refresh the position before reviewing a refund.");
+async function verifyPositionExit(position: LocalPosition, kind: PositionExit) {
+  if (position.terms.program !== program || position.state !== "open" || position.refund || position.close) {
+    throw new Error("Refresh the position before reviewing an exit.");
   }
   const [signer, status] = await Promise.all([localTrader(), localPositionStatus(position)]);
   if (!signer || signer.address !== position.terms.trader) throw new Error("Use the wallet that opened this position.");
-  if (status.state !== "open" || positionPhase(position.terms.expires, status.chainTime ?? null) !== "refundable") {
-    throw new Error("This vault is no longer ready for a refund. Refresh its status.");
+  const phase = positionPhase(position.terms.expires, status.chainTime ?? null);
+  if (status.state !== "open" || status.chainTime == null || phase !== (kind === "refund" ? "refundable" : "active")) {
+    throw new Error(kind === "refund" ? "The vault is no longer ready for a refund." : "This position can no longer be closed early.");
   }
-  return signer;
+  return { signer, chainTime: status.chainTime };
 }
 
 export async function preparePositionRefund(position: LocalPosition) {
-  const [signer, instruction, latest] = await Promise.all([
-    verifyPositionRefund(position), refundInstruction(position.terms, position.vault),
+  const [{ signer }, instruction, latest] = await Promise.all([
+    verifyPositionExit(position, "refund"), refundInstruction(position.terms, position.vault),
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
   ]);
   const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
@@ -121,8 +122,8 @@ export type PositionRefundReview = Awaited<ReturnType<typeof preparePositionRefu
 
 export async function submitPositionRefund(position: LocalPosition, review: PositionRefundReview) {
   if (position.vault !== review.vault || position.genesis !== review.genesis) throw new Error("Review the refund again.");
-  const [signer, height, { value: balance }] = await Promise.all([
-    verifyPositionRefund(position), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
+  const [{ signer }, height, { value: balance }] = await Promise.all([
+    verifyPositionExit(position, "refund"), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(review.owner, { commitment: "confirmed" }).send(rpcOptions()),
   ]);
   if (signer.address !== review.owner || height >= review.lastValidBlockHeight) throw new Error("The refund review expired. Review it again.");
@@ -130,25 +131,82 @@ export async function submitPositionRefund(position: LocalPosition, review: Posi
   const signed = await signTransactionMessageWithSigners(review.message);
   const attempt = { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed),
     genesis: review.genesis, lastValidBlockHeight: review.lastValidBlockHeight };
-  if (!await reservePositionRefund(position, attempt)) throw new Error("The position changed or a refund was already submitted. Refresh its status.");
+  if (!await reservePositionExit(position, "refund", attempt)) throw new Error("The position changed or an exit was already submitted. Refresh its status.");
   return broadcastTransfer(attempt.wire, attempt.signature);
 }
 
-export async function resendPositionRefund(position: LocalPosition) {
-  const attempt = position.refund;
+async function verifiedClose(position: LocalPosition, quote: CloseQuote) {
+  if (quote.vault !== position.vault || quote.genesis !== position.genesis ||
+      !Number.isSafeInteger(quote.observed) || !Number.isSafeInteger(quote.reviewUntil) ||
+      quote.reviewUntil <= Date.now() || quote.reviewUntil > Date.now() + QUOTE_WINDOW * 1000 ||
+      typeof quote.networkFee !== "string" || !/^\d{1,15}$/.test(quote.networkFee) ||
+      typeof quote.lastValidBlockHeight !== "string" || !/^\d{1,20}$/.test(quote.lastValidBlockHeight)) {
+    throw new Error("The close quote expired or doesn’t match your position. Review again.");
+  }
+  const expected = await traderCloseTransaction(position.terms, quote);
+  const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(quote.wire));
+  if (!equal(expected.messageBytes, transaction.messageBytes) || transaction.signatures[position.terms.trader] ||
+      !transaction.signatures[position.terms.oracle]) throw new Error("The signed close doesn’t match the reviewed position.");
+  return transaction;
+}
+
+export async function preparePositionClose(position: LocalPosition) {
+  const { signer } = await verifyPositionExit(position, "close");
+  const response = await fetch("/api/local-position/close", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vault: position.vault, genesis: position.genesis, terms: position.terms }), signal: AbortSignal.timeout(16_000) });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) throw new Error(payload?.error ?? "Couldn’t get a closing quote.");
+  const quote = payload as CloseQuote;
+  await verifiedClose(position, quote);
+  const { value: balance } = await rpc.getBalance(signer.address, { commitment: "confirmed" }).send(rpcOptions());
+  const fee = BigInt(quote.networkFee);
+  return { quote, fee, canPayFee: balance >= fee, ...positionCloseAmounts(position.terms, quote.mark) };
+}
+
+export type PositionCloseReview = Awaited<ReturnType<typeof preparePositionClose>>;
+
+export async function submitPositionClose(position: LocalPosition, review: PositionCloseReview) {
+  const { quote } = review;
+  const [{ signer, chainTime }, transaction, height, { value: balance }] = await Promise.all([
+    verifyPositionExit(position, "close"), verifiedClose(position, quote), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(position.terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  if (Date.now() >= quote.reviewUntil || height >= BigInt(quote.lastValidBlockHeight) || quote.observed > chainTime || chainTime - quote.observed >= QUOTE_WINDOW - 2) {
+    throw new Error("The close quote expired. Review a fresh price.");
+  }
+  const message = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
+  const { value: fee } = await rpc.getFeeForMessage(message, { commitment: "confirmed" }).send(rpcOptions());
+  if (fee === null || fee !== review.fee) throw new Error("The network fee changed. Review a fresh quote.");
+  if (balance < fee) throw new Error("Your wallet needs test SOL to pay the network fee.");
+  if (Date.now() >= quote.reviewUntil) throw new Error("The close quote expired. Review a fresh price.");
+  const signed = await partiallySignTransaction([signer.keyPair], transaction);
+  assertIsFullySignedTransaction(signed);
+  const attempt = { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed),
+    genesis: quote.genesis, lastValidBlockHeight: BigInt(quote.lastValidBlockHeight), observed: quote.observed };
+  if (!await reservePositionExit(position, "close", attempt)) throw new Error("Another exit was already submitted. Refresh the position.");
+  return broadcastTransfer(attempt.wire, attempt.signature);
+}
+
+export async function resendPositionExit(position: LocalPosition, kind: PositionExit) {
+  const attempt = position[kind];
   if (!attempt || await transferStatus(attempt) !== "pending") return;
-  if ((await localPositionStatus(position)).state !== "open") return;
+  const status = await localPositionStatus(position);
+  if (status.state !== "open" || (attempt.observed !== undefined && (status.chainTime == null ||
+      status.chainTime - attempt.observed >= QUOTE_WINDOW - 2))) return;
   return broadcastTransfer(attempt.wire, attempt.signature);
 }
 
 export async function refreshLocalPosition(position: LocalPosition) {
   const { chainTime, ...status } = await localPositionStatus(position);
-  const attempt = position.refund;
+  const kind = position.close ? "close" : "refund";
+  const attempt = position[kind];
   const outcome = attempt && await transferStatus(attempt).catch(() => null);
   if (status.state !== position.state || status.settlement) {
-    await recordPositionState(position, status, status.state === "refunded" && outcome === "confirmed" ? attempt?.signature : undefined);
-  } else if (attempt && (outcome === "failed" || outcome === "expired" || outcome === "old-network")) {
-    await releasePositionRefund(position, attempt.signature);
+    const matched = kind === "close" ? status.state === "settled" : status.state === "refunded";
+    await recordPositionState(position, status, matched && outcome === "confirmed" ? attempt?.signature : undefined);
+  } else if (attempt && (outcome === "failed" || outcome === "expired" || outcome === "old-network" ||
+      (outcome === "pending" && attempt.observed !== undefined && chainTime != null && chainTime - attempt.observed > QUOTE_WINDOW))) {
+    await releasePositionExit(position, kind, attempt.signature);
   }
   return chainTime;
 }
