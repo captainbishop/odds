@@ -4,7 +4,7 @@ Venue and event adapters retain provider identifiers, source timestamps and outc
 
 ## OrbitFlare Devnet RPC
 
-Switch to the OrbitFlare Devnet endpoint when the protected position program is deployed to Devnet. Keep the licensed endpoint in server configuration. Verify the Devnet genesis hash and the deployed program, then run one wallet-signed opening and check the vault and settlement receipt through the configured endpoint. [OrbitFlare documentation](https://docs.orbitflare.com/)
+Set `ODDS_DEVNET_RPC_URL` to the OrbitFlare endpoint on the hosted position service. It uses that endpoint for position quotes, settlement and thesis checks, and the sponsored faucet. Verify the Devnet genesis hash and deployed program before enabling the public ticket. [Vercel setup](../web/README.md#public-devnet-preview-on-vercel) · [OrbitFlare documentation](https://docs.orbitflare.com/)
 
 ## Qwen
 

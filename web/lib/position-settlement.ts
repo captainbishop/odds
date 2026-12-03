@@ -14,7 +14,8 @@ import { positionReference } from "./review.ts";
 import type { ClosingMark, SettlementRegistry } from "./settlement-registry.ts";
 import type { ThesisRegistry } from "./thesis-registry.ts";
 import type { MarketDetail } from "./types.ts";
-import { broadcastTransfer, rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
+import { rpcOptions } from "./wallet-chain.ts";
+import { serverBroadcastTransfer as broadcastTransfer, serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain.ts";
 
 const sampleWindow = 15;
 const maxMarkAge = QUOTE_WINDOW - 6;
@@ -50,7 +51,7 @@ function fresh(sample: ClosingMark, chainTime: number) {
 async function chainClock(slot?: bigint) {
   const current = slot ?? await rpc.getSlot({ commitment }).send(rpcOptions());
   const timestamp = await rpc.getBlockTime(current).send(rpcOptions());
-  if (timestamp === null) throw new Error("Localnet clock unavailable.");
+  if (timestamp === null) throw new Error("Solana clock unavailable.");
   return Number(timestamp);
 }
 

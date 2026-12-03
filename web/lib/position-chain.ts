@@ -11,18 +11,18 @@ import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval }
 import { isScenarioMarket, scenarioFallback, scenarioIdentity } from "./scenario";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, TriggerLevels } from "./position-protocol";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
-import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
+import { broadcastTransfer, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
+import { positionProgram as program, positionScenariosEnabled, positionThesisExitsEnabled, positionTriggersEnabled } from "./position-network";
 import { readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
 import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store";
 
-const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
-const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
-export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
-export const localScenariosEnabled = localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS === "1";
-export const localThesisExitsEnabled = localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS === "1";
+const legacyProgram = walletScope === "localnet" ? process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM : undefined;
+export const localPositionsEnabled = Boolean(program);
+export const localScenariosEnabled = positionScenariosEnabled;
+export const localThesisExitsEnabled = positionThesisExitsEnabled;
 
 export function positionSupportsTriggers(position: LocalPosition) {
-  return localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_TPSL === "1" && position.terms.program === program;
+  return positionTriggersEnabled && position.terms.program === program;
 }
 
 function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
@@ -33,7 +33,7 @@ function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
 const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "contracts"] as const;
 
 export async function localTrader() {
-  if (!localPositionsEnabled) throw new Error("Position signing is available on the Localnet preview.");
+  if (!localPositionsEnabled) throw new Error("Position signing is unavailable on this network.");
   const keyPair = await readWallet(walletScope);
   return keyPair ? createSignerFromKeyPair(keyPair) : null;
 }
@@ -42,7 +42,7 @@ export async function requestLocalQuote(request: PositionQuoteRequest) {
   const response = await fetch("/api/local-position", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request), signal: AbortSignal.timeout(16_000) });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload) throw new Error(payload?.error ?? "The Localnet position service is unavailable.");
+  if (!response.ok || !payload) throw new Error(payload?.error ?? "The test position service is unavailable.");
   const quote = payload as PositionQuote;
   if (!keysOfRequest.every((key) => quote.terms?.[key] === request[key])) throw new Error("The quote does not match your draft.");
   if (quote.thesisExit?.thesis !== request.thesis) throw new Error("The quote does not match your thesis exit preference.");
@@ -55,7 +55,7 @@ export async function requestLocalQuote(request: PositionQuoteRequest) {
 
 async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds, thesisExit }: PositionQuote) {
   if (!localPositionsEnabled || terms.program !== program || new Set([terms.trader, terms.maker, terms.protector, terms.oracle]).size !== 4) {
-    throw new Error("Localnet returned unexpected position accounts.");
+    throw new Error("Solana returned unexpected position accounts.");
   }
   const scenario = isScenarioMarket(terms);
   const expectedDuration = Math.floor(((scenarioIdentity(terms.id)?.cutoff ?? 0) - Date.now()) / 1000) + scenarioFallback;
@@ -65,7 +65,7 @@ async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds, t
   if (!Number.isSafeInteger(terms.observed) || !Number.isSafeInteger(terms.expires) || !Number.isSafeInteger(reviewUntil) ||
       reviewUntil > Date.now() + QUOTE_WINDOW * 1000 || !Number.isInteger(termSeconds) || termSeconds < 45 || termSeconds > (scenario ? 370 * 86_400 : 900) ||
       terms.expires - terms.observed < termSeconds || terms.expires - terms.observed > termSeconds + QUOTE_WINDOW) {
-    throw new Error("Localnet returned invalid quote times.");
+    throw new Error("Solana returned invalid quote times.");
   }
   if (thesisExit && (!localThesisExitsEnabled || typeof thesisExit.thesis !== "string" || !thesisExit.thesis.trim() || thesisExit.thesis.length > thesisLimit ||
       !/^[a-f0-9]{64}$/.test(thesisExit.token) || !/^[a-f0-9-]{36}$/.test(thesisExit.revision) || !/^\d{1,15}$/.test(thesisExit.rent))) {
@@ -85,7 +85,7 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
   const { terms } = quote;
   if (Date.now() >= quote.reviewUntil) throw new Error("The venue quote expired. Review a fresh quote.");
   const [signer, genesis, transaction] = await Promise.all([localTrader(), verifiedGenesis(), verifiedOpening(quote)]);
-  if (!signer || signer.address !== terms.trader || genesis !== quote.genesis) throw new Error("The wallet or Localnet changed. Review again.");
+  if (!signer || signer.address !== terms.trader || genesis !== quote.genesis) throw new Error("The wallet or Solana network changed. Review again.");
   const lastValidBlockHeight = BigInt(terms.lastValidBlockHeight);
   const encoded = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
   const [height, balance, networkFee, rent, slot, exitRent] = await Promise.all([

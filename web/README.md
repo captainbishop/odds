@@ -50,6 +50,17 @@ Set `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` for the web app and settlement worke
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` after deploying scenario support. Run both Localnet workers for entry watches, delegated exits and automatic settlement of the two finalized source markets.
 
+## Public Devnet preview on Vercel
+
+Deploy the [Odds Position program](../contracts/README.md#verify-locally) to Solana Devnet. Fund three distinct Devnet test accounts for the maker, protector and oracle. Keep their signing keys on the position service. The faucet uses a separate sponsor key.
+
+1. Build the repository's Docker image for an always-on host. Pass `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` as a build argument. The container starts the position API and both workers. It checks the cluster, program and signer balances before serving.
+2. Attach a writable persistent disk for `ODDS_LOCAL_SETTLEMENT_DB`, and mount the private JSON files for `ODDS_LOCAL_POSITION_SIGNERS_FILE` and, for the faucet, `ODDS_FAUCET_KEYPAIR_FILE`. Use absolute paths readable by the container's Node user. Run one instance of the service on that disk.
+3. On the service, set `ODDS_DEVNET_RPC_URL` to the private OrbitFlare Devnet HTTPS endpoint, `ODDS_POSITION_ORIGIN` to the public Vercel HTTPS origin, and `ODDS_POSITION_SERVER_TOKEN` to a randomly generated secret of at least 32 characters. Set `ODDS_FAUCET_ORIGIN` to the same public origin if the sponsor faucet is enabled. Configure the model provider on the service if using thesis analysis.
+4. Import the GitHub repository in Vercel with `web` as its project root. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=devnet` and the same `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` address. Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1`, `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` and `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` to match the worker build. Use `ODDS_POSITION_SERVER_URL` for the service's HTTPS origin. Set the same `ODDS_POSITION_ORIGIN` and `ODDS_POSITION_SERVER_TOKEN` on Vercel.
+
+Vercel forwards position and faucet requests to the service. The browser retains the trader's key and verifies and signs on Devnet. The service uses OrbitFlare for its RPC calls and keeps the SQLite state across restarts. Verify one wallet-signed open and close on Devnet, then confirm a timed settlement and receipt after restarting the service.
+
 ## Checks
 
 ```sh

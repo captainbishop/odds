@@ -1,20 +1,23 @@
+import { forwardPositionRequest, positionAccess } from "../../../../lib/position-access";
 import { localCloseRequest, localPositionConfig } from "../../../../lib/position-server";
 import { positionAddress } from "../../../../lib/position-protocol";
 import { verifyPositionVault } from "../../../../lib/position-vault";
 import { thesisLimit } from "../../../../lib/position-thesis";
 import { gtaScenario, scenarioThesis } from "../../../../lib/scenario";
 import { thesisRegistry } from "../../../../lib/thesis-registry";
-import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "../../../../lib/wallet-chain";
+import { rpcOptions } from "../../../../lib/wallet-chain";
+import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "../../../../lib/server-wallet-chain";
 
 const headers = { "Cache-Control": "no-store" };
 const reply = (error: string, status: number) => Response.json({ error }, { status, headers });
 
 export async function POST(request: Request) {
+  const forwarded = await forwardPositionRequest(request, "/api/local-position/thesis", 4096);
+  if (forwarded) return forwarded;
+  const access = positionAccess(request);
+  if (access) return new Response(null, { status: access });
   const config = localPositionConfig();
-  const host = request.headers.get("host");
-  if (!config?.settlementDb || !host || !/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(host)) return new Response(null, { status: 404 });
-  const origin = request.headers.get("origin");
-  if (origin && origin !== "http://" + host.toLowerCase()) return new Response(null, { status: 403 });
+  if (!config?.settlementDb) return new Response(null, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return new Response(null, { status: 415 });
   if (Number(request.headers.get("content-length")) > 4096) return new Response(null, { status: 413 });
 
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
       if (terms.id === gtaScenario.id && thesis !== scenarioThesis) return reply("Use this scenario’s release window as your thesis.", 400);
       if ((terms.program !== config.program && terms.program !== config.legacyProgram) ||
           genesis !== await verifiedGenesis() || vault !== await positionAddress(terms)) {
-        return reply("This position belongs to a different Localnet deployment.", 409);
+        return reply("This position belongs to a different Solana deployment.", 409);
       }
       const { value, context } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
       const chainTime = await rpc.getBlockTime(context.slot).send(rpcOptions());

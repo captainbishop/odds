@@ -1,3 +1,5 @@
+import { forwardPositionRequest, positionAccess } from "../../../../lib/position-access";
+import { localWallet } from "../../../../lib/wallet-chain";
 import { isAddress } from "@solana/kit";
 import { FaucetError, faucetClaimed, faucetConfigured, faucetOriginAllowed, grantTestSol } from "../../../../lib/wallet-faucet";
 
@@ -6,6 +8,9 @@ const headers = { "Cache-Control": "no-store" };
 let nextAttempt = 0;
 
 export async function GET(request: Request) {
+  const forwarded = await forwardPositionRequest(request, "/api/wallet/faucet", 256);
+  if (forwarded) return forwarded;
+  if (!localWallet && process.env.ODDS_POSITION_ORIGIN && positionAccess(request)) return new Response(null, { status: 403 });
   const configured = faucetConfigured();
   const owner = new URL(request.url).searchParams.get("owner");
   if (!configured || owner === null) return Response.json({ configured }, { headers });
@@ -15,6 +20,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const forwarded = await forwardPositionRequest(request, "/api/wallet/faucet", 256);
+  if (forwarded) return forwarded;
+  if (!localWallet && process.env.ODDS_POSITION_ORIGIN && positionAccess(request)) return new Response(null, { status: 403 });
   if (!faucetConfigured()) return Response.json({ error: "The Odds faucet is unavailable." }, { status: 503, headers });
   if (!faucetOriginAllowed(request)) return Response.json({ error: "Open the faucet from Odds." }, { status: 403, headers });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return new Response(null, { status: 415 });

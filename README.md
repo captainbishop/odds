@@ -95,7 +95,7 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 | Kalshi and Polymarket | Market data, portfolio reads and orders submitted from connected accounts. Polymarket also supplies the paired deadlines for window trades. | [Market adapter](web/lib/markets.ts) · [Venue ticket](web/app/venue-ticket.tsx) · [Window matching](web/lib/scenario-market.ts) |
 | Publisher and official feeds | Headlines, article excerpts and source passages used by the agent | [News adapter](web/lib/news.ts) |
 | Groq and Qwen | Interpret story questions and assess reporting against watched theses when configured | [Agent model](web/lib/agent-model.ts) · [Thesis assessment](web/lib/position-thesis-agent.ts) |
-| Solana and OrbitFlare | Local validator for Odds positions. An optional server-side Devnet RPC override supports the sponsored faucet. | [Wallet setup](web/README.md#in-app-wallet) · [Integration notes](integrations/) |
+| Solana and OrbitFlare | Local validator for development. The Devnet position service can use an OrbitFlare endpoint for quotes, settlement and the faucet. | [Vercel setup](web/README.md#public-devnet-preview-on-vercel) · [Integration notes](integrations/) |
 
 ## How the contract works
 

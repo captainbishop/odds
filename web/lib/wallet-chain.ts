@@ -34,12 +34,12 @@ export function parseSol(input: string): bigint | null {
   return amount > 0n ? amount : null;
 }
 
-export async function verifiedGenesis() {
+export async function verifiedGenesis(client = walletRpc) {
   if (localWallet && typeof window !== "undefined" &&
       window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
     throw new Error("Open the local wallet from localhost.");
   }
-  const genesis = await rpc.getGenesisHash().send(rpcOptions());
+  const genesis = await client.getGenesisHash().send(rpcOptions());
   if (localWallet ? PUBLIC_GENESIS.has(genesis) : genesis !== DEVNET_GENESIS) {
     throw new Error("Solana returned an unexpected network. Wallet actions are paused.");
   }
@@ -102,8 +102,8 @@ export async function signTransfer(review: TransferReview) {
   return { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed) };
 }
 
-export async function broadcastTransfer(wire: Awaited<ReturnType<typeof signTransfer>>["wire"], expected: Signature) {
-  const actual = await rpc.sendTransaction(wire, {
+export async function broadcastTransfer(wire: Awaited<ReturnType<typeof signTransfer>>["wire"], expected: Signature, client = walletRpc) {
+  const actual = await client.sendTransaction(wire, {
     encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 2n,
   }).send(rpcOptions());
   if (actual !== expected) throw new Error("The network returned an unexpected signature.");

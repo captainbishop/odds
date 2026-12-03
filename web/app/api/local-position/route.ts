@@ -1,11 +1,13 @@
+import { forwardPositionRequest, positionAccess } from "../../../lib/position-access";
 import { localPositionConfig, localPositionRequest, PositionQuoteError, quoteLocalPosition } from "../../../lib/position-server";
 
 export async function POST(request: Request) {
+  const forwarded = await forwardPositionRequest(request, "/api/local-position", 2048);
+  if (forwarded) return forwarded;
+  const access = positionAccess(request);
+  if (access) return new Response(null, { status: access });
   const config = localPositionConfig();
-  const host = request.headers.get("host");
-  if (!config || !host || !/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(host)) return new Response(null, { status: 404 });
-  const origin = request.headers.get("origin");
-  if (origin && origin !== "http://" + host.toLowerCase()) return new Response(null, { status: 403 });
+  if (!config) return new Response(null, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return new Response(null, { status: 415 });
   if (Number(request.headers.get("content-length")) > 2048) return new Response(null, { status: 413 });
 
@@ -19,6 +21,6 @@ export async function POST(request: Request) {
     return Response.json(await quoteLocalPosition(input, config), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof PositionQuoteError) return Response.json({ error: error.message }, { status: 409 });
-    return Response.json({ error: "Localnet quoting is unavailable. Check the validator and funded signer configuration." }, { status: 503 });
+    return Response.json({ error: "The test position quote is unavailable." }, { status: 503 });
   }
 }

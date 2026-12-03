@@ -10,7 +10,7 @@ import type { EntryWatchReference } from "../lib/scenario";
 import { ScenarioEntryWatch, TestScenarioThesis } from "./scenario-tools";
 import { thesisLimit } from "../lib/position-thesis";
 import { positionReference } from "../lib/review";
-import { broadcastTransfer } from "../lib/wallet-chain";
+import { broadcastTransfer, walletNetwork } from "../lib/wallet-chain";
 import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
 import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
 import { cents } from "./display";
@@ -61,7 +61,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
     setBusy(true);
     setError("");
     void task().catch((cause: unknown) => setError(cause instanceof Error && cause.constructor === Error
-      ? cause.message : "The Localnet request failed. Try again.")).finally(() => { action.current = false; setBusy(false); });
+      ? cause.message : "The Solana request failed. Try again.")).finally(() => { action.current = false; setBusy(false); });
   }
 
   function prepare(amount = contracts, watch = entryWatch) {
@@ -69,7 +69,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
     if (!side || (!watch && !canQuote) || !rulesVersion || pending) return;
     run(async () => {
       const signer = await localTrader();
-      if (!signer) throw new Error("Create a Localnet wallet from Wallet to continue.");
+      if (!signer) throw new Error("Create a test wallet from Wallet to continue.");
       setQuote(await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
         trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch }));
     });
@@ -96,21 +96,21 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now, en
     });
   }
 
-  return <section className="local-position" aria-label={scenario ? "Open Localnet scenario position" : "Open protected Localnet position"}>
+  return <section className="local-position" aria-label={scenario ? "Open scenario position" : "Open protected position"}>
     {detail.scenario && detail.rulesVersion && onWatchDraft && <ScenarioEntryWatch window={detail.scenario} marketId={detail.market.id}
       rulesVersion={detail.rulesVersion} reviewDisabled={busy || pending || Boolean(active)} onReview={(size, watch) => {
       onWatchDraft(size, watch);
       prepare(size, watch);
     }}/>}
     <button className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending}>
-      {busy ? "Checking Localnet…" : entryWatch ? "Review watched entry" : "Review order"}
+      {busy ? "Checking Solana…" : entryWatch ? "Review watched entry" : "Review order"}
     </button>
-    {active && amounts && <PositionReviewDialog market={detail.market} mode="Localnet test position" busy={busy} close={dismiss}>
+    {active && amounts && <PositionReviewDialog market={detail.market} mode={walletNetwork + " test position"} busy={busy} close={dismiss}>
       {localScenariosEnabled && !scenario && detail.market.venue === "Polymarket" && detail.market.outcome === "Yes" &&
         !detail.marketClosed && active.terms.side === "up" &&
         <ScenarioSuggestion id={active.terms.id} rules={active.terms.rulesVersion} contracts={active.terms.contracts}
           currentEntry={seconds ? active.terms.entry / 10_000 : null} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
-      <dl className="ticket perp-breakdown" aria-label="Localnet position quote">
+      <dl className="ticket perp-breakdown" aria-label="Test position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} contracts</dd></div>
         <div><dt>Quoted entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>

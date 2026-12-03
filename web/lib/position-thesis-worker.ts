@@ -6,7 +6,8 @@ import { readNews, readScenarioNews } from "./news.ts";
 import { assessPositionThesis } from "./position-thesis-agent.ts";
 import { verifyPositionVault } from "./position-vault.ts";
 import type { ThesisRegistry } from "./thesis-registry.ts";
-import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
+import { rpcOptions } from "./wallet-chain.ts";
+import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain.ts";
 
 const commitment = "confirmed" as const;
 const unavailable = { state: "unavailable" as const, alert: null, fingerprint: null };

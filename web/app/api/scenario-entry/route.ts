@@ -1,3 +1,4 @@
+import { forwardPositionRequest, positionAccess } from "../../../lib/position-access";
 import { localPositionConfig } from "../../../lib/local-position-config";
 import { entryRegistry, entryWatchInput } from "../../../lib/scenario-entry";
 import { gtaScenario, scenarioIdentity } from "../../../lib/scenario";
@@ -7,11 +8,12 @@ import { createHash } from "node:crypto";
 const headers = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
+  const forwarded = await forwardPositionRequest(request, "/api/scenario-entry", 1024);
+  if (forwarded) return forwarded;
+  const access = positionAccess(request);
+  if (access) return new Response(null, { status: access });
   const config = localPositionConfig();
-  const host = request.headers.get("host");
-  if (!config?.scenarios || !config.settlementDb || !host || !/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(host)) return new Response(null, { status: 404 });
-  const origin = request.headers.get("origin");
-  if (origin && origin !== "http://" + host.toLowerCase()) return new Response(null, { status: 403 });
+  if (!config?.scenarios || !config.settlementDb) return new Response(null, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return new Response(null, { status: 415 });
   if (Number(request.headers.get("content-length")) > 1024) return new Response(null, { status: 413 });
   let input: { token?: unknown; action?: unknown; watch?: unknown; marketId?: unknown; rulesVersion?: unknown } | null;

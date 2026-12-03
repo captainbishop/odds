@@ -7,7 +7,8 @@ import { gtaScenario, isScenarioMarket, scenarioFallback, scenarioThesis } from 
 import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
-import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
+import { rpcOptions, walletNetwork } from "./wallet-chain";
+import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain";
 import { localPositionConfig, readPositionSigners } from "./local-position-config";
 import { settlementRegistry } from "./settlement-registry";
 import { observePositionMark } from "./position-settlement";
@@ -48,7 +49,7 @@ export function localCloseRequest(value: unknown): CloseRequest | null {
 
 export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<CloseQuote> {
   if ((terms.program !== config.program && terms.program !== config.legacyProgram) || await verifiedGenesis() !== genesis) {
-    throw new PositionQuoteError("This position belongs to a different Localnet deployment.");
+    throw new PositionQuoteError("This position belongs to a different Solana deployment.");
   }
   const { value } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
   if (!value || (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
@@ -60,7 +61,7 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
   if (oracle.address !== terms.oracle) throw new PositionQuoteError("The position’s original oracle is unavailable.");
   const { context, value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions());
   const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions());
-  if (blockTime === null) throw new PositionQuoteError("Localnet has not reported its clock yet.");
+  if (blockTime === null) throw new PositionQuoteError("Solana has not reported its clock yet.");
   const now = Number(blockTime);
   const wall = Date.now();
   const sample = observePositionMark(terms, detail, now, wall);
@@ -96,7 +97,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   const { program, signers, settlementDb } = config;
   const scenario = isScenarioMarket(request);
   if (scenario && (!config.scenarios || !settlementDb || request.side !== "up")) {
-    throw new PositionQuoteError("The funded scenario is available as a long on the configured Localnet preview.");
+    throw new PositionQuoteError("The funded scenario is available as a long on the configured test network.");
   }
   if (request.id === gtaScenario.id && thesis && thesis !== scenarioThesis) throw new PositionQuoteError("Review the scenario’s exact release condition.");
   if (entryWatch && (!scenario || !settlementDb)) throw new PositionQuoteError("The entry watch is unavailable.");
@@ -110,13 +111,13 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
     rpc.getSlot({ commitment: "confirmed" }).send(rpcOptions()),
     thesis ? rpc.getMinimumBalanceForRentExemption(THESIS_EXIT_SIZE).send(rpcOptions()) : 0n,
   ]);
-  if (!deployment.value?.executable) throw new PositionQuoteError("The Odds program is unavailable on Localnet.");
+  if (!deployment.value?.executable) throw new PositionQuoteError("The Odds program is unavailable on " + walletNetwork + ".");
   if (!detail?.rules || detail.market.id !== request.id || detail.market.venue !== request.venue || detail.market.outcome !== request.outcome ||
       createHash("sha256").update(detail.rules).digest("hex") !== request.rulesVersion) {
     throw new PositionQuoteError("The outcome or venue rules changed. Refresh the market before reviewing again.");
   }
   const chainTime = await rpc.getBlockTime(slot).send(rpcOptions());
-  if (chainTime === null) throw new PositionQuoteError("Localnet has not reported its clock yet.");
+  if (chainTime === null) throw new PositionQuoteError("Solana has not reported its clock yet.");
   const wallTime = Date.now();
   const depth = reviewDepth(detail.book, request.side, request.contracts, wallTime);
   if (!detail.book || depth.status !== "ready" || (scenario && (!detail.book.bids.length ||
@@ -147,7 +148,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
     throw new PositionQuoteError("The quote is too old or the market is about to close. Try another quote or market.");
   }
   if (new Set([request.trader, maker.address, protector.address, oracle.address]).size !== 4) {
-    throw new PositionQuoteError("Localnet needs four distinct position signers.");
+    throw new PositionQuoteError("Odds needs four distinct position signers.");
   }
   const terms: PositionTerms = { ...request, program, maker: maker.address, protector: protector.address, oracle: oracle.address,
     nonce: randomBytes(8).readBigUInt64LE().toString(), entry: Math.round(depth.average * 10_000), observed, expires,
@@ -167,7 +168,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   const amounts = openingCollateral(terms.entry, terms.side, terms.contracts, scenario);
   const [traderBalance, makerBalance, protectionBalance] = balances.value.map((account) => account?.lamports ?? 0n);
   if (traderBalance < amounts.trader + rent + exitRent + fee.value) throw new PositionQuoteError("Add test SOL to cover your deposit, vault rent, and network fee.");
-  if (makerBalance < amounts.maker || protectionBalance < amounts.protection) throw new PositionQuoteError("The Localnet maker or protection account needs test SOL.");
+  if (makerBalance < amounts.maker || protectionBalance < amounts.protection) throw new PositionQuoteError("The maker or protection account needs test SOL.");
   const signed = await partiallySignTransaction([maker.keyPair, protector.keyPair, oracle.keyPair], transaction);
   if (config.settlementDb) {
     const registry = settlementRegistry(config.settlementDb);

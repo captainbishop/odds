@@ -2,6 +2,7 @@ import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/k
 import type { PositionQuote, PositionTriggers, ThesisExitApproval, TriggerKind, PositionTerms } from "./position-protocol";
 import type { KalshiKeyConnection } from "./venue-connection";
 import type { ScenarioResult } from "./types";
+import { walletScope } from "./wallet-chain.ts";
 
 export type PendingTransfer = { signature: Signature; genesis: string; lastValidBlockHeight: bigint };
 
@@ -97,7 +98,7 @@ export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
   closeSignature?: Signature;
 } & PositionStatus;
 
-const positionKey = (owner: string) => "positions:localnet:" + owner;
+const positionKey = (owner: string) => "positions:" + walletScope + ":" + owner;
 
 export async function readLocalPositions(owner: string) {
   return await storeValue<LocalPosition[]>(positionKey(owner)) ?? [];

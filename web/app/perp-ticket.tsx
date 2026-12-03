@@ -7,6 +7,7 @@ import { localnetReviewLink } from "../lib/position-intent";
 import { isScenarioMarket } from "../lib/scenario";
 import type { EntryWatchReference } from "../lib/scenario";
 import { localPositionsEnabled, localScenariosEnabled } from "../lib/position-chain";
+import { walletNetwork } from "../lib/wallet-chain";
 import { openingCollateral, positionProtection } from "../lib/position-protocol";
 import { reviewDepth } from "../lib/review";
 import type { MarketDetail } from "../lib/types";
@@ -71,7 +72,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
 
   return <div className="perp-ticket" data-direction={side ?? undefined}>
     {accountTabs}
-    <div className="perp-heading"><h2>{scenario ? "Scenario order" : "Order ticket"}</h2><span>{funded ? "Localnet" : "Preview"}</span></div>
+    <div className="perp-heading"><h2>{scenario ? "Scenario order" : "Order ticket"}</h2><span>{funded ? walletNetwork : "Preview"}</span></div>
     <p className="fine perp-outcome"><strong>{detail.market.outcome}</strong> · {detail.market.venue}</p>
 
     {!scenario && <div className="perp-side" role="group" aria-label="Position direction">
@@ -129,7 +130,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
 
     {funded ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}
       entryWatch={entryWatch} onWatchDraft={(amount, watch) => { setSize(String(amount)); setEntryWatch(watch); }}/>
-      : scenario ? <p className="fine">Funded scenario orders are available on the Localnet preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
+      : scenario ? <p className="fine">Funded scenario orders are unavailable in this preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
         if (side && entry !== null && terms) setReview({ side, contracts, entry });
       }}>Review order</button>}
     {review && !scenario && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
