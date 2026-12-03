@@ -10,10 +10,12 @@ import type { PositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
 import { useLocal } from "./use-odds";
 import { compareHeadlineToPortfolio, portfolioQuestion } from "../lib/portfolio-agent";
+import { parseCopyToken } from "../lib/copy-fill";
+import type { CopyDraft } from "../lib/copy-fill";
 
 type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source"> };
 type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string } |
-  { kind: "scenario"; value?: { id: string; title: string } };
+  { kind: "scenario"; value?: { id: string; title: string } } | { kind: "copy"; value: CopyDraft; interpreted?: true };
 type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
 const emptyHistory: Conversation[] = [];
@@ -57,6 +59,9 @@ export function useAgentChat(polyWallet: string) {
         ? { ...item, turns: item.turns.map((entry) => entry.id === turn.id ? { ...entry, ...change } : entry) } : item));
     }
 
+    const intent = positionIntent("@Odds " + turn.text);
+    const sharedFill = parseCopyToken(turn.text);
+
     if (/\b(?:trade|find|build|price)\s+(?:a|this|the)\s+(?:scenario|window trade)\b/i.test(turn.text)) {
       const market = turn.context.market;
       if (market?.venue !== "Polymarket") {
@@ -82,29 +87,22 @@ export function useAgentChat(polyWallet: string) {
       }
       return;
     }
-    const intent = positionIntent("@Odds " + turn.text);
-    if (intent?.kind === "copy") {
-      update({ reply: { kind: "message", value: "Copy trading starts from a verified fill that the trader shares. Once fill sharing is available, you’ll review a fresh quote and choose your own size before signing." } });
-      return;
-    }
-    if (intent?.kind === "review") {
-      const market = turn.context.market;
-      update({ reply: market
-        ? { kind: "draft", value: { market, side: intent.side, contracts: intent.contracts } }
-        : { kind: "message", value: "Choose the market you want to trade, then ask me to prepare the position again." } });
-      return;
-    }
-
     setPending((items) => [...items, turn.id]);
     update({ error: undefined });
     const currentPortfolio = portfolioRevision.current;
     const previousTurns = history.find(({ id }) => id === chatId)?.turns ?? [];
     const index = previousTurns.findIndex(({ id }) => id === turn.id);
-    const previousTurn = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse().find(({ context, text, reply }) =>
+    const recent = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse();
+    const previousTurn = recent.find(({ context, text, reply }) =>
       context.story?.url === turn.context.story?.url && context.market?.id === turn.context.market?.id &&
       context.market?.venue === turn.context.market?.venue && (wantsMarketLookup(text) || (reply?.kind === "answer" && reply.value.marketLookup)));
     const previousQuery = previousTurn?.reply?.kind === "answer" ? previousTurn.reply.value.marketLookup?.query : undefined;
     const previousLookup = previousQuery ? "Find markets for " + previousQuery : previousTurn?.text;
+    const recentFills = [...new Set(recent.flatMap(({ text }) => {
+      const fill = parseCopyToken(text);
+      return fill ? [fill.token] : [];
+    }))];
+    const token = sharedFill?.token ?? (recentFills.length === 1 ? recentFills[0] : "");
     try {
       if (portfolioQuestion.test(turn.text)) {
         const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story);
@@ -116,7 +114,7 @@ export function useAgentChat(polyWallet: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
-          headline: turn.context.story?.title, previousLookup,
+          headline: turn.context.story?.title, previousLookup, routeTrade: true, sharedFill: Boolean(token), previousUser: recent[0]?.text,
         }),
         signal: AbortSignal.timeout(20_000),
       });
@@ -125,7 +123,18 @@ export function useAgentChat(polyWallet: string) {
         update({ error: typeof payload?.error === "string" ? payload.error : "Odds couldn’t answer right now." });
         return;
       }
-      update({ reply: { kind: "answer", value: payload as AgentReply }, error: undefined });
+      const { tradeIntent } = payload as AgentReply;
+      if (tradeIntent?.kind === "copy") {
+        update({ reply: { kind: "copy", value: { token, budget: tradeIntent.budget, drift: tradeIntent.drift }, interpreted: true } });
+      } else if (tradeIntent?.kind === "draft") {
+        const market = turn.context.market;
+        update({ reply: market ? { kind: "draft", value: { market, side: tradeIntent.side, contracts: tradeIntent.contracts } }
+          : { kind: "message", value: "Choose the exact market you want to trade, then ask me to prepare the order again." } });
+      } else if (sharedFill || (intent?.kind === "copy" && response.headers.get("X-Odds-Trade-Intent") === "unavailable")) {
+        update({ reply: { kind: "copy", value: { token: sharedFill?.token ?? "" } } });
+      } else {
+        update({ reply: { kind: "answer", value: payload as AgentReply }, error: undefined });
+      }
     } catch {
       update({ error: "Odds couldn’t answer right now." });
     } finally {

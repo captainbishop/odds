@@ -69,6 +69,12 @@ In a market or agent draft, choose **Polymarket** or **Kalshi** in the order tic
 
 The trade journey was checked against venue response fixtures. Funded live-account execution still needs verification.
 
+### Copy a verified Odds fill
+
+Use **Share verified fill** on an open Odds position. Open the link in another browser or ask the Agent in your own words to follow the shared position. Qwen reads the margin budget and price tolerance you specify. Odds verifies the opening transaction, rules and vault, then sizes the copy against live venue depth. The source size and remaining term cap the copy. Review your entry, protection threshold and total wallet cost before signing.
+
+The follower signs a separate Odds position with test SOL. Two-wallet signing was verified on Devnet using live Kalshi reference prices. [Copy transaction](https://explorer.solana.com/tx/3znXJuNY8XeR5YzQiGYinAWRvYd8xNuxrTPQ7Dd8nttxm9WXT3pZJRZ9csHvVocoWXBiYzmSsNPmuYJVrSsCy8H4?cluster=devnet)
+
 ## Remaining surfaces
 
-Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Public Devnet position signing is pending.
+Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. The hosted Devnet preview still needs a [position service](../web/README.md#public-devnet-preview-on-vercel).

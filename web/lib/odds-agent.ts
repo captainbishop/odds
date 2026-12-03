@@ -2,6 +2,7 @@ import { findVolumeRush, reviewDepth } from "./review.ts";
 import type { MarketBrief, MarketDetail, Story } from "./types.ts";
 import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 import type { QwenProvider } from "./agent-model.ts";
+import type { AgentTradeIntent } from "./agent-trade-intent.ts";
 
 export type AgentReply = {
   title: string;
@@ -13,6 +14,7 @@ export type AgentReply = {
   explanationEngine?: "qwen";
   storyAnalysis?: "qwen" | "unavailable" | "insufficient";
   storyAnalysisProvider?: QwenProvider;
+  tradeIntent?: AgentTradeIntent;
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);
 

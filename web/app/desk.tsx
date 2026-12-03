@@ -13,6 +13,9 @@ import { marketRef } from "../lib/community";
 import type { Draft, MarketRef, Post } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { previewContracts } from "../lib/position-intent";
+import { parseCopyToken } from "../lib/copy-fill";
+import type { CopyDraft } from "../lib/copy-fill";
+import { CopyTicket } from "./copy-ticket";
 import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
@@ -244,9 +247,18 @@ export function Desk() {
   const replyEditor = useRef<ReplyEditor>(null);
   const [walletOpen, setWalletOpen] = useState(false);
   const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
+  const [copyDraft, setCopyDraft] = useState<CopyDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const polyAccount = usePolyAccount();
   const privateChat = useAgentChat(polyAccount?.address ?? polyWallet);
+  useEffect(() => {
+    if (!window.location.hash.startsWith("#fill=")) return;
+    const fill = parseCopyToken(window.location.hash);
+    if (fill) {
+      setCopyDraft({ token: fill.token });
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }, []);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const headlines = useRemote<Feed>("/api/feed?section=headlines", 45_000, newsRevision);
@@ -337,10 +349,12 @@ export function Desk() {
   async function ask(post: Post) {
     setAsking((items) => [...items, post.id]);
     try {
+      const source = posts.find(({ id }) => id === post.replyTo);
       const response = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title }),
+        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
+          routeTrade: true, sharedFill: Boolean(parseCopyToken(post.body) ?? parseCopyToken(source?.body ?? "")) }),
       });
       if (!response.ok) return;
       const agent: AgentReply = await response.json();
@@ -412,12 +426,24 @@ export function Desk() {
   });
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={headlines.received ?? Date.parse(story.publishedAt)}
     {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
-  const postRow = (post: Post) => <PostRow key={post.id} post={post} now={headlines.received ?? Date.parse(post.createdAt)}
+  const postRow = (post: Post) => {
+    const copied = parseCopyToken(post.body);
+    const action = post.agent?.tradeIntent;
+    const parentFill = action?.kind === "copy" && parseCopyToken(posts.find(({ id }) => id === post.replyTo)?.body ?? "");
+    return <PostRow key={post.id} post={post} now={headlines.received ?? Date.parse(post.createdAt)}
     liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} openMarket={open}
     thread={post.id === postId ? () => replyEditor.current?.focus() : () => openPost(post)}
     askOdds={post.id === postId ? () => replyEditor.current?.focus(true) : undefined}>
+    {action?.kind === "copy" ? <button type="button" className="text-button" onClick={() => setCopyDraft({
+      token: copied?.token ?? (parentFill || null)?.token ?? "", budget: action.budget, drift: action.drift,
+    })}>Review verified fill</button> : copied && <button type="button" className="text-button"
+      onClick={() => setCopyDraft({ token: copied.token })}>Review shared fill</button>}
+    {action?.kind === "draft" && post.market && <button type="button" className="text-button" onClick={() => {
+      if (post.market) setPositionDraft({ market: post.market, side: action.side, contracts: action.contracts });
+    }}>Review position</button>}
     {mentionsOdds(post.body) && <AgentThreadReply post={post} asking={asking.includes(post.id)} retry={() => { void ask(post); }}/>}
-  </PostRow>;
+    </PostRow>;
+  };
 
   const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
     onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
@@ -471,7 +497,7 @@ export function Desk() {
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Profile")} onOpen={open}
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
-      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft}/> : showingCatalog ? <>
+      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
@@ -535,7 +561,9 @@ export function Desk() {
     </aside>}
     </>}
     {composer && <Composer key={composer.market?.id ?? "new"}
-      request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft}/>}
+      request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/>}
+    {copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
+      onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
     {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)}
       watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch}/>}
     {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}

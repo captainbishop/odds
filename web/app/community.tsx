@@ -7,6 +7,9 @@ import { marketRef, validateDraft } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import { mentionsOdds } from "../lib/odds-agent";
 import { positionIntent } from "../lib/position-intent";
+import { parseCopyToken } from "../lib/copy-fill";
+import type { CopyDraft } from "../lib/copy-fill";
+import type { AgentTradeIntent } from "../lib/agent-trade-intent";
 import type { AgentReply } from "../lib/odds-agent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Draft, MarketRef, Post, PostContext, PostType } from "../lib/community";
@@ -22,9 +25,10 @@ export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketR
 const types: PostType[] = ["Post", "Forecast", "Bet"];
 const tagOdds = (body: string) => mentionsOdds(body) ? body : (body.trimEnd() ? body.trimEnd() + " " : "") + "@Odds ";
 
-export function Composer({ request, markets, close, submit, reviewPosition }: {
+export function Composer({ request, markets, close, submit, reviewPosition, reviewCopy }: {
   request: ComposeRequest; markets: Market[]; close: () => void; submit: (draft: Draft) => void;
   reviewPosition: (draft: PositionDraft) => void;
+  reviewCopy: (draft: CopyDraft) => void;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const postText = useRef<HTMLTextAreaElement>(null);
@@ -35,6 +39,8 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
   const [side, setSide] = useState<"yes" | "no">("yes");
   const [entry, setEntry] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkLock = useRef(false);
   const choices = new Map<string, MarketChoice>(markets.map((item) => [marketKey(item), item]));
   for (const pinned of [request.market, market]) {
     if (pinned && !choices.has(marketKey(pinned))) choices.set(marketKey(pinned), pinned);
@@ -43,24 +49,12 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
     ? "/api/market?" + new URLSearchParams({ venue: market.venue, id: market.id })
     : null, 60_000);
   const rulesVersion = detail.error ? undefined : detail.value?.rulesVersion;
-  const intent = type === "Post" ? positionIntent(body) : null;
+  const tagged = type === "Post" && mentionsOdds(body);
 
   useEffect(() => { panel.current?.showModal(); postText.current?.focus(); }, []);
-  function publish(event: FormEvent<HTMLFormElement>) {
+  async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (intent) {
-      if (intent.kind === "copy") {
-        setError("Copying requires a verified fill attached to the post. You can ask to review a new position for this market.");
-        return;
-      }
-      if (!market) {
-        setError("Attach the market you want to trade.");
-        return;
-      }
-      panel.current?.close();
-      reviewPosition({ market: marketRef(market), side: intent.side, contracts: intent.contracts });
-      return;
-    }
+    if (checkLock.current) return;
     const attachment = market && type !== "Post" ? {
       market: marketRef(market), rulesVersion,
       ...(type === "Forecast" ? { probability: probability === "" ? undefined : Number(probability) }
@@ -71,6 +65,40 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
     };
     const problem = validateDraft(draft);
     if (problem) { setError(problem); return; }
+    if (tagged) {
+      checkLock.current = true;
+      setChecking(true);
+      setError(null);
+      try {
+        const fill = parseCopyToken(draft.body);
+        const response = await fetch("/api/agent", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: draft.body, market, routeTrade: true, intentOnly: true, sharedFill: Boolean(fill) }),
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) throw new Error();
+        const result: { available: boolean; intent: AgentTradeIntent | null } = await response.json();
+        if (!panel.current?.open) return;
+        if (result.intent?.kind === "copy") {
+          panel.current.close();
+          reviewCopy({ token: fill?.token ?? "", budget: result.intent.budget, drift: result.intent.drift });
+          return;
+        }
+        if (result.intent?.kind === "draft") {
+          if (!market) { setError("Attach the market you want to trade."); return; }
+          panel.current.close();
+          reviewPosition({ market: marketRef(market), side: result.intent.side, contracts: result.intent.contracts });
+          return;
+        }
+        if (!result.available && positionIntent(draft.body)) {
+          setError("Odds couldn’t interpret this trade request. You can use the order ticket or Copy a fill in Agent.");
+          return;
+        }
+      } catch {
+        if (panel.current?.open) setError("Odds couldn’t check this request. Try again.");
+        return;
+      } finally { checkLock.current = false; setChecking(false); }
+    }
     submit(draft);
     panel.current?.close();
   }
@@ -115,7 +143,7 @@ export function Composer({ request, markets, close, submit, reviewPosition }: {
           else setError("Leave room for @Odds.");
           postText.current?.focus();
         }}>@Odds</button>
-        <button className="primary-button" type="submit">{intent ? (intent.kind === "copy" ? "Check receipt" : "Review position")
+        <button className="primary-button" type="submit" disabled={checking}>{checking ? "Checking…" : tagged ? "Ask Odds"
           : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Share bet" : "Post"}</button>
       </div>
     </form>

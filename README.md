@@ -55,6 +55,7 @@ The funded reserve covers the part of a protected position’s adverse price mov
 | News and social | Follow publishers, read stories or publisher excerpts, reply in threads, and post a view, forecast or self-reported bet. |
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |
+| Verified fill copying | Share an open Odds position. Ask the Agent to follow it in your own words. Odds sizes the copy against live venue depth using your margin and price limits. [Copy a fill](docs/x-interface.md#copy-a-verified-odds-fill) |
 | Protected positions | Open bounded long or short exposure to a market outcome on Localnet. Set TP/SL, close manually, track the funded reserve or claim a refund after a missed settlement window. |
 | Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Watch a price limit, test event dates, and review one funded Localnet order. |
 | Thesis monitoring | Watch a position’s premise for new reporting. An opening signature can grant Odds permission to close that position on qualifying evidence. Revoke the grant while the position is open. |

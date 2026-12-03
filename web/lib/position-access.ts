@@ -31,7 +31,7 @@ export function positionAccess(request: Request) {
   return bearerMatches(request, key) ? null : 403;
 }
 
-type Route = "/api/local-position" | "/api/local-position/close" | "/api/local-position/triggers" | "/api/local-position/thesis" | "/api/scenario-entry" | "/api/wallet/faucet";
+type Route = "/api/local-position" | "/api/local-position/close" | "/api/local-position/copy" | "/api/local-position/triggers" | "/api/local-position/thesis" | "/api/scenario-entry" | "/api/wallet/faucet";
 const cache = { "Cache-Control": "private, no-store" };
 
 export async function forwardPositionRequest(request: Request, route: Route, maxBody = 4096): Promise<Response | null> {

@@ -8,11 +8,13 @@ import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuest
 import { readMarketBriefs, signalFocus } from "../../../lib/market-briefs";
 import { diverseBriefs, signalLabels } from "../../../lib/types";
 import { readStoryAnalysis, storyAnalysisReply } from "../../../lib/story-thesis";
+import { interpretTradeIntent } from "../../../lib/agent-trade-intent";
 
 export async function POST(request: Request) {
   const deadline = Date.now() + 17_000;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
-    story?: unknown; headline?: unknown; previousLookup?: unknown } | null = null;
+    story?: unknown; headline?: unknown; previousLookup?: unknown; routeTrade?: unknown; intentOnly?: unknown;
+    sharedFill?: unknown; previousUser?: unknown } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
     if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
@@ -31,7 +33,17 @@ export async function POST(request: Request) {
   const { id, venue } = input?.market ?? {};
   const hasMarket = typeof id === "string" && id.length <= 160 && (venue === "Kalshi" || venue === "Polymarket");
   const topic = explanationQuestion(prompt);
-  const headers = { "Cache-Control": "no-store" };
+  const headers: Record<string, string> = { "Cache-Control": "no-store" };
+  if (input?.routeTrade === true) {
+    const classified = await interpretTradeIntent(prompt, { attachedMarket: hasMarket, sharedFill: input.sharedFill === true,
+      previousUser: typeof input.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined }, 5_000);
+    headers["X-Odds-Trade-Intent"] = classified.available ? "qwen" : "unavailable";
+    if (input.intentOnly === true) return Response.json(classified, { headers });
+    if (classified.intent) return Response.json({
+      title: classified.intent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
+      points: [], evidence: [], tradeIntent: classified.intent,
+    }, { headers });
+  }
   if (topic === "funded protection") {
     const reply = { title: "What funded protection covers", points: [], evidence: [
       { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" },

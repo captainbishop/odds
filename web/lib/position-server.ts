@@ -15,6 +15,8 @@ import { observePositionMark } from "./position-settlement";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
 import { thesisRegistry } from "./thesis-registry";
 import { verifyPositionVault } from "./position-vault";
+import { copySize } from "./copy-fill";
+import type { CopyLimits } from "./copy-fill";
 
 export { localPositionConfig };
 
@@ -93,7 +95,8 @@ export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequ
   finally { registry.close(); }
 }
 
-export async function quoteLocalPosition({ thesis, entryWatch, ...request }: PositionQuoteRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {
+export async function quoteLocalPosition({ thesis, entryWatch, ...request }: PositionQuoteRequest,
+  config: NonNullable<ReturnType<typeof localPositionConfig>>, copy?: CopyLimits): Promise<PositionQuote> {
   const { program, signers, settlementDb } = config;
   const scenario = isScenarioMarket(request);
   if (scenario && (!config.scenarios || !settlementDb || request.side !== "up")) {
@@ -119,6 +122,10 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   const chainTime = await rpc.getBlockTime(slot).send(rpcOptions());
   if (chainTime === null) throw new PositionQuoteError("Solana has not reported its clock yet.");
   const wallTime = Date.now();
+  if (copy) {
+    request.contracts = copySize(detail.book, request.side, wallTime, copy);
+    if (!request.contracts) throw new PositionQuoteError("The live book can’t fill one contract within your budget and entry limit.");
+  }
   const depth = reviewDepth(detail.book, request.side, request.contracts, wallTime);
   if (!detail.book || depth.status !== "ready" || (scenario && (!detail.book.bids.length ||
       detail.book.bids[0].price >= detail.book.asks[0].price))) throw new PositionQuoteError("The venue must return fresh depth for this size.");
@@ -128,7 +135,8 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   // Localnet may resume a ledger whose clock is behind the live reference venue.
   const observed = now - age;
   const remaining = detail.market.closeAt ? Math.floor((Date.parse(detail.market.closeAt) - wallTime) / 1000) : Infinity;
-  const termSeconds = scenario && remaining >= 45 ? remaining + scenarioFallback : Math.min(15 * 60, remaining);
+  const termSeconds = scenario && remaining >= 45 ? remaining + scenarioFallback
+    : Math.min(15 * 60, remaining, copy ? copy.expires - now : Infinity);
   const expires = now + termSeconds;
   let reviewUntil = bookTime + (QUOTE_WINDOW - 2) * 1000;
   if (entryWatch && settlementDb) {
@@ -183,6 +191,6 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
       }
     } finally { registry.close(); }
   }
-  return { terms, vault, genesis, thesisExit, worstFill: scenario ? Math.round(depth.limit * 10_000) : undefined, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
+  return { terms, vault, genesis, thesisExit, worstFill: scenario || copy ? Math.round(depth.limit * 10_000) : undefined, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
     wire: getBase64EncodedWireTransaction(signed) };
 }

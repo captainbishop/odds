@@ -1,0 +1,5 @@
+.copy-fields { display: grid; gap: 12px; }
+.copy-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.copy-fields input { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; }
+.copy-fields > button { justify-self: start; }
+.copy-fill-share { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }

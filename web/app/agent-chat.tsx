@@ -6,6 +6,7 @@ import { marketRef } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import { portfolioQuestion } from "../lib/portfolio-agent";
 import type { PositionDraft } from "../lib/position-intent";
+import type { CopyDraft } from "../lib/copy-fill";
 import type { Market } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { OddsAnswer } from "./community";
@@ -15,8 +16,8 @@ import type { useAgentChat } from "./use-agent-chat";
 
 const suggestions = ["Find a window trade", "What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
 
-export function AgentChat({ chat, markets, reviewPosition }: {
-  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void;
+export function AgentChat({ chat, markets, reviewPosition, reviewCopy }: {
+  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void; reviewCopy: (draft: CopyDraft) => void;
 }) {
   const [input, setInput] = useState("");
   const log = useRef<HTMLDivElement>(null);
@@ -56,6 +57,7 @@ export function AgentChat({ chat, markets, reviewPosition }: {
             ))}
           </div>
         </details>}
+        <button className="text-button" type="button" onClick={() => reviewCopy({ token: "" })}>Copy a fill</button>
         <button className="icon-button" type="button" aria-label="New chat" title="New chat" onClick={() => { chat.start(); setInput(""); prompt.current?.focus(); }}><Plus size={22}/></button>
       </div>
     </div></header>
@@ -90,7 +92,14 @@ export function AgentChat({ chat, markets, reviewPosition }: {
                   <button type="button" className="primary-button" onClick={() => {
                     if (turn.reply?.kind === "draft") reviewPosition(turn.reply.value);
                   }}>Review position</button></>
-                : turn.reply?.kind === "message" ? <p>{turn.reply.value}</p>
+                : turn.reply?.kind === "copy" ? <>
+                  <p>{turn.reply.value.token ? "Verify the source fill, then size the order against today’s book."
+                    : "Paste the trader’s Odds fill link to check the position and current price."}</p>
+                  {turn.reply.interpreted && <p className="fine">Intent interpreted by Qwen</p>}
+                  <button type="button" className="text-button" onClick={() => {
+                    if (turn.reply?.kind === "copy") reviewCopy(turn.reply.value);
+                  }}>{turn.reply.value.token ? "Verify and review fill" : "Paste a fill link"}</button>
+                </> : turn.reply?.kind === "message" ? <p>{turn.reply.value}</p>
                 : <><p>{portfolioQuestion.test(turn.text) ? "Run the check again to load your latest positions." : "The reply was interrupted."}</p>
                   <button type="button" className="text-button" onClick={() => active && void chat.reply(active.id, turn)}>Retry reply</button></>}
             </div>
