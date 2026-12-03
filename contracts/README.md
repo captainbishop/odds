@@ -8,6 +8,12 @@ An early close requires the trader and the price signer. After maturity, the des
 
 The program trusts the signer selected for that position to supply a valid mark. The market hash binds a position to agreed market terms. The program checks signature and timestamp, while the signer supplies the mark and market interpretation. The current version uses SOL for test collateral, a finite term and a fixed fee. The [web app](../docs/x-interface.md#protected-positions-on-localnet) supports wallet signing on Localnet. Continuous funding and rollover are pending.
 
+## Window trades
+
+The [window matcher](../web/lib/scenario-market.ts) requires two different deadlines with compatible Polymarket rules. The earlier NO and later YES legs give a full payout only when both resolve in the trader’s favor. The trader and maker fund this payout in the vault at opening. Final settlement records the two source outcomes and rejects the contradictory pair where both legs lose. A window can also close early by a fresh price, an armed TP/SL, or an optional thesis approval.
+
+When a trade closes, the vault account retains rent and its settlement receipt. Any TP/SL or thesis approval accounts retain their rent too. The [closed position receipt](../docs/x-interface.md#protected-positions-on-localnet) shows these balances separately from trading P&L and network fees.
+
 ## Verify locally
 
 With Rust and the Anza CLI installed, run from the repository root.

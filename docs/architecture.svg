@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1367.85 198.08333333333334" width="1367.85" height="198.08333333333334" style="--bg:#ffffff;--fg:#192734;--line:#8496a6;--accent:#087dbd;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline class="edge" data-from="News" data-to="Agent" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="165.4705,42.45 220.36599999999999,42.45" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Venues" data-to="Agent" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="203.26149999999998,121.31666666666668 211.81374999999997,121.31666666666668 211.81374999999997,51.41666666666667 220.36599999999999,51.41666666666667" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Venues" data-to="Desk" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="203.26149999999998,121.31666666666668 211.81374999999997,121.31666666666668 211.81374999999997,65.38333333333334 509.645,65.38333333333334" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Venues" data-to="Worker" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="203.26149999999998,121.31666666666668 211.81374999999997,121.31666666666668 211.81374999999997,147.18333333333334 659.6160000000001,147.18333333333334" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Agent" data-to="Desk" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="461.645,51.41666666666667 485.645,51.41666666666667 485.645,65.38333333333334 509.645,65.38333333333334" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Agent" data-to="Worker" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="461.645,51.41666666666667 485.645,51.41666666666667 485.645,147.18333333333334 659.6160000000001,147.18333333333334" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Desk" data-to="Wallet" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="688.68,65.38333333333334 736.68,65.38333333333334" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Wallet" data-to="Chain" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="888.298,65.38333333333334 912.298,65.38333333333334 912.298,106.28333333333335 936.298,106.28333333333335" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Worker" data-to="Chain" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="888.298,147.18333333333334 912.298,147.18333333333334 912.298,106.28333333333335 936.298,106.28333333333335" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Chain" data-to="Receipt" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="1147.937,106.28333333333335 1195.937,106.28333333333335" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<g class="node" data-id="News" data-label="Publisher feeds" data-shape="rectangle">
+  <rect x="30.8955" y="24" width="134.575" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="98.18299999999999" y="42.45" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Publisher feeds</text>
+</g>
+<g class="node" data-id="Venues" data-label="Kalshi and Polymarket" data-shape="rectangle">
+  <rect x="30.8955" y="102.86666666666667" width="172.36599999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="117.07849999999999" y="121.31666666666668" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Kalshi and Polymarket</text>
+</g>
+<g class="node" data-id="Agent" data-label="Odds Agent
+Market lookup and thesis analysis" data-shape="rectangle">
+  <rect x="220.36599999999999" y="24.516666666666666" width="241.27899999999997" height="53.800000000000004" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
+  <text x="341.0055" y="51.41666666666667" text-anchor="middle" font-size="13" font-weight="500" fill="#102234"><tspan x="341.0055" dy="-3.9000000000000012">Odds Agent</tspan><tspan x="341.0055" dy="16.900000000000002">Market lookup and thesis analysis</tspan></text>
+</g>
+<g class="node" data-id="Desk" data-label="Trading desk
+Quote and order review" data-shape="rectangle">
+  <rect x="509.645" y="38.483333333333334" width="179.03499999999997" height="53.800000000000004" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
+  <text x="599.1624999999999" y="65.38333333333334" text-anchor="middle" font-size="13" font-weight="500" fill="#102234"><tspan x="599.1624999999999" dy="-3.9000000000000012">Trading desk</tspan><tspan x="599.1624999999999" dy="16.900000000000002">Quote and order review</tspan></text>
+</g>
+<g class="node" data-id="Wallet" data-label="Browser test wallet
+Verify and sign" data-shape="rectangle">
+  <rect x="736.68" y="38.483333333333334" width="151.618" height="53.800000000000004" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
+  <text x="812.4889999999999" y="65.38333333333334" text-anchor="middle" font-size="13" font-weight="500" fill="#102234"><tspan x="812.4889999999999" dy="-3.9000000000000012">Browser test wallet</tspan><tspan x="812.4889999999999" dy="16.900000000000002">Verify and sign</tspan></text>
+</g>
+<g class="node" data-id="Worker" data-label="Localnet workers
+Entry watch, exits and settlement" data-shape="rectangle">
+  <rect x="659.6160000000001" y="120.28333333333335" width="228.68199999999996" height="53.800000000000004" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
+  <text x="773.9570000000001" y="147.18333333333334" text-anchor="middle" font-size="13" font-weight="500" fill="#102234"><tspan x="773.9570000000001" dy="-3.9000000000000012">Localnet workers</tspan><tspan x="773.9570000000001" dy="16.900000000000002">Entry watch, exits and settlement</tspan></text>
+</g>
+<g class="node" data-id="Chain" data-label="Solana vault
+Escrow, authority and payout" data-shape="rectangle">
+  <rect x="936.298" y="79.38333333333334" width="211.639" height="53.800000000000004" rx="0" ry="0" fill="#f1edfd" stroke="#b9a2ea" stroke-width="0.75" />
+  <text x="1042.1175" y="106.28333333333335" text-anchor="middle" font-size="13" font-weight="500" fill="#211745"><tspan x="1042.1175" dy="-3.9000000000000012">Solana vault</tspan><tspan x="1042.1175" dy="16.900000000000002">Escrow, authority and payout</tspan></text>
+</g>
+<g class="node" data-id="Receipt" data-label="Closed receipt
+P&amp;L, fees and rent" data-shape="rectangle">
+  <rect x="1195.937" y="79.38333333333334" width="147.913" height="53.800000000000004" rx="0" ry="0" fill="#f1edfd" stroke="#b9a2ea" stroke-width="0.75" />
+  <text x="1269.8935" y="106.28333333333335" text-anchor="middle" font-size="13" font-weight="500" fill="#211745"><tspan x="1269.8935" dy="-3.9000000000000012">Closed receipt</tspan><tspan x="1269.8935" dy="16.900000000000002">P&amp;L, fees and rent</tspan></text>
+</g>
+</svg>

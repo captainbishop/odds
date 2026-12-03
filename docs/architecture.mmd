@@ -1,0 +1,23 @@
+flowchart LR
+  News["Publisher feeds"]
+  Venues["Kalshi and Polymarket"]
+  Agent["Odds Agent<br/>Market lookup and thesis analysis"]
+  Desk["Trading desk<br/>Quote and order review"]
+  Wallet["Browser test wallet<br/>Verify and sign"]
+  Worker["Localnet workers<br/>Entry watch, exits and settlement"]
+  Chain["Solana vault<br/>Escrow, authority and payout"]
+  Receipt["Closed receipt<br/>P&L, fees and rent"]
+  News --> Agent
+  Venues --> Agent
+  Venues --> Desk
+  Venues --> Worker
+  Agent --> Desk
+  Agent --> Worker
+  Desk --> Wallet
+  Wallet --> Chain
+  Worker --> Chain
+  Chain --> Receipt
+  classDef odds fill:#edf7ff,stroke:#94c7ec,color:#102234
+  classDef solana fill:#f1edfd,stroke:#b9a2ea,color:#211745
+  class Agent,Desk,Wallet,Worker odds
+  class Chain,Receipt solana

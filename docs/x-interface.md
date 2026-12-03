@@ -36,15 +36,17 @@ Use **Watch thesis** on an open Odds position and write the condition your trade
 
 Use **Close position** before maturity to review a fresh closing mark, payout, protection used and network fee. Sign to close the full position. **Funded protection** shows the first adverse price tick where the reserve pays. The position can reach a zero payout and has no price-triggered liquidation. If the 60-second settlement window expires without a close, select **Claim refund**, review the deposit and fee, then sign. **Closed** shows the confirmed result.
 
+Open **Portfolio → Closed** or **Position history** on the market to see price P&L, any protection paid, the Odds close fee and the verified Solana network fees. **Wallet change incl. rent** includes SOL left in the vault and any approval or TP/SL accounts. Funds held as rent can make the wallet balance fall more than the trading loss.
+
 Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Use three distinct test accounts, fund the maker and protector on the validator, and keep the file outside the repository. The trader opens and funds their own test wallet in Odds.
 
 ## Scenario trades
 
-Review a long on the June GTA VI Online market to see the Odds Agent suggestion when the April–June window has fresh depth for your size. **Keep current order** dismisses the suggestion. **Open April–June ticket** carries your quantity to the window order for a fresh review.
+Review a long on a Polymarket deadline contract. Odds looks for an earlier deadline in the same event with matching rules, cutoff conventions and sources. The suggestion appears when both books can quote your full size. **Keep current order** dismisses it. **Open window ticket** carries your size over for a fresh review. You can also attach a market in private chat and ask Odds to find a window trade.
 
-Open **Trade a scenario** in Markets or tell Odds Agent “GTA VI Online launches in Q2 2027.” Odds verifies the March NO and June YES rules and pairs equal size at visible depth. The reference price subtracts 1 from the sum of the two share prices. The Localnet order locks test SOL from the trader and maker. Odds' oracle submits the two final Polymarket outcomes to the Solana vault, which calculates the payout and records both outcomes in the receipt. Early closes use a fresh paired mark.
+The window combines the earlier NO and later YES shares. The reference price subtracts 1 from the sum of the two share prices. On Localnet, Odds locks test SOL from the trader and maker. The oracle submits both final Polymarket outcomes, and the Solana vault calculates and records the payout. Early closes use a fresh paired mark.
 
-**Watch this entry** checks official Take-Two releases for a qualifying date and checks visible depth at the trader's limit for the full size. Open the watched order to recheck the limit, review terms and sign. **Test my thesis** replays a public release or closed beta against the exact window. A trader can authorize Odds to close the position if a verified official announcement puts the release outside the window. The scenario uses a fixed release rule. Test orders settle in the Odds vault. The source books provide reference pricing.
+**Watch this entry** checks visible depth at the trader's limit for the full size and opens a fresh review when it matches. **Test my thesis** shows how a qualifying event date affects the payout. Traders can authorize a thesis exit for the exact window position. The original GTA VI Online entry watch also checks the official Take-Two feed.
 
 ## Wallet
 
