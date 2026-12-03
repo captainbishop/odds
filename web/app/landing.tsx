@@ -1,97 +1,114 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesCombined, Copy, GitBranch, NotebookPen, Radio, ShieldCheck, Zap } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesCombined, Copy, GitBranch, NotebookPen, Radio, ShieldCheck, Wallet, Zap } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { LandingMarkets } from "./landing-markets";
 import "./landing.css";
 
-const desk = "/?view=home";
+const home = "/?view=home";
+const markets = "/?view=markets";
+const agent = "/?view=agent";
 const accounts = "/?view=accounts";
+const portfolio = "/?view=portfolio";
 const proof = "https://explorer.solana.com/tx/HNL2DxD2E8gMjRDnK98aNnXLeiHEamhmxng1dqGK4cvZDNAQRAFKuFxMvtmbASuWcYCbnnku1XbRQEQ8mXg3q6Z?cluster=devnet";
 
 const tools = [
-  { Icon: BookOpen, title: "Follow the story", description: "Read reporting across politics, sports, crypto, entertainment and more. Follow publishers, post forecasts and tag @Odds in a thread.", href: desk, link: "Open the feed" },
-  { Icon: Zap, title: "See what’s moving", description: "Browse Kalshi and Polymarket. Catch new listings, volume rushes and selected wallet fills, then check the rules, chart and depth.", href: "/?view=markets", link: "Explore markets" },
-  { Icon: Radio, title: "Ask Odds Agent", description: "Ask which contract a headline affects, what changes the thesis, or how to prepare a trade. Tag @Odds in a thread or chat privately.", href: "/?view=agent", link: "Open Agent" },
-  { Icon: ShieldCheck, title: "Trade with funded protection", description: "Go long or short with test SOL. See where the reserve starts covering losses, set TP/SL and optionally authorize an exit if new evidence breaks your thesis.", href: "/?view=markets", link: "Explore protected positions" },
-  { Icon: GitBranch, title: "Trade a window", description: "When compatible deadline markets have enough depth, trade the interval between them. Watch your entry price and review the conditions before signing.", href: "/?view=agent", link: "Explore window trades" },
-  { Icon: Copy, title: "Copy a verified fill", description: "Share a signed Odds fill. The next trader sets a budget and price limit, checks the live book and signs their own position.", href: "/?view=agent", link: "Open copy tools" },
+  { Icon: NotebookPen, title: "Follow the story", description: "Read the news, follow publishers and traders, and discuss or post a forecast in your feed.", href: home, link: "Open the feed" },
+  { Icon: Zap, title: "Spot the move", description: "See volume spikes, new markets and trades from ranked wallets. Check the price, order book and settlement rules in Odds.", href: markets, link: "Open markets" },
+  { Icon: Radio, title: "Ask Odds Agent", description: "Tag @Odds on a post or chat privately. Ask which market a story affects, what could change your thesis or how to prepare an order.", href: agent, link: "Ask Odds" },
+  { Icon: ShieldCheck, title: "Trade a protected perp", description: "Go long or short with test SOL. Review funded protection, set take-profit or stop-loss, and choose whether Odds may close if new evidence breaks your thesis.", href: markets, link: "Find a market" },
+  { Icon: GitBranch, title: "Trade the time window", description: "When two compatible markets have enough depth, take a position on what happens between their deadlines.", href: agent, link: "Find a window" },
+  { Icon: Copy, title: "Copy a verified fill", description: "Open a shared Odds fill, set your own budget and price limit, and review a fresh quote before you sign.", href: agent, link: "Open copy tools" },
 ] as const;
 
 function Brand() {
-  return <Link href="/" className="landing-brand" aria-label="Odds landing page">
-    <Image src="/odds-mark.svg" width={32} height={32} alt=""/><span>Odds</span>
+  return <Link href="/" className="landing-brand" aria-label="Odds home">
+    <Image src="/odds-mark.svg" width={30} height={30} alt=""/>
+    <span>Odds</span>
   </Link>;
+}
+
+function TradeReceipt() {
+  return <figure className="landing-receipt">
+    <figcaption>
+      <span><ChartNoAxesCombined size={19} aria-hidden="true"/> Verified copy trade</span>
+      <small>Solana Devnet</small>
+    </figcaption>
+    <div className="landing-receipt-main">
+      <div><p>Long · Bitcoin price market</p><span>Entry from the Kalshi order book</span></div>
+      <strong>57<small>¢</small></strong>
+    </div>
+    <dl>
+      <div><dt>Margin and close fee</dt><dd>0.00004775 test SOL</dd></div>
+      <div><dt>Copy size</dt><dd>15 units</dd></div>
+    </dl>
+    <a href={proof} target="_blank" rel="noreferrer">View signed transaction <ArrowUpRight size={17} aria-hidden="true"/></a>
+  </figure>;
 }
 
 export function Landing() {
   return <div className="landing">
     <a className="skip-link" href="#landing-main">Skip to content</a>
-    <header className="landing-header"><div className="landing-wrap landing-nav">
-      <Brand/>
-      <nav aria-label="Landing navigation">
-        <a href="#how-odds-works">How it works</a>
-        <Link href="/?view=markets">Markets</Link>
-        <Link href="/?view=agent">Agent</Link>
-      </nav>
-      <Link className="landing-signin" href={accounts}>Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
-    </div></header>
-
-    <main id="landing-main" className="landing-wrap">
-      <section className="landing-hero" aria-labelledby="landing-title">
-        <div className="landing-lead">
-          <h1 id="landing-title">Trade what the<br className="landing-desktop"/> news changes<span>.</span></h1>
-          <p>See what’s happening, find the prediction market it moves, and trade with Odds Agent at your side.</p>
-          <div className="landing-actions">
-            <Link className="landing-primary" href={desk}>Browse Odds <ArrowRight size={19} aria-hidden="true"/></Link>
-            <Link className="landing-secondary" href={accounts}>Sign in</Link>
-          </div>
+    <div className="landing-sky">
+      <div className="landing-starfield" aria-hidden="true">
+        <i/><i/><i/><i/><i/><i/><i/>
+      </div>
+      <header className="landing-header">
+        <div className="landing-wrap landing-nav">
+          <Brand/>
+          <nav aria-label="Primary">
+            <Link href={markets}>Markets</Link>
+            <Link href={home}>Feed</Link>
+            <Link href={agent}>Odds Agent</Link>
+          </nav>
+          <Link className="landing-signin" href={accounts}>Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
         </div>
-
-        <figure className="landing-receipt" aria-labelledby="trade-proof">
-          <figcaption>
-            <span><ChartNoAxesCombined size={19} aria-hidden="true"/> Verified copy trade</span>
-            <small>Solana Devnet</small>
-          </figcaption>
-          <div className="landing-receipt-main">
-            <p id="trade-proof">Long · Bitcoin price market</p>
-            <strong>57<span>¢</span></strong>
-            <span className="landing-receipt-caption">Entry from the live Kalshi book</span>
+      </header>
+      <main id="landing-main" className="landing-wrap">
+        <section className="landing-hero" aria-labelledby="landing-title">
+          <div className="landing-lead">
+            <h1 id="landing-title">When news moves,{" "}<br/><span>trade the odds.</span></h1>
+            <p>Follow the story, trade prediction markets, and ask Odds Agent what could change your position.</p>
+            <div className="landing-actions">
+              <Link className="landing-primary" href={markets}>Explore markets <ArrowRight size={18} aria-hidden="true"/></Link>
+              <Link className="landing-secondary" href={home}>Open the feed</Link>
+            </div>
+            <a className="landing-overview-link" href="#how-odds-works">How Odds works <ArrowDown size={15} aria-hidden="true"/></a>
           </div>
-          <dl>
-            <div><dt>Copy size</dt><dd>15 contracts</dd></div>
-            <div><dt>Margin + close fee</dt><dd>0.00004775 test SOL</dd></div>
-          </dl>
-          <a href={proof} target="_blank" rel="noreferrer">View signed transaction <ArrowUpRight size={16} aria-hidden="true"/></a>
-        </figure>
-      </section>
+          <LandingMarkets/>
+        </section>
+      </main>
+    </div>
 
+    <div className="landing-wrap">
       <section className="landing-utilities" id="how-odds-works" aria-labelledby="landing-tools">
-        <header>
-          <h2 id="landing-tools">From the headline<br/> to the trade.</h2>
-          <ArrowDownRight size={38} strokeWidth={1.45} aria-hidden="true"/>
-        </header>
+        <header><h2 id="landing-tools">From headline to trade.</h2></header>
         <div className="landing-tool-grid">
           {tools.map(({ Icon, title, description, href, link }) => <article className="landing-tool" key={title}>
-            <Icon size={23} strokeWidth={1.8} aria-hidden="true"/>
+            <span className="landing-tool-icon"><Icon size={21} strokeWidth={1.75} aria-hidden="true"/></span>
             <h3>{title}</h3>
             <p>{description}</p>
-            <Link href={href}>{link} <ArrowUpRight size={14} aria-hidden="true"/></Link>
+            <Link href={href}>{link} <ArrowRight size={15} aria-hidden="true"/></Link>
           </article>)}
         </div>
       </section>
 
       <section className="landing-venues" aria-labelledby="landing-venues-title">
         <div>
-          <h2 id="landing-venues-title">Bring your venue accounts.</h2>
-          <p>Connect Kalshi or Polymarket to use your existing account. See positions, open orders, activity and receipts with P&amp;L in Portfolio.</p>
-          <Link className="landing-primary" href={accounts}>Connected accounts <ArrowRight size={18} aria-hidden="true"/></Link>
+          <h2 id="landing-venues-title">Your accounts, together.</h2>
+          <p>Sign in to Odds with a wallet or passkey. Connect Kalshi or Polymarket to place orders in Odds and see your positions and activity in Portfolio.</p>
+          <div className="landing-connections" aria-label="Account options">
+            <Link href={accounts}><Image src="/venues/kalshi.png" width={22} height={22} alt=""/> Kalshi</Link>
+            <Link href={accounts}><Image src="/venues/polymarket.svg" width={22} height={22} alt=""/> Polymarket</Link>
+            <Link href={portfolio}><Wallet size={20} strokeWidth={1.8} aria-hidden="true"/> Portfolio</Link>
+          </div>
         </div>
-        <div className="landing-venue-list">
-          <Link href={accounts}><Image src="/venues/kalshi.png" width={28} height={28} alt=""/> Kalshi <ArrowUpRight size={18} aria-hidden="true"/></Link>
-          <Link href={accounts}><Image src="/venues/polymarket.svg" width={28} height={28} alt=""/> Polymarket <ArrowUpRight size={18} aria-hidden="true"/></Link>
-          <Link href="/?view=portfolio"><NotebookPen size={27} strokeWidth={1.7} aria-hidden="true"/> Portfolio <ArrowUpRight size={18} aria-hidden="true"/></Link>
-        </div>
+        <TradeReceipt/>
       </section>
-    </main>
-    <footer className="landing-wrap landing-footer"><Brand/><Link href={desk}>Open the desk <ArrowRight size={16} aria-hidden="true"/></Link></footer>
+    </div>
+
+    <footer className="landing-wrap landing-footer">
+      <Brand/>
+      <Link href={home}>Open Odds <ArrowRight size={16} aria-hidden="true"/></Link>
+    </footer>
   </div>;
 }
