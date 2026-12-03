@@ -79,11 +79,14 @@ export function releaseTransfer(scope: string, signature: Signature) {
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
 export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint };
 export type PositionStatus = { state: PositionState; settlement?: PositionSettlement };
+export type PendingPositionRefund = PendingTransfer & { wire: Base64EncodedWireTransaction };
 export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
   terms: PositionTerms;
   title?: string;
   reviewUntil: number;
   wire?: Base64EncodedWireTransaction;
+  refund?: PendingPositionRefund;
+  refundSignature?: Signature;
 } & PositionStatus;
 
 const positionKey = (owner: string) => "positions:localnet:" + owner;
@@ -102,7 +105,24 @@ export async function reserveLocalPosition(position: LocalPosition) {
   return reserved;
 }
 
-export async function recordPositionState(position: LocalPosition, status: PositionStatus) {
+export async function recordPositionState(position: LocalPosition, status: PositionStatus, refundSignature?: Signature) {
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
-    item.signature === position.signature && item.state === position.state ? { ...item, ...status, wire: undefined } : item));
+    item.signature === position.signature && item.state === position.state
+      ? { ...item, ...status, wire: undefined, refund: status.state === "open" ? item.refund : undefined,
+        refundSignature: refundSignature ?? item.refundSignature } : item));
+}
+
+export async function reservePositionRefund(position: LocalPosition, refund: PendingPositionRefund) {
+  let reserved = false;
+  await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) => {
+    if (item.signature !== position.signature || item.state !== "open" || item.refund) return item;
+    reserved = true;
+    return { ...item, refund };
+  }));
+  return reserved;
+}
+
+export async function releasePositionRefund(position: LocalPosition, signature: Signature) {
+  await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
+    item.signature === position.signature && item.refund?.signature === signature ? { ...item, refund: undefined } : item));
 }

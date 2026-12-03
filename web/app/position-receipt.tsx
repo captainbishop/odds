@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ExternalLink, ShieldCheck } from "lucide-react";
-import { localPositionStatus, localTrader } from "../lib/position-chain";
+import { localTrader, refreshLocalPosition } from "../lib/position-chain";
 import { positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol } from "../lib/wallet-chain";
-import { readLocalPositions, recordPositionState } from "../lib/wallet-store";
+import { readLocalPositions } from "../lib/wallet-store";
 import type { LocalPosition, PositionState } from "../lib/wallet-store";
 import { cents, clock, count } from "./display";
+import { PositionRefund } from "./position-refund";
 
 export const positionStatusLabels: Record<PositionState, string> = {
   pending: "Confirming", open: "Open", settled: "Settled", refunded: "Refunded",
@@ -35,12 +36,10 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
         if (!alive) return;
         setRecords(saved);
         setLoaded(true);
-        if (saved.some(({ state }) => state === "pending")) interval = 2_500;
+        if (saved.some(({ state, refund }) => state === "pending" || refund)) interval = 2_500;
         const results = await Promise.allSettled(saved.filter(({ state, settlement }) => state === "pending" || state === "open" ||
           (!settlement && (state === "settled" || state === "refunded"))).map(async (position) => {
-          const { chainTime, ...status } = await localPositionStatus(position);
-          if (status.state !== position.state || status.settlement) await recordPositionState(position, status);
-          return [position.signature, chainTime] as const;
+          return [position.signature, await refreshLocalPosition(position)] as const;
         }));
         const refreshed = signer ? await readLocalPositions(signer.address) : [];
         if (alive) {
@@ -70,13 +69,14 @@ const markStatus = {
   "one-sided": "No two-sided book", crossed: "Book is crossed", unavailable: "Unavailable",
 };
 
-export function PositionReceipt({ position, reference, checkedAt, market, children }: {
-  position: LocalPosition; reference?: PositionReference; checkedAt?: number | null; market?: ReactNode; children?: ReactNode;
+export function PositionReceipt({ position, reference, checkedAt, market, onChange, children }: {
+  position: LocalPosition; reference?: PositionReference; checkedAt?: number | null; market?: ReactNode;
+  onChange?: () => void; children?: ReactNode;
 }) {
   const { terms, settlement, state } = position;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
-  const status = state !== "open" ? positionStatusLabels[state] : phase === "refundable" ? "Refund eligible"
+  const status = state !== "open" ? positionStatusLabels[state] : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
     : phase === "settling" ? "Awaiting settlement" : phase === "active" ? "Open" : "Open · last known";
   const isLive = state === "open" && phase === "active" && reference?.kind === "live";
   const pnl = isLive ? positionPriceResult(terms, Math.round(reference.price * 10_000)).pnl : null;
@@ -110,7 +110,8 @@ export function PositionReceipt({ position, reference, checkedAt, market, childr
         </div>
       </>}
       {state === "settled" && settlement && <div><dt>Settlement mark</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
-      {settlement && <div><dt>Payout</dt><dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
+      {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
+        <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>
     <div className="position-footer">
       {state === "settled" && settlement && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
@@ -130,11 +131,14 @@ export function PositionReceipt({ position, reference, checkedAt, market, childr
         <div><dt>Your margin for price loss</dt><dd>{testSol(risk.priceMargin)}</dd></div>
         <div><dt>Reserve funded to {cents(risk.adverseMark / 10_000)}</dt><dd>{testSol(risk.reserve)}</dd></div>
       </dl>
-      <p className="fine">{phase === "refundable" ? "The settlement window ended. The vault is eligible to return the original deposits."
+      <p className="fine">{position.refund ? "Waiting for the vault to confirm the refund." : phase === "refundable" ? "The settlement window ended. Claim to return the original deposits."
         : "At settlement, the reserve covers losses beyond your price margin. Your payout can reach zero."}</p>
     </section>}
+    {state === "open" && (phase === "refundable" || position.refund) && onChange &&
+      <PositionRefund position={position} onChange={onChange}/>}
     <details className="position-proof"><summary><ChevronDown size={14} aria-hidden="true"/> Vault &amp; transaction</summary>
       <dl><div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
+        {position.refundSignature && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature}</code></dd></div>}
         <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div></dl>
     </details>
     {children}

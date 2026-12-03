@@ -1,11 +1,13 @@
 import {
+  appendTransactionMessageInstruction, compileTransaction, createTransactionMessage,
   assertIsFullySignedTransaction, createSignerFromKeyPair, getAddressEncoder, getBase64Decoder, getBase64EncodedWireTransaction,
   getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress, partiallySignTransaction,
+  setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from "@solana/kit";
-import { marketDigest, openingCollateral, openingTransaction, positionPriceResult, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { marketDigest, openingCollateral, openingTransaction, positionPhase, positionPriceResult, refundInstruction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
 import type { PositionQuote, PositionRequest } from "./position-protocol";
-import { localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
-import { readWallet } from "./wallet-store";
+import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
+import { readWallet, recordPositionState, releasePositionRefund, reservePositionRefund } from "./wallet-store";
 import type { LocalPosition, PositionStatus } from "./wallet-store";
 
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
@@ -81,6 +83,73 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
   assertIsFullySignedTransaction(signed);
   return { terms, vault: quote.vault, genesis, lastValidBlockHeight, reviewUntil: quote.reviewUntil, signature: getSignatureFromTransaction(signed),
     wire: getBase64EncodedWireTransaction(signed), state: "pending" };
+}
+
+async function verifyPositionRefund(position: LocalPosition) {
+  if (position.terms.program !== program || position.state !== "open" || position.refund) {
+    throw new Error("Refresh the position before reviewing a refund.");
+  }
+  const [signer, status] = await Promise.all([localTrader(), localPositionStatus(position)]);
+  if (!signer || signer.address !== position.terms.trader) throw new Error("Use the wallet that opened this position.");
+  if (status.state !== "open" || positionPhase(position.terms.expires, status.chainTime ?? null) !== "refundable") {
+    throw new Error("This vault is no longer ready for a refund. Refresh its status.");
+  }
+  return signer;
+}
+
+export async function preparePositionRefund(position: LocalPosition) {
+  const [signer, instruction, latest] = await Promise.all([
+    verifyPositionRefund(position), refundInstruction(position.terms, position.vault),
+    rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
+    setTransactionMessageFeePayerSigner(signer, createTransactionMessage({ version: 0 }))));
+  const encoded = getBase64Decoder().decode(compileTransaction(message).messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
+  const [{ value: fee }, { value: balance }] = await Promise.all([
+    rpc.getFeeForMessage(encoded, { commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(signer.address, { commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  if (fee === null) throw new Error("The network fee is unavailable. Review the refund again.");
+  const { terms } = position;
+  const amount = openingCollateral(terms.entry, terms.side, terms.contracts).trader;
+  return { message, vault: position.vault, owner: signer.address, genesis: position.genesis,
+    lastValidBlockHeight: latest.value.lastValidBlockHeight, amount, fee, canPayFee: balance >= fee };
+}
+
+export type PositionRefundReview = Awaited<ReturnType<typeof preparePositionRefund>>;
+
+export async function submitPositionRefund(position: LocalPosition, review: PositionRefundReview) {
+  if (position.vault !== review.vault || position.genesis !== review.genesis) throw new Error("Review the refund again.");
+  const [signer, height, { value: balance }] = await Promise.all([
+    verifyPositionRefund(position), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(review.owner, { commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  if (signer.address !== review.owner || height >= review.lastValidBlockHeight) throw new Error("The refund review expired. Review it again.");
+  if (balance < review.fee) throw new Error("Your wallet needs test SOL to pay the network fee.");
+  const signed = await signTransactionMessageWithSigners(review.message);
+  const attempt = { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed),
+    genesis: review.genesis, lastValidBlockHeight: review.lastValidBlockHeight };
+  if (!await reservePositionRefund(position, attempt)) throw new Error("The position changed or a refund was already submitted. Refresh its status.");
+  return broadcastTransfer(attempt.wire, attempt.signature);
+}
+
+export async function resendPositionRefund(position: LocalPosition) {
+  const attempt = position.refund;
+  if (!attempt || await transferStatus(attempt) !== "pending") return;
+  if ((await localPositionStatus(position)).state !== "open") return;
+  return broadcastTransfer(attempt.wire, attempt.signature);
+}
+
+export async function refreshLocalPosition(position: LocalPosition) {
+  const { chainTime, ...status } = await localPositionStatus(position);
+  const attempt = position.refund;
+  const outcome = attempt && await transferStatus(attempt).catch(() => null);
+  if (status.state !== position.state || status.settlement) {
+    await recordPositionState(position, status, status.state === "refunded" && outcome === "confirmed" ? attempt?.signature : undefined);
+  } else if (attempt && (outcome === "failed" || outcome === "expired" || outcome === "old-network")) {
+    await releasePositionRefund(position, attempt.signature);
+  }
+  return chainTime;
 }
 
 export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus & { chainTime?: number | null }> {

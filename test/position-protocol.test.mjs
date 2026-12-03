@@ -49,3 +49,22 @@ test("only the chain clock can advance an open vault through settlement and refu
   assert.equal(positionProtocol.positionPhase(expires, expires + 59), "settling");
   assert.equal(positionProtocol.positionPhase(expires, expires + 60), "refundable");
 });
+
+test("a refund uses the opening vault and pays the original participants", async () => {
+  const terms = {
+    venue: "Kalshi", id: "KXTEST", outcome: "Yes", rulesVersion: "v1",
+    trader: "So11111111111111111111111111111111111111112",
+    maker: "Vote111111111111111111111111111111111111111",
+    protector: "Stake11111111111111111111111111111111111111",
+    oracle: "ComputeBudget111111111111111111111111111111",
+    program: "DtBbMPZ7gfmwBwXMAFy5yToebFrV6ZFyAPa9NHpnhfxr",
+    nonce: "42", entry: 100, contracts: 50, side: "up", observed: 1796231766, expires: 1796231826,
+    blockhash: "11111111111111111111111111111111", lastValidBlockHeight: "10",
+  };
+  const { vault } = await positionProtocol.openingTransaction(terms);
+  const instruction = await positionProtocol.refundInstruction(terms, vault);
+  assert.equal(instruction.programAddress, terms.program);
+  assert.deepEqual([...instruction.data], [2]);
+  assert.deepEqual(instruction.accounts.map(({ address }) => address), [terms.trader, terms.maker, terms.protector, terms.oracle, vault]);
+  await assert.rejects(positionProtocol.refundInstruction(terms, terms.maker), /vault does not match/);
+});

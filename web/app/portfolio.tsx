@@ -34,8 +34,8 @@ function openMarket(event: MouseEvent<HTMLAnchorElement>, selection: Selection, 
   onOpen(selection);
 }
 
-function OddsPositionItem({ position, view, now, checkedAt, onOpen, href }: MarketNavigation & {
-  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null;
+function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, href }: MarketNavigation & {
+  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null; onChange: () => void;
 }) {
   const { state, terms } = position;
   const selection = { venue: terms.venue, id: terms.id };
@@ -45,7 +45,7 @@ function OddsPositionItem({ position, view, now, checkedAt, onOpen, href }: Mark
   const url = view === "positions" && state === "open" ? "/api/market?" + new URLSearchParams(selection) : null;
   const result = useRemote<MarketDetail>(url, 12_000);
   const reference = positionReference(terms, result.error ? null : result.value, now);
-  if (view !== "activity") return <PositionReceipt position={position} reference={reference} checkedAt={checkedAt} market={market}/>;
+  if (view !== "activity") return <PositionReceipt position={position} reference={reference} checkedAt={checkedAt} market={market} onChange={onChange}/>;
 
   const event = state === "open" ? "Position opened" : state === "settled" ? "Position settled"
     : state === "refunded" ? "Margin refunded" : positionStatusLabels[state];
@@ -246,7 +246,7 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
       <section className="portfolio-results" aria-label={tabs[view]}>
         {showOdds && positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh Odds position status.</p>}
         {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now}
-          checkedAt={positionReceipts.checks[position.signature]} onOpen={onOpen} href={href}/>)}
+          checkedAt={positionReceipts.checks[position.signature]} onChange={() => refresh((value) => value + 1)} onOpen={onOpen} href={href}/>)}
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}
         {loading && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
         {empty && <p className="empty">{view === "activity" ? "No activity yet." : view === "closed" ? "No closed positions yet." : "No open positions."}</p>}

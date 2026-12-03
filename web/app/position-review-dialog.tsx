@@ -5,8 +5,9 @@ import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Market } from "../lib/types";
 
-export function PositionReviewDialog({ market, mode, busy = false, close, children }: {
-  market: Market; mode: string; busy?: boolean; close: () => void; children: ReactNode;
+export function PositionReviewDialog({ market, mode, heading = "Review order", busy = false, close, children }: {
+  market: Pick<Market, "venue" | "title">; mode: string; heading?: "Review order" | "Review refund"; busy?: boolean;
+  close: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -15,8 +16,9 @@ export function PositionReviewDialog({ market, mode, busy = false, close, childr
   return <dialog ref={dialog} className="position-review-dialog" aria-labelledby={title} onClose={close}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <header className="feed-trade-head">
-      <h2 id={title}>Review order</h2>
-      <button className="icon-button" type="button" aria-label="Close order review" disabled={busy} onClick={() => dialog.current?.close()}><X size={20}/></button>
+      <h2 id={title}>{heading}</h2>
+      <button className="icon-button" type="button" aria-label={heading === "Review refund" ? "Close refund review" : "Close order review"}
+        disabled={busy} onClick={() => dialog.current?.close()}><X size={20}/></button>
     </header>
     <section className="position-review-body">
       <div className="position-review-market">

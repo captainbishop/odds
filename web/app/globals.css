@@ -729,6 +729,8 @@ dialog::backdrop { background: #1d293384; }
 .position-risk-levels dt { color: var(--muted); font-size: 12px; }
 .position-risk-levels dd { margin: 2px 0 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .position-risk > .fine { font-size: 12px; }
+.position-refund > button { min-height: 40px; margin: 0; }
+.position-refund > [role="status"] { margin-top: 5px; }
 .position-proof summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; cursor: pointer; color: var(--muted); font-size: 12px; }
 .position-proof summary::-webkit-details-marker { display: none; }
 .position-proof[open] svg { transform: rotate(180deg); }

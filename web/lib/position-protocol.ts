@@ -66,13 +66,39 @@ export async function marketDigest({ venue, id, outcome, rulesVersion }: Positio
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([venue, id, outcome, rulesVersion]))));
 }
 
+async function positionVault({ program, trader }: Pick<PositionTerms, "program" | "trader">, nonce: Uint8Array) {
+  const [vault] = await getProgramDerivedAddress({ programAddress: program,
+    seeds: ["position", getAddressEncoder().encode(trader), nonce] });
+  return vault;
+}
+
+function positionNonce(value: string) {
+  const nonce = BigInt(value);
+  if (nonce < 0n || nonce > 0xffff_ffff_ffff_ffffn) throw new Error("Invalid position nonce.");
+  return nonce;
+}
+
+export async function refundInstruction(terms: PositionTerms, vault: Address): Promise<Instruction> {
+  const nonce = new Uint8Array(8);
+  new DataView(nonce.buffer).setBigUint64(0, positionNonce(terms.nonce), true);
+  if (vault !== await positionVault(terms, nonce)) throw new Error("The refund vault does not match the position.");
+  return {
+    programAddress: terms.program, data: Uint8Array.of(2),
+    accounts: [
+      { address: terms.trader, role: AccountRole.WRITABLE },
+      { address: terms.maker, role: AccountRole.WRITABLE },
+      { address: terms.protector, role: AccountRole.WRITABLE },
+      { address: terms.oracle, role: AccountRole.READONLY },
+      { address: vault, role: AccountRole.WRITABLE },
+    ],
+  };
+}
+
 export async function openingTransaction(terms: PositionTerms) {
   const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);
   const data = new Uint8Array(84);
   const view = new DataView(data.buffer);
-  const nonce = BigInt(terms.nonce);
-  if (nonce < 0n || nonce > 0xffff_ffff_ffff_ffffn) throw new Error("Invalid position nonce.");
-  view.setBigUint64(1, nonce, true);
+  view.setBigUint64(1, positionNonce(terms.nonce), true);
   data.set(await marketDigest(terms), 9);
   view.setUint8(41, Number(terms.side === "down"));
   view.setUint16(42, terms.entry, true);
@@ -82,8 +108,7 @@ export async function openingTransaction(terms: PositionTerms) {
   view.setBigInt64(68, BigInt(terms.observed), true);
   view.setBigInt64(76, BigInt(terms.expires), true);
 
-  const [vault] = await getProgramDerivedAddress({ programAddress: terms.program,
-    seeds: ["position", getAddressEncoder().encode(terms.trader), data.subarray(1, 9)] });
+  const vault = await positionVault(terms, data.subarray(1, 9));
   const instruction: Instruction = { programAddress: terms.program, data, accounts: [
     { address: terms.trader, role: AccountRole.WRITABLE_SIGNER },
     { address: terms.maker, role: AccountRole.WRITABLE_SIGNER },
