@@ -1,0 +1,67 @@
+import { DatabaseSync } from "node:sqlite";
+import { isAbsolute } from "node:path";
+import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/kit";
+import type { PositionTerms } from "./position-protocol.ts";
+
+export type ClosingMark = { mark: number; observed: number; sourceTime: number };
+export type SettlementAttempt = ClosingMark & {
+  signature: Signature;
+  wire: Base64EncodedWireTransaction;
+  lastValidBlockHeight: string;
+};
+export type RegisteredPosition = { vault: Address; genesis: string; terms: PositionTerms };
+type DuePosition = RegisteredPosition & { sample: ClosingMark | null; attempt: SettlementAttempt | null };
+type StoredPosition = { vault: Address; genesis: string; terms: string; sample: string | null; attempt: string | null };
+
+export function settlementRegistry(path: string) {
+  if (!isAbsolute(path)) throw new Error("The settlement database needs an absolute path.");
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`
+      PRAGMA busy_timeout = 3000;
+      CREATE TABLE IF NOT EXISTS positions (
+        vault TEXT PRIMARY KEY, genesis TEXT NOT NULL, expires INTEGER NOT NULL, terms TEXT NOT NULL,
+        sample TEXT, sample_at INTEGER, attempt TEXT
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS positions_due ON positions(genesis, expires);
+    `);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return {
+    add({ vault, genesis, terms }: RegisteredPosition) {
+      db.prepare("INSERT INTO positions (vault, genesis, expires, terms) VALUES (?, ?, ?, ?)")
+        .run(vault, genesis, terms.expires, JSON.stringify(terms));
+    },
+    due(genesis: string, before: number): DuePosition[] {
+      const rows = db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires <= ? ORDER BY expires LIMIT 24")
+        .all(genesis, before) as StoredPosition[];
+      return rows.map(({ vault, genesis, terms, sample, attempt }) => ({
+        vault, genesis, terms: JSON.parse(terms), sample: sample && JSON.parse(sample), attempt: attempt && JSON.parse(attempt),
+      }));
+    },
+    remember(vault: Address, sample: ClosingMark) {
+      db.prepare("UPDATE positions SET sample = ?, sample_at = ? WHERE vault = ? AND attempt IS NULL AND (sample_at IS NULL OR sample_at < ?)")
+        .run(JSON.stringify(sample), sample.sourceTime, vault, sample.sourceTime);
+    },
+    discardMark(vault: Address, sample: ClosingMark | null) {
+      if (sample) db.prepare("UPDATE positions SET sample = NULL, sample_at = NULL WHERE vault = ? AND attempt IS NULL AND sample_at = ?")
+        .run(vault, sample.sourceTime);
+    },
+    reserve(vault: Address, attempt: SettlementAttempt) {
+      return db.prepare("UPDATE positions SET attempt = ? WHERE vault = ? AND attempt IS NULL AND sample_at = ?")
+        .run(JSON.stringify(attempt), vault, attempt.sourceTime).changes === 1;
+    },
+    release(vault: Address, attempt: SettlementAttempt) {
+      db.prepare("UPDATE positions SET attempt = NULL WHERE vault = ? AND attempt = ?")
+        .run(vault, JSON.stringify(attempt));
+    },
+    finish(vault: Address) {
+      return db.prepare("DELETE FROM positions WHERE vault = ?").run(vault).changes === 1;
+    },
+    close() { db.close(); },
+  };
+}
+
+export type SettlementRegistry = ReturnType<typeof settlementRegistry>;

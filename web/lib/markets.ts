@@ -1,9 +1,9 @@
-import type { Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail, Point, Venue, VolumeSignal } from "./types";
-import { marketKey } from "./types";
-import { rankMarkets } from "./market-discovery";
-import type { DiscoveryResult } from "./market-discovery";
-import { findVolumeRush } from "./review";
-import { httpsLink, isoTime, jsonSource, listingFallback, listingTtl, numeric, probability, readSource } from "./upstream";
+import { marketKey } from "./types.ts";
+import type { Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail, Point, Venue, VolumeSignal } from "./types.ts";
+import { rankMarkets } from "./market-discovery.ts";
+import type { DiscoveryResult } from "./market-discovery.ts";
+import { findVolumeRush } from "./review.ts";
+import { httpsLink, isoTime, jsonSource, listingFallback, listingTtl, numeric, probability, readSource } from "./upstream.ts";
 
 const kalshi = "https://api.elections.kalshi.com/trade-api/v2";
 const gamma = "https://gamma-api.polymarket.com";

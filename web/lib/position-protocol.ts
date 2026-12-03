@@ -8,7 +8,7 @@ import type { Venue } from "./types";
 const SYSTEM = "11111111111111111111111111111111" as Address;
 const SCALE = 10_000;
 const CLOSE_FEE = 5_000n;
-const REFUND_DELAY = 60;
+export const REFUND_DELAY = 60;
 export const POSITION_SIZE = 246n;
 export const QUOTE_WINDOW = 30;
 
@@ -78,22 +78,37 @@ function positionNonce(value: string) {
   return nonce;
 }
 
-export async function refundInstruction(terms: PositionTerms, vault: Address): Promise<Instruction> {
+async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, oracleSigns: boolean): Promise<Instruction> {
   const nonce = new Uint8Array(8);
   new DataView(nonce.buffer).setBigUint64(0, positionNonce(terms.nonce), true);
-  if (vault !== await positionVault(terms, nonce)) throw new Error("The refund vault does not match the position.");
+  if (vault !== await positionVault(terms, nonce)) throw new Error("The vault does not match the position.");
   return {
-    programAddress: terms.program, data: Uint8Array.of(2),
+    programAddress: terms.program, data,
     accounts: [
       { address: terms.trader, role: AccountRole.WRITABLE },
       { address: terms.maker, role: AccountRole.WRITABLE },
       { address: terms.protector, role: AccountRole.WRITABLE },
-      { address: terms.oracle, role: AccountRole.READONLY },
+      { address: terms.oracle, role: oracleSigns ? AccountRole.READONLY_SIGNER : AccountRole.READONLY },
       { address: vault, role: AccountRole.WRITABLE },
     ],
   };
 }
 
+export function refundInstruction(terms: PositionTerms, vault: Address) {
+  return resolutionInstruction(terms, vault, Uint8Array.of(2), false);
+}
+
+export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number) {
+  if (!Number.isInteger(mark) || mark < 0 || mark > SCALE || !Number.isSafeInteger(observed) || observed < 1) {
+    throw new Error("Invalid oracle close mark.");
+  }
+  const data = new Uint8Array(11);
+  const view = new DataView(data.buffer);
+  view.setUint8(0, 1);
+  view.setUint16(1, mark, true);
+  view.setBigInt64(3, BigInt(observed), true);
+  return resolutionInstruction(terms, vault, data, true);
+}
 export async function openingTransaction(terms: PositionTerms) {
   const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);
   const data = new Uint8Array(84);

@@ -36,6 +36,12 @@ Set `ODDS_FAUCET_KEYPAIR_FILE` to an external Solana keypair file for a dedicate
 
 For a local run, start a Solana test validator at `127.0.0.1:8896` using `solana-test-validator --bind-address 127.0.0.1 --rpc-port 8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` before starting or building the web app, then request test SOL from **Receive**. Localnet and Devnet wallets are stored separately.
 
+## Automatic Localnet settlement
+
+Run the [Localnet position setup](../docs/x-interface.md#protected-positions-on-localnet). Set `ODDS_LOCAL_SETTLEMENT_DB` to the same absolute SQLite path for the web app and worker. Use an existing directory outside the checkout, and fund the configured oracle with test SOL for transaction fees.
+
+Run `npm run settle:local` from `web` alongside the app. The worker checks registered vaults near maturity and submits a close using a fresh midpoint from the position's Kalshi or Polymarket order book. It polls independently of the browser. A missed settlement window leaves the position eligible for a manual refund. Quotes made before the database was configured are outside the worker's queue.
+
 ## Checks
 
 ```sh

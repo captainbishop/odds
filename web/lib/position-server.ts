@@ -1,11 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { createKeyPairSignerFromBytes, getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partiallySignTransaction } from "@solana/kit";
+import { getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partiallySignTransaction } from "@solana/kit";
 import { kalshiDetail, polyDetail } from "./markets";
 import { openingCollateral, openingTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
 import type { PositionQuote, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
-import { localWallet, rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
+import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
+import { localPositionConfig, readPositionSigners } from "./local-position-config";
+import { settlementRegistry } from "./settlement-registry";
+
+export { localPositionConfig };
 
 export class PositionQuoteError extends Error {}
 
@@ -19,27 +22,11 @@ export function localPositionRequest(value: unknown): PositionRequest | null {
   return { venue, id, outcome, rulesVersion, trader, side, contracts };
 }
 
-async function roleSigners(path: string) {
-  const input: Record<string, unknown> = JSON.parse(await readFile(path, "utf8"));
-  return Promise.all(["maker", "protector", "oracle"].map((role) => {
-    const bytes = input[role];
-    if (!Array.isArray(bytes) || bytes.length !== 64 || bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
-      throw new Error("Invalid Localnet signer configuration.");
-    }
-    return createKeyPairSignerFromBytes(Uint8Array.from(bytes));
-  }));
-}
-
-export function localPositionConfig() {
-  const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
-  const signers = process.env.ODDS_LOCAL_POSITION_SIGNERS_FILE;
-  return localWallet && program && isAddress(program) && signers ? { program, signers } : null;
-}
-
 export async function quoteLocalPosition(request: PositionRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {
   const { program, signers } = config;
   const [genesis, detail, [maker, protector, oracle], deployment, latest, rent, slot] = await Promise.all([
-    verifiedGenesis(), request.venue === "Kalshi" ? kalshiDetail(request.id) : polyDetail(request.id), roleSigners(signers),
+    verifiedGenesis(), request.venue === "Kalshi" ? kalshiDetail(request.id) : polyDetail(request.id),
+    readPositionSigners(signers, ["maker", "protector", "oracle"]),
     rpc.getAccountInfo(program, { commitment: "confirmed", encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions()),
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getMinimumBalanceForRentExemption(POSITION_SIZE).send(rpcOptions()),
@@ -88,6 +75,11 @@ export async function quoteLocalPosition(request: PositionRequest, config: NonNu
   if (traderBalance < amounts.trader + rent + fee.value) throw new PositionQuoteError("Add test SOL to cover your deposit, vault rent, and network fee.");
   if (makerBalance < amounts.maker || protectionBalance < amounts.protection) throw new PositionQuoteError("The Localnet maker or protection account needs test SOL.");
   const signed = await partiallySignTransaction([maker.keyPair, protector.keyPair, oracle.keyPair], transaction);
+  if (config.settlementDb) {
+    const registry = settlementRegistry(config.settlementDb);
+    try { registry.add({ genesis, terms, vault }); }
+    finally { registry.close(); }
+  }
   return { terms, vault, genesis, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
     wire: getBase64EncodedWireTransaction(signed) };
 }

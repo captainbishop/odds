@@ -1,10 +1,11 @@
 import {
   appendTransactionMessageInstruction, compileTransaction, createTransactionMessage,
-  assertIsFullySignedTransaction, createSignerFromKeyPair, getAddressEncoder, getBase64Decoder, getBase64EncodedWireTransaction,
+  assertIsFullySignedTransaction, createSignerFromKeyPair, getBase64Decoder, getBase64EncodedWireTransaction,
   getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress, partiallySignTransaction,
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from "@solana/kit";
-import { marketDigest, openingCollateral, openingTransaction, positionPhase, positionPriceResult, refundInstruction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { openingCollateral, openingTransaction, positionPhase, refundInstruction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { verifyPositionVault } from "./position-vault";
 import type { PositionQuote, PositionRequest } from "./position-protocol";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { readWallet, recordPositionState, releasePositionRefund, reservePositionRefund } from "./wallet-store";
@@ -161,39 +162,10 @@ export async function localPositionStatus(position: LocalPosition): Promise<Posi
     const status = await transferStatus(position);
     return { state: status === "confirmed" ? position.state : status };
   }
-  const data = getBase64Encoder().encode(value.data[0]);
-  if (value.owner !== terms.program || data.length !== Number(POSITION_SIZE)) throw new Error("The vault account could not be verified.");
-  const view = new DataView(Uint8Array.from(data).buffer);
-  const accounts = [terms.trader, terms.maker, terms.protector, terms.oracle];
-  const proposed = openingCollateral(terms.entry, terms.side, terms.contracts);
-  if (!accounts.every((address, index) => equal(data.slice(1 + index * 32, 33 + index * 32), getAddressEncoder().encode(address))) ||
-      view.getBigUint64(129, true) !== BigInt(terms.nonce) || !equal(data.slice(137, 169), await marketDigest(terms)) ||
-      view.getUint8(169) !== Number(terms.side === "down") || view.getUint16(170, true) !== terms.entry ||
-      view.getBigUint64(172, true) !== BigInt(terms.contracts) || view.getBigUint64(180, true) !== proposed.trader ||
-      view.getBigUint64(188, true) !== proposed.closeFee || view.getBigUint64(196, true) !== proposed.maker ||
-      view.getBigUint64(204, true) !== proposed.protection || view.getBigInt64(212, true) !== BigInt(terms.expires)) {
-    throw new Error("The vault terms do not match your position.");
-  }
-  const state = view.getUint8(0);
-  const total = proposed.trader + proposed.maker + proposed.protection;
-  if (state === 1 && value.lamports >= total) {
+  const positionState = await verifyPositionVault(terms, value);
+  if (positionState.state === "open") {
     const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions()).catch(() => null);
     return { state: "open", chainTime: blockTime === null ? null : Number(blockTime) };
   }
-  if (state === 2 || state === 3) {
-    const mark = view.getUint16(220, true);
-    const traderPayout = view.getBigUint64(222, true);
-    const makerPayout = view.getBigUint64(230, true);
-    const protectionReturned = view.getBigUint64(238, true);
-    if (mark > 10_000 || traderPayout + makerPayout + protectionReturned !== total) {
-      throw new Error("The settlement amounts could not be verified.");
-    }
-    const { pnl, reserveUsed } = positionPriceResult(terms, mark);
-    const valid = state === 2
-      ? traderPayout === proposed.trader - proposed.closeFee + pnl + reserveUsed && protectionReturned === proposed.protection - reserveUsed
-      : mark === terms.entry && traderPayout === proposed.trader && protectionReturned === proposed.protection;
-    if (!valid) throw new Error("The settlement does not match the funded terms.");
-    return { state: state === 2 ? "settled" : "refunded", settlement: { mark, traderPayout, protectionReturned } };
-  }
-  throw new Error("The position state could not be verified.");
+  return positionState;
 }
