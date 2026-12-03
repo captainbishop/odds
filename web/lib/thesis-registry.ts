@@ -38,7 +38,13 @@ export function thesisRegistry(path: string) {
   }
   const get = (id: string) => db.prepare("SELECT * FROM thesis_watches WHERE id = ?").get(id) as Row | undefined;
   return {
-    read(token: string) { return publicWatch(get(key(token))); },
+    read(token: string, position?: Pick<RegisteredPosition, "vault" | "genesis">) {
+      const id = key(token);
+      const row = position
+        ? db.prepare("SELECT * FROM thesis_watches WHERE id = ? AND vault = ? AND genesis = ?").get(id, position.vault, position.genesis) as Row | undefined
+        : get(id);
+      return publicWatch(row);
+    },
     save(token: string, position: RegisteredPosition, thesis: string, expected: string | null) {
       const id = key(token), revision = randomUUID();
       const payload = JSON.stringify(position);

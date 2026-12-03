@@ -4,7 +4,7 @@ import { Radio } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { thesisLimit } from "../lib/position-thesis";
-import type { ThesisWatch } from "../lib/position-thesis";
+import type { ThesisCloseAlert, ThesisWatch } from "../lib/position-thesis";
 import { positionThesisToken } from "../lib/wallet-store";
 import type { LocalPosition } from "../lib/wallet-store";
 import { clock } from "./display";
@@ -27,7 +27,7 @@ function watchStatus(watch: ThesisWatch, failed: boolean) {
 }
 
 export function PositionThesisControl({ position, enabled, children }: {
-  position: LocalPosition; enabled: boolean; children: (control: ReactNode, challenged: boolean) => ReactNode;
+  position: LocalPosition; enabled: boolean; children: (control: ReactNode, closeAlert: ThesisCloseAlert | null) => ReactNode;
 }) {
   const [watch, setWatch] = useState<ThesisWatch | null>(null);
   const [draft, setDraft] = useState<{ text: string; revision: string | null } | null>(null);
@@ -85,7 +85,7 @@ export function PositionThesisControl({ position, enabled, children }: {
     }
   }
 
-  if (!enabled) return children(null, false);
+  if (!enabled) return children(null, null);
   const alert = watch?.alert;
   return <>
     {watch && <section className="position-thesis" aria-label="Thesis watch">
@@ -105,7 +105,7 @@ export function PositionThesisControl({ position, enabled, children }: {
     {children(<button className="text-button position-watch-button" type="button" onClick={() => {
       setError("");
       setDraft({ text: watch?.thesis ?? "", revision: watch?.revision ?? null });
-    }}>{watch ? "Edit thesis" : "Watch thesis"}</button>, Boolean(alert))}
+    }}>{watch ? "Edit thesis" : "Watch thesis"}</button>, alert && watch ? { alert, revision: watch.revision } : null)}
     {draft && <PositionReviewDialog heading="Watch thesis" market={{ title: position.title ?? position.terms.id, venue: position.terms.venue }}
       mode="News monitoring" busy={busy} close={() => setDraft(null)}>
       <form className="position-thesis-form" onSubmit={event => { event.preventDefault(); void update("save"); }}>

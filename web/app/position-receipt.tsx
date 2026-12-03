@@ -118,6 +118,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>
     <div className="position-footer">
+      {state === "settled" && position.closedByOdds && <span>Closed by Odds with your approval</span>}
       {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
       {state === "settled" && settlement && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
       {state === "open" && remaining !== null && <span>{remaining === 0 ? "Term ended" : <>
@@ -126,13 +127,13 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     </div>
     {state === "open" && exitKind && onChange && <PositionThesisControl position={position}
       enabled={phase === "active" && !position.close && !position.refund}>
-      {(thesis, challenged) => <div className="position-actions">
+      {(thesis, closeAlert) => <div className="position-actions">
         <div className="position-tools">
           {phase === "active" && !position.close && !position.refund && positionSupportsTriggers(position) &&
             <PositionTriggerControl position={position} mark={isLive ? Math.round(reference.price * 10_000) : null} onChange={onChange}/>}
           {thesis}
         </div>
-        <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeLabel={challenged ? "Review exit" : undefined}/>
+        <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeAlert={closeAlert}/>
       </div>}
     </PositionThesisControl>}
     {state === "open" && <section className="position-risk" aria-label="Funded protection">

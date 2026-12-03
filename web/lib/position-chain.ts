@@ -9,8 +9,10 @@ import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmo
 import { verifyPositionTriggers, verifyPositionVault } from "./position-vault";
 import type { CloseQuote, PositionQuote, PositionRequest, TriggerLevels } from "./position-protocol";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
-import { readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
-import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store";
+import { thesisCloseReference } from "./position-thesis";
+import type { ThesisCloseAlert } from "./position-thesis";
+import { positionThesisToken, readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
+import type { LocalPosition, PendingPositionExit, PositionExit, PositionStatus } from "./wallet-store";
 
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
 const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
@@ -171,8 +173,27 @@ export async function preparePositionClose(position: LocalPosition) {
 
 export type PositionCloseReview = Awaited<ReturnType<typeof preparePositionClose>>;
 
-export async function submitPositionClose(position: LocalPosition, review: PositionCloseReview) {
+async function submitSignedPositionExit(position: LocalPosition, attempt: PendingPositionExit, token?: string) {
+  if (!attempt.oddsClose) return broadcastTransfer(attempt.wire, attempt.signature);
+  const { quote, thesis } = attempt.oddsClose;
+  if (Date.now() >= quote.reviewUntil) throw new Error("The close quote expired. Review a fresh price.");
+  const watchToken = token ?? await positionThesisToken(position);
+  if (!watchToken) throw new Error("The thesis watch is unavailable.");
+  const response = await fetch("/api/local-position/close/submit", {
+    method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+    body: JSON.stringify({ position: { terms: position.terms, vault: position.vault, genesis: position.genesis },
+      quote, thesis: { ...thesis, token: watchToken }, wire: attempt.wire }),
+    signal: AbortSignal.timeout(16_000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(result?.error ?? "Odds couldn’t confirm submission. Check the position before retrying.");
+  if (result?.signature !== attempt.signature) throw new Error("The close submission returned an unexpected signature.");
+}
+
+export async function submitPositionClose(position: LocalPosition, review: PositionCloseReview, thesisAlert?: ThesisCloseAlert) {
   const { quote } = review;
+  const token = thesisAlert ? await positionThesisToken(position) : undefined;
+  if (thesisAlert && !token) throw new Error("The thesis watch is unavailable.");
   const [{ signer, chainTime }, transaction, height, { value: balance }] = await Promise.all([
     verifyPositionExit(position, "close"), verifiedClose(position, quote), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(position.terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
@@ -187,10 +208,12 @@ export async function submitPositionClose(position: LocalPosition, review: Posit
   if (Date.now() >= quote.reviewUntil) throw new Error("The close quote expired. Review a fresh price.");
   const signed = await partiallySignTransaction([signer.keyPair], transaction);
   assertIsFullySignedTransaction(signed);
+  const { wire: _wire, networkFee: _networkFee, ...reviewTerms } = quote;
+  const oddsClose = thesisAlert && { quote: reviewTerms, thesis: await thesisCloseReference(thesisAlert) };
   const attempt = { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed),
-    genesis: quote.genesis, lastValidBlockHeight: BigInt(quote.lastValidBlockHeight), observed: quote.observed };
+    genesis: quote.genesis, lastValidBlockHeight: BigInt(quote.lastValidBlockHeight), observed: quote.observed, oddsClose };
   if (!await reservePositionExit(position, "close", attempt)) throw new Error("Another exit was already submitted. Refresh the position.");
-  return broadcastTransfer(attempt.wire, attempt.signature);
+  return submitSignedPositionExit(position, attempt, token);
 }
 
 export async function resendPositionExit(position: LocalPosition, kind: PositionExit) {
@@ -199,7 +222,7 @@ export async function resendPositionExit(position: LocalPosition, kind: Position
   const status = await localPositionStatus(position);
   if (status.state !== "open" || (attempt.observed !== undefined && (status.chainTime == null ||
       status.chainTime - attempt.observed >= QUOTE_WINDOW - 2))) return;
-  return broadcastTransfer(attempt.wire, attempt.signature);
+  return submitSignedPositionExit(position, attempt);
 }
 
 async function activeTriggerPosition(position: LocalPosition, revision: string) {

@@ -34,6 +34,8 @@ export type CloseQuote = {
   blockhash: string; lastValidBlockHeight: string; networkFee: string; wire: string;
 };
 
+export type CloseReviewTerms = Omit<CloseQuote, "wire" | "networkFee">;
+
 export type TriggerLevels = { takeProfit: number | null; stopLoss: number | null };
 export type TriggerKind = "takeProfit" | "stopLoss";
 export type PositionTriggers = TriggerLevels & { revision: string; armed: number; fired: TriggerKind | null };
