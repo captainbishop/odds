@@ -5,6 +5,7 @@ import type { MarketRef } from "../lib/community";
 import { isScenarioMarket } from "../lib/scenario";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import type { AgentReply } from "../lib/odds-agent";
+import type { TradeContext } from "../lib/odds-agent";
 import { positionIntent } from "../lib/position-intent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
@@ -13,7 +14,7 @@ import { compareHeadlineToPortfolio, portfolioQuestion } from "../lib/portfolio-
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 
-type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source"> };
+type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source">; trade?: TradeContext };
 type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string } |
   { kind: "scenario"; value?: { id: string; title: string } } | { kind: "copy"; value: CopyDraft; interpreted?: true };
 type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
@@ -104,7 +105,7 @@ export function useAgentChat(polyWallet: string) {
     }))];
     const token = sharedFill?.token ?? (recentFills.length === 1 ? recentFills[0] : "");
     try {
-      if (portfolioQuestion.test(turn.text)) {
+      if (portfolioQuestion.test(turn.text) && !turn.context.trade) {
         const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story);
         if (currentPortfolio === portfolioRevision.current) setPortfolioReplies((items) => ({ ...items, [turn.id]: answer }));
         return;
@@ -114,6 +115,7 @@ export function useAgentChat(polyWallet: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
+          tradeContext: turn.context.trade,
           headline: turn.context.story?.title, previousLookup, routeTrade: true, sharedFill: Boolean(token), previousUser: recent[0]?.text,
         }),
         signal: AbortSignal.timeout(20_000),

@@ -7,3 +7,15 @@ export const emptyAccount: AccountState = { profile: null, posts: [], following:
 export const validHandle = (value: string) => /^[a-z][a-z0-9_]{2,19}$/.test(value) &&
   !["admin", "odds", "oddsagent", "support", "system", "official", "you"].includes(value);
 export const accountProfilePath = (handle: string) => "/?view=profile&user=" + encodeURIComponent(handle);
+
+export function deskReturnPath(value: string | undefined) {
+  const fallback = "/?view=home";
+  if (!value?.startsWith("/?") || value.length > 4_096) return fallback;
+  const url = URL.parse(value, "https://odds.invalid");
+  if (!url || !["view", "market", "story", "post", "publisher"].some((key) => url.searchParams.get(key))) return fallback;
+  return "/" + url.search;
+}
+
+export function signInPath(returnTo?: string) {
+  return returnTo ? "/sign-in?" + new URLSearchParams({ next: deskReturnPath(returnTo) }) : "/sign-in";
+}

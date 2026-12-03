@@ -30,15 +30,16 @@ const sizes = [10, 50, 100, 500];
 const marginSizes = ["0.00001", "0.00005", "0.0001", "0.0005"];
 type OrderEstimate = { side: NonNullable<PositionDraft["side"]>; contracts: number; entry: number };
 
-export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, refreshBook, ask, onPostTrade }: {
+export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, outcomeLabel, refreshBook, ask, onPostTrade }: {
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
   draft?: PositionDraft;
   initialSide?: PositionDraft["side"];
   initialContracts?: number | null;
+  outcomeLabel?: string;
   refreshBook: () => void;
-  ask?: (side: PositionDraft["side"], contracts: number | null) => void;
+  ask?: (side: PositionDraft["side"], contracts: number | null, marginBudget?: string) => void;
   onPostTrade?: (link: string) => void;
 }) {
   const scenario = isScenarioMarket(detail.market);
@@ -73,11 +74,14 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     <button type="button" aria-pressed={!venueOrder} onClick={() => setVenueOrder(false)}>Odds · Perp</button>
     <button type="button" aria-pressed={venueOrder} onClick={() => setVenueOrder(true)}>{detail.market.venue}</button>
   </div>;
-  if (venueOrder) return <>{accountTabs}<VenueTicket detail={detail} direction={side} quantity={validSize ? contracts : null}/></>;
+  if (venueOrder) return <div className="perp-ticket venue-ticket-frame">
+    {accountTabs}<VenueTicket detail={detail} direction={side}/>
+  </div>;
 
   return <div className="perp-ticket" data-direction={side ?? undefined}>
     {accountTabs}
-    <div className="perp-heading"><h2>{scenario ? "Window trade" : "Trade"}</h2><span>{funded ? walletNetwork : "Preview"}</span></div>
+    <div className="perp-heading"><h2>{scenario ? "Window trade" : "Open position"}</h2><span>{funded ? walletNetwork : "Preview"}</span></div>
+    {outcomeLabel && <p className="fine perp-outcome"><strong>{outcomeLabel}</strong></p>}
 
     {!scenario && <div className="perp-side" role="group" aria-label="Position direction">
       <button type="button" aria-pressed={side === "up"} onClick={() => setSide("up")}>
@@ -101,11 +105,12 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
         <span>{sizing === "margin" ? "test SOL" : "units"}</span>
       </div>
     </div>
-    <div className="perp-sizes" role="group" aria-label="Size presets">
+    <div className="perp-sizes trade-amount-presets" role="group" aria-label={sizing === "margin" ? "Margin presets" : "Unit presets"}>
       {(sizing === "margin" ? marginSizes : sizes.map(String)).map((amount) => <button type="button" aria-pressed={size === amount}
         key={amount} onClick={() => changeSize(amount)}>{amount}</button>)}
     </div>
 
+    <p className="fine trade-currency-hint">Test SOL has no cash value.</p>
     <dl className="ticket perp-breakdown perp-entry">
       <div><dt>Estimated entry</dt><dd>{terms && entry !== null ? cents(entry / 10_000) : "—"}</dd></div>
       <div><dt>Margin + close fee</dt><dd>{terms ? testSol(terms.trader) : "—"}</dd></div>
@@ -131,7 +136,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     {terms && !scenario && <details className="perp-scenarios">
       <summary>Size and payoff <ChevronDown size={15} aria-hidden="true"/></summary>
       <dl className="ticket perp-breakdown">
-        <div><dt>Size</dt><dd>{contracts.toLocaleString("en")} units</dd></div>
+        <div><dt>Position units</dt><dd>{contracts.toLocaleString("en")}</dd></div>
         <div><dt>Per 1¢ move</dt><dd>{testSol(BigInt(contracts) * 100n)}</dd></div>
         {exposure?.status === "ready" && <div><dt>Worst reference fill</dt><dd>{cents(exposure.limit)}</dd></div>}
         <div><dt>Close at {adverse}</dt><dd data-pnl="-1">−{testSol(priceLoss)}</dd></div>
@@ -146,7 +151,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
         if (side && entry !== null && terms) setReview({ side, contracts, entry });
       }}>Review order</button>}
     {review && !scenario && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
-    {ask && <button className="text-button perp-ask" type="button" onClick={() => ask(side, validSize ? contracts : null)}><Radio size={15}/> Ask Odds</button>}
+    {ask && <button className="text-button perp-ask" type="button"
+      onClick={() => ask(side, validSize ? contracts : null, budget === null ? undefined : formatSol(budget))}><Radio size={15}/> Ask Odds</button>}
   </div>;
 }
 
@@ -157,12 +163,14 @@ function EstimateReview({ market, review, close }: { market: MarketDetail["marke
   return <PositionReviewDialog market={market} mode="Test SOL estimate" close={close}>
     <dl className="ticket perp-breakdown" aria-label="Order estimate">
       <div><dt>Direction</dt><dd>{side === "up" ? "Long" : "Short"} · {market.outcome}</dd></div>
-      <div><dt>Size</dt><dd>{contracts.toLocaleString("en")} units</dd></div>
       <div><dt>Estimated entry</dt><dd>{cents(entry / 10_000)}</dd></div>
       <div><dt>Your margin incl. close fee</dt><dd>{testSol(terms.trader)}</dd></div>
       <div><dt>Close fee included above</dt><dd>{testSol(terms.closeFee)}</dd></div>
       <div><dt>Protection deposit needed</dt><dd>{testSol(terms.protection)}</dd></div>
     </dl>
+    <details className="perp-scenarios review-details"><summary>Position details</summary>
+      <dl className="ticket perp-breakdown"><div><dt>Position units</dt><dd>{contracts.toLocaleString("en")}</dd></div></dl>
+    </details>
     <div className="position-review-actions">
       {testLink && <a href={testLink} className="primary-button">Review and sign on Localnet</a>}
     </div>

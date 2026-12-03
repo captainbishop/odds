@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, KeyRound, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, KeyRound } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -79,20 +79,13 @@ export function ConnectedAccounts({ account, wallet, setWallet, back, openPortfo
     setNote("Tracking wallet in Portfolio.");
   }
 
+  if (!profile) return null;
   return <>
     <header className="top-bar market-top">
       <button aria-label="Back to feed" type="button" className="icon-button" onClick={back}><ArrowLeft size={21}/></button>
-      <h1>{profile ? "Connected accounts" : "Sign in to Odds"}</h1>
+      <h1>Connected accounts</h1>
     </header>
     <div className="account-pane">
-      {!account.ready ? <p className="fine" role="status">Checking your session…</p> : !profile ? <>
-        <h2>Make it your desk.</h2>
-        <p className="fine">Sign in with your Solana wallet or use a passkey. Your handle, posts and follows come with you.</p>
-        <AccountSignIn onSignedIn={account.accept}/>
-        {account.error && <p className="fine account-error" role="status">{account.error}</p>}
-        <button className="text-button" type="button" onClick={back}>Continue browsing <ArrowRight size={15}/></button>
-        <button className="text-button account-demo-wallet" type="button" onClick={openTestWallet}><Wallet size={17}/> Open the Devnet demo wallet</button>
-      </> : <>
         <section className="account-identity" aria-label="Odds profile">
           <div><h2>@{profile.handle}</h2><a className="text-button" href={accountProfilePath(profile.handle)}>Public profile <ArrowRight size={15}/></a></div>
           <form className="account-handle" key={profile.handle} onSubmit={handle}>
@@ -134,7 +127,6 @@ export function ConnectedAccounts({ account, wallet, setWallet, back, openPortfo
             await account.update({ action: "sign-out" });
           })}>Sign out</button>
         </div>
-      </>}
       {note && <p className="fine" role="status">{note}</p>}
     </div>
   </>;

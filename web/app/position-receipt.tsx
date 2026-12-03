@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
 import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
-import { positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
+import { openingCollateral, positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol, walletScope } from "../lib/wallet-chain";
 import { copyToken } from "../lib/copy-fill";
@@ -96,6 +96,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     return () => { alive = false; };
   }, [position, receipt?.signature, settlement]);
   const scenario = isScenarioMarket(terms);
+  const openingMargin = openingCollateral(terms.entry, terms.side, terms.contracts, scenario).trader;
   const venuePair = scenario ? scenarioIdentity(terms.id) : null;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
@@ -126,7 +127,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       <span className="position-status" data-state={state === "open" && phase !== "active" ? phase : state}>{status}</span>
     </div>
     <dl className="position-metrics">
-      <div><dt>Size</dt><dd>{count.format(terms.contracts)} <small>contracts</small></dd></div>
+      <div><dt>Opening margin + close fee</dt><dd>{formatSol(openingMargin)} <small>test SOL</small></dd></div>
       <div><dt>Entry</dt><dd>{cents(terms.entry / 10_000)}</dd></div>
       {state === "open" && <>
         <div><dt>{resolved ? "Venue result" : "Reference mark"}</dt>
@@ -207,8 +208,9 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         : phase === "refundable" ? "The settlement window ended. Claim to return the original deposits."
         : "At settlement, the reserve covers losses beyond your price margin. Your payout can reach zero."}</p>
     </section>}
-    <details className="position-proof"><summary><ChevronDown size={14} aria-hidden="true"/> Vault &amp; transaction</summary>
-      <dl><div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
+    <details className="position-proof"><summary><ChevronDown size={14} aria-hidden="true"/> Position details</summary>
+      <dl><div><dt>Position units</dt><dd>{count.format(terms.contracts)}</dd></div>
+        <div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
         {(position.refundSignature || (state === "refunded" && costs)) && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature ?? costs?.exit}</code></dd></div>}
         {(position.closeSignature || (state === "settled" && costs)) && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature ?? costs?.exit}</code></dd></div>}
         <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div>

@@ -12,9 +12,9 @@ export async function accountRequest<T = AccountState>(input?: object, signal?: 
   return data as T;
 }
 
-export function useOddsAccount() {
-  const [account, setAccount] = useState<AccountState>(emptyAccount);
-  const [ready, setReady] = useState(false);
+export function useOddsAccount(initial: AccountState = emptyAccount) {
+  const [account, setAccount] = useState<AccountState>(initial);
+  const [ready, setReady] = useState(Boolean(initial.profile));
   const [error, setError] = useState("");
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const revision = useRef(0);
@@ -32,10 +32,10 @@ export function useOddsAccount() {
     }
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("odds-profile");
     sync.current = channel;
-    load();
+    if (!initial.profile) load();
     channel?.addEventListener("message", load);
     return () => { controller.abort(); channel?.close(); sync.current = null; };
-  }, []);
+  }, [initial]);
 
   const accept = useCallback((value: AccountState) => {
     revision.current++;

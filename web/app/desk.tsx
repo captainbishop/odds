@@ -16,7 +16,6 @@ import { previewContracts } from "../lib/position-intent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 import { CopyTicket } from "./copy-ticket";
-import { FeedPositionReview } from "./feed-position-review";
 import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
@@ -36,7 +35,8 @@ import { StoryMarkets } from "./story-markets";
 import { setPolyAccount, usePolyAccount } from "./use-venue-account";
 import { ConnectedAccounts } from "./connected-accounts";
 import { useOddsAccount } from "./use-odds-account";
-import { validHandle } from "../lib/account-model";
+import { signInPath, validHandle } from "../lib/account-model";
+import type { AccountState } from "../lib/account-model";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
@@ -62,7 +62,7 @@ const noMarkets: Market[] = [];
 const noSavedPosts: string[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
-type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; publisher?: string; story?: string; post?: string; user?: string };
+type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean; publisher?: string; story?: string; post?: string; user?: string };
 
 function readLocation(search: string): Location {
   const params = new URLSearchParams(search);
@@ -75,6 +75,7 @@ function readLocation(search: string): Location {
     view, market: id && (venue === "Kalshi" || venue === "Polymarket") ? { venue, id } : null,
     side: direction === "long" ? "up" : direction === "short" ? "down" : undefined,
     contracts: direction === "long" || direction === "short" ? previewContracts(params.get("size")) : null,
+    trade: params.get("trade") === "1",
     publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
     post: params.get("post")?.slice(0, 60), user: params.get("user")?.slice(0, 20),
   };
@@ -236,7 +237,7 @@ function SourceStatus({ sources, localError }: { sources: Feed["sources"]; local
   </details>;
 }
 
-export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
+export function Desk({ initialQuery, initialAccount }: { initialQuery: string; initialAccount: AccountState }) {
   const [location, setLocation] = useState<Location>(() => readLocation(initialQuery));
   const [openedStory, setOpenedStory] = useState<Story | null>(null);
   const [tab, setTab] = useState<typeof homeTabs[number]>("For you");
@@ -251,13 +252,16 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
   const [savedPosts, setSavedPosts] = useLocal("odds.bookmarked-posts", noSavedPosts);
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const [guestPosts, setPosts] = useLocal("odds.posts", noPosts);
-  const account = useOddsAccount();
+  const account = useOddsAccount(initialAccount);
   const [accountNote, setAccountNote] = useState("");
   const [socialRevision, refreshSocial] = useState(0);
   const [visiblePosts, setVisiblePosts] = useState<Post[] | null>(null);
   const [visibleNews, setVisibleNews] = useState<Story[] | null>(null);
   const previousProfile = useRef<string | undefined>(undefined);
   const profileId = account.profile?.id;
+  useEffect(() => {
+    if (account.ready && !profileId) window.location.replace(signInPath("/" + window.location.search) + window.location.hash);
+  }, [account.ready, profileId]);
   useEffect(() => {
     if (previousProfile.current && previousProfile.current !== profileId) {
       setPolyAccount(null);
@@ -273,11 +277,18 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
   const profileDrawer = useRef<HTMLDialogElement>(null);
   const drawerTitle = useRef<HTMLHeadingElement>(null);
   const [walletOpen, setWalletOpen] = useState(false);
-  const [positionDraft, setPositionDraft] = useState<PositionDraft | null>(null);
   const [copyDraft, setCopyDraft] = useState<CopyDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const polyAccount = usePolyAccount();
   const privateChat = useAgentChat(polyAccount?.address ?? polyWallet);
+  const agentDialog = useRef<HTMLDialogElement>(null);
+  const [showTradeChat, setShowTradeChat] = useState(false);
+  useEffect(() => {
+    if (showTradeChat) {
+      agentDialog.current?.showModal();
+      agentDialog.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    }
+  }, [showTradeChat]);
   useEffect(() => {
     if (!window.location.hash.startsWith("#fill=")) return;
     const fill = parseCopyToken(window.location.hash);
@@ -338,9 +349,13 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
     window.scrollTo(0, 0);
   }
 
-  function open(selection: Selection, side?: TradeSide) {
+  function open(selection: Selection, side?: TradeSide, contracts?: number | null, trade = false) {
     if (!market) origin.current = { location, scroll: window.scrollY };
-    navigate({ view, publisher, side, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
+    navigate({ view, publisher, side, contracts, trade, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
+  }
+  function reviewPosition(draft: PositionDraft) {
+    setShowTradeChat(false);
+    open(draft.market, draft.side ?? undefined, draft.contracts, true);
   }
   function goBack() {
     const restore = origin.current;
@@ -398,11 +413,11 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
     }
     setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
   }
-  function askMarket(item: MarketRef) {
-    compose({ type: "Post", market: marketRef(item), prompt: "@Odds " });
+  function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string) {
+    privateChat.start({ market: marketRef(item), trade: side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget } });
+    setShowTradeChat(true);
   }
   function postTrade(link: string) {
-    setPositionDraft(null);
     compose({ type: "Post", prompt: "My Odds fill\n" + link });
   }
   function moreSignals() {
@@ -547,7 +562,7 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
     })}>Review verified fill</button> : copied && <button type="button" className="text-button"
       onClick={() => setCopyDraft({ token: copied.token })}>Review shared fill</button>}
     {action?.kind === "draft" && post.market && <button type="button" className="text-button" onClick={() => {
-      if (post.market) setPositionDraft({ market: post.market, side: action.side, contracts: action.contracts });
+      if (post.market) reviewPosition({ market: post.market, side: action.side, contracts: action.contracts });
     }}>Review position</button>}
     {mentionsOdds(post.body) && (discussion || post.agent) && <AgentThreadReply post={post} asking={asking.includes(post.id)}
       retry={mine ? () => { void ask(post); } : undefined}/>}
@@ -557,6 +572,7 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
   const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
     onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
 
+  if (!account.profile) return <LoadingMark label="Opening sign-in"/>;
   return <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
@@ -577,9 +593,10 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
       </div>
     </aside>
 
-    {market ? <MarketWorkspace key={[market.venue, market.id, location.side, location.contracts].join(":")} selection={market}
-      initialSide={location.side} initialContracts={location.contracts} goBack={goBack} onCompose={compose}
+    {market ? <MarketWorkspace key={[market.venue, market.id, location.side, location.contracts, location.trade].join(":")} selection={market}
+      initialSide={location.side} initialContracts={location.contracts} startTrading={location.trade} goBack={goBack} onCompose={compose}
       event={selectedEvent || undefined} onSelect={(item, side) => open(item, side ?? undefined)} onPostTrade={postTrade}
+      openStory={openStory} onAsk={askMarket}
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
     <main key={discussion ? "thread:" + (storyId ?? postId) : view} id="main"
@@ -594,7 +611,7 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
         {replyContext && <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor} submit={publish} author={account.profile?.handle}/>}
         {threadReplies.map(postRow)}
         {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyAccount?.address ?? polyWallet}
-          openPosition={(matched) => setPositionDraft({ market: marketRef(matched), side: null, contracts: null })}
+          openPosition={(matched) => reviewPosition({ market: marketRef(matched), side: null, contracts: null })}
           askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
       </> : view === "Accounts" ? <ConnectedAccounts account={account} wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Home")}
         openPortfolio={() => changeView("Portfolio")} openTestWallet={() => setWalletOpen(true)}/>
@@ -622,7 +639,7 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} openAccounts={() => changeView("Accounts")} back={() => changeView("Profile")} onOpen={open} onPostTrade={postTrade}
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
-      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
+      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewPosition} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
@@ -721,22 +738,27 @@ export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
       </div>
     </dialog>
     {composer && <Composer key={composer.market?.id ?? "new"}
-      request={composer} author={account.profile?.handle} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/>}
+      request={composer} author={account.profile?.handle} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={reviewPosition} reviewCopy={setCopyDraft}/>}
+    {showTradeChat && <dialog ref={agentDialog} className="trade-agent-dialog" aria-label="Ask Odds privately" onClose={() => setShowTradeChat(false)}>
+      <div className="trade-agent-chat">
+        <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewPosition} compact
+          dismiss={() => agentDialog.current?.close()} reviewCopy={(draft) => { agentDialog.current?.close(); setCopyDraft(draft); }}/>
+      </div>
+    </dialog>}
     {copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
       onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
-    {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)} onPostTrade={postTrade}
-      watching={watching.some((market) => marketKey(market) === marketKey(positionDraft.market))} toggleWatch={toggleWatch}/>}
     {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
   </div>;
 }
 
-function pagePath({ view, market, side, contracts, publisher, story, post, user }: Location) {
+function pagePath({ view, market, side, contracts, trade, publisher, story, post, user }: Location) {
   const params = new URLSearchParams({ view: view.toLowerCase() });
   if (market) {
     params.set("venue", market.venue);
     params.set("market", market.id);
     if (side) params.set("side", side === "up" ? "long" : "short");
     if (side && contracts) params.set("size", String(contracts));
+    if (trade) params.set("trade", "1");
   }
   if (publisher) params.set("publisher", publisher);
   if (story) params.set("story", story);

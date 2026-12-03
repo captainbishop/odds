@@ -3,6 +3,11 @@ import type { MarketBrief, MarketDetail, Story } from "./types.ts";
 import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 import type { QwenProvider } from "./agent-model.ts";
 import type { AgentTradeIntent } from "./agent-trade-intent.ts";
+import { openingCollateral, positionProtection } from "./position-protocol.ts";
+import { isScenarioMarket } from "./scenario.ts";
+import { formatSol, parseSol } from "./wallet-chain.ts";
+
+export type TradeContext = { side: "up" | "down" | null; contracts: number | null; marginBudget?: string };
 
 export type AgentReply = {
   title: string;
@@ -36,7 +41,7 @@ export function answerMarketLookup(result: DiscoveryResult, story: Story | null)
   };
 }
 
-export function answerOdds(prompt: string, detail: MarketDetail | null, story: Story | null, now: number): AgentReply {
+export function answerOdds(prompt: string, detail: MarketDetail | null, story: Story | null, now: number, trade?: TradeContext): AgentReply {
   const evidence = story ? [{ label: story.source + " · Original story", url: story.url }] : [];
   if (!detail) {
     return story ? { title: "What I can check", points: [
@@ -47,7 +52,8 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
   }
 
   const { market, rules, history, book, resolutionSources } = detail;
-  evidence.push({ label: market.venue + " · Reference market", url: market.url }, ...resolutionSources.map(({ name, url }) => ({ label: name, url })));
+  evidence.push({ label: "Market on Odds", url: "/?" + new URLSearchParams({ view: "markets", venue: market.venue, market: market.id }) },
+    ...resolutionSources.filter(({ url }) => url !== market.url).map(({ name, url }) => ({ label: name, url })));
   const points: string[] = [];
   const query = prompt.replace(/@odds(?:agent)?\b/gi, "").trim();
   const risk = /\b(liquidat\w*|risk\w*|margin|protect\w*|long|short|slippage|depth|liquidity|order ?book)\b/i.test(query);
@@ -69,7 +75,29 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
         price.format(rush.ratio) + "× the preceding 12-hour median. That measures attention. Direction and cause are unconfirmed.");
     }
   }
-  if (risk) {
+  if (trade) {
+    const { side, contracts, marginBudget } = trade;
+    if (detail.marketClosed) {
+      points.push("This market is closed.");
+    } else if (!side || !contracts) {
+      if (!isScenarioMarket(market) && /\bprotect\w*|\breserve\b/i.test(query)) {
+        points.push("At settlement, the funded reserve covers losses beyond your price margin up to its funded amount. Your margin remains at risk.");
+      }
+      points.push("Choose a side and enter a test SOL amount for an exposure estimate.");
+    } else {
+      const order = reviewDepth(book, side, contracts, now);
+      const entry = order.status === "ready" ? Math.round(order.average * 10_000) : 0;
+      if (entry > 0 && entry < 10_000 && rules) {
+        const terms = openingCollateral(entry, side, contracts, isScenarioMarket(market));
+        const direction = side === "up" ? "Long" : "Short";
+        const budget = marginBudget ? parseSol(marginBudget) : null;
+        const risk = positionProtection({ ...market, entry, side, contracts });
+        points.push(`${direction} ${market.outcome} would enter near ${cents(entry / 10_000)} with ${formatSol(terms.trader)} test SOL for margin and the close fee.`);
+        if (risk.reserve > 0n) points.push(`The reserve starts covering losses at ${side === "up" ? "≤" : "≥"} ${cents(risk.firstCoveredMark / 10_000)}. Your price margin at risk is ${formatSol(risk.priceMargin)} test SOL before fees.`);
+        if (budget !== null && terms.trader > budget) points.push("Current depth puts this size above your margin budget. Review a fresh quote.");
+      } else points.push("I couldn’t price this order from fresh venue depth and settlement rules.");
+    }
+  } else if (risk) {
     const side = /\bshort\b/i.test(query) ? "down" : "up";
     const requested = query.match(/\b(\d+)\s+(?:unit|contract)s?\b/i)?.[1];
     const size = requested ? Number(requested) : 100;
@@ -89,5 +117,5 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
   if (story) points.push("Compare the linked report with the venue rules and named resolution source before attributing a market move to it.");
   if (points.length === 0) points.push("The venue has not returned enough data to judge movement. Check the linked market and its resolution sources.");
   if (!risk && !ruleQuery) points.push("Check what would satisfy or rule out the outcome in the venue’s resolution rules.");
-  return { title: risk ? "Exposure check" : ruleQuery ? "Resolution check" : "Market thesis", points, evidence };
+  return { title: trade ? "About your planned trade" : risk ? "Exposure check" : ruleQuery ? "Resolution check" : "Market thesis", points, evidence };
 }

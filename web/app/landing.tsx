@@ -60,7 +60,7 @@ export function Landing() {
             <Link href={home}>Feed</Link>
             <Link href={agent}>Odds Agent</Link>
           </nav>
-          <Link className="landing-signin" href={accounts}>Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
+          <Link className="landing-signin" href="/sign-in">Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
         </div>
       </header>
       <main id="landing-main" className="landing-wrap">

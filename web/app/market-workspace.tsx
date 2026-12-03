@@ -1,19 +1,22 @@
 "use client";
 
-import { ArrowLeft, Bell, BellRing, ChevronDown, Radio, ShieldCheck } from "lucide-react";
-import { useId, useState } from "react";
+import { ArrowLeft, ArrowUpRight, Bell, BellRing, ChevronDown, Radio, ShieldCheck } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { marketRef } from "../lib/community";
+import type { MarketRef } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { findVolumeRush, reviewDepth } from "../lib/review";
-import type { Market, MarketDetail, Point, Venue } from "../lib/types";
+import type { Market, MarketDetail, Point, Story, Venue } from "../lib/types";
 import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count } from "./display";
 import { LoadingMark } from "./loading-mark";
+import { MarketNews } from "./market-news";
 import { isScenarioMarket } from "../lib/scenario";
 import { ScenarioPayoff } from "./scenario-tools";
 import { PerpTicket } from "./perp-ticket";
 import { useClock, useRemote } from "./use-odds";
+import "./trading-workspace.css";
 
 export type Selection = { venue: Venue; id: string };
 
@@ -95,18 +98,23 @@ function DepthLadder({ book, now }: { book: MarketDetail["book"]; now: number })
   </>;
 }
 
-export function MarketWorkspace({ selection, initialSide, initialContracts, goBack, backLabel = "Back to timeline", onCompose, watching, onWatch, event, onSelect, onPostTrade }: {
+export function MarketWorkspace({ selection, initialSide, initialContracts, startTrading, goBack, backLabel = "Back to timeline",
+  onCompose, watching, onWatch, event, onSelect, onPostTrade, openStory, onAsk }: {
   selection: Selection; initialSide?: PositionDraft["side"]; initialContracts?: number | null;
+  startTrading?: boolean;
   goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
   watching: boolean; onWatch: (market: Market) => void;
   event?: { title: string; options: { label: string; market: Market }[] }; onSelect: (market: Market, side?: PositionDraft["side"]) => void;
-  onPostTrade: (link: string) => void;
+  onPostTrade: (link: string) => void; openStory: (story: Story) => void;
+  onAsk: (market: MarketRef, side: PositionDraft["side"], contracts: number | null, marginBudget?: string) => void;
 }) {
+  const ticket = useRef<HTMLElement>(null);
   const [revision, retry] = useState(0);
   const now = useClock();
   const query = new URLSearchParams(selection).toString();
   const result = useRemote<MarketDetail>("/api/market?" + query, 8_000, revision);
   const detail = result.value;
+  const hasDetail = Boolean(detail);
   const market = detail?.market;
   const outcomes = event && event.options.length > 1 ? event.options : null;
   const selectedOutcome = outcomes?.find(({ market: option }) => option.id === selection.id)?.label;
@@ -115,20 +123,23 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
   const book = result.error ? null : detail?.book ?? null;
   const rush = market?.venue === "Kalshi" && detail && now ? findVolumeRush(detail.history, now) : null;
 
-  function ask(side: PositionDraft["side"], contracts: number | null) {
-    if (!market) return;
-    const direction = side === "down" ? "short" : "long";
-    const size = contracts ? ` for ${contracts} contracts` : "";
-    onCompose({ type: "Post", market: marketRef(market), prompt: side
-      ? `@Odds What would invalidate this ${direction}${size}? Check the settlement rules and liquidity.` : "@Odds What’s the thesis here?" });
+  useEffect(() => {
+    if (!hasDetail || !(startTrading || initialSide) || !window.matchMedia("(max-width: 850px)").matches) return;
+    const frame = window.requestAnimationFrame(() => ticket.current?.scrollIntoView({ block: "start" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [hasDetail, initialSide, startTrading]);
+
+  function trade() {
+    ticket.current?.focus({ preventScroll: true });
+    ticket.current?.scrollIntoView({ block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
-  return <main id="main" className={`center market-terminal${initialSide ? " market-terminal-entry" : ""}`}>
+  return <main id="main" className="center market-terminal trading-workspace">
     <header className="top-bar market-top">
       <button className="icon-button" type="button" onClick={goBack} aria-label={backLabel}><ArrowLeft size={22}/></button>
       <span>Market</span>
-      {detail && <a className="primary-button market-jump" href={outcomes && !initialSide ? "#market-outcomes" : "#trade-ticket"}>
-        {outcomes && !initialSide ? "Bet options" : "Trade"}</a>}
+      {detail && <button className="primary-button workspace-trade-jump" type="button" onClick={trade}>Trade <ArrowUpRight size={16} aria-hidden="true"/></button>}
     </header>
     {result.loading && <LoadingMark label="Loading market details"/>}
     {result.error && <p role="status" className="notice">{result.error} <button className="text-button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
@@ -144,27 +155,33 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
         </div>
       </section>
 
-      <div className="terminal-layout">
-        <div className="terminal-data">
-          <section className="terminal-chart">
-            <div className="section-heading"><h2>{priceLabel} price</h2><span>{market.venue}</span></div>
-            <PriceChart history={detail.history} outcome={priceLabel} venue={market.venue} scenario={scenario}/>
-          </section>
+      <div className="workspace-grid">
+        <div className="workspace-market">
+          <div className="workspace-board">
+            {outcomes && <section className="market-outcomes" id="market-outcomes" aria-labelledby="market-outcomes-title">
+              <h2 id="market-outcomes-title">Bet options</h2>
+              <div className="workspace-options">
+                {outcomes.map(({ label, market: option }) => {
+                  const current = option.id === market.id;
+                  return <button type="button" className="workspace-option" key={option.id} aria-pressed={current}
+                    onClick={() => { if (!current) onSelect(option); }}>
+                    <span>{label}</span><strong>{cents(current ? market.price : option.price)}</strong>
+                  </button>;
+                })}
+              </div>
+            </section>}
+            <section className="terminal-chart">
+              <div className="section-heading"><h2>{priceLabel} price</h2></div>
+              <PriceChart history={detail.history} outcome={priceLabel} venue={market.venue} scenario={scenario}/>
+            </section>
+          </div>
+          <MarketNews market={market} openStory={openStory}/>
         </div>
-        {outcomes && <section className="market-section market-outcomes" id="market-outcomes" aria-labelledby="market-outcomes-title">
-          <h2 id="market-outcomes-title">Bet options</h2>
-          {outcomes.map(({ label, market: option }) => <div className="market-outcome-line" key={option.id} data-selected={option.id === market.id}>
-            <button type="button" className="outcome-name" onClick={() => onSelect(option)} aria-pressed={option.id === market.id}>{label}</button>
-            <strong>{cents(option.price)}</strong>
-            <button type="button" data-side="up" aria-label={"Long " + label} onClick={() => onSelect(option, "up")}>Long</button>
-            <button type="button" data-side="down" aria-label={"Short " + label} onClick={() => onSelect(option, "down")}>Short</button>
-          </div>)}
-        </section>}
-        <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
-          {selectedOutcome && <p className="trade-outcome"><span>Selected outcome</span><strong>{selectedOutcome}</strong></p>}
+        <aside ref={ticket} className="trade-rail" id="trade-ticket" aria-label="Order ticket" tabIndex={-1}>
           {detail.scenario && <ScenarioPayoff window={detail.scenario}/>}
-          <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts}
-            refreshBook={() => retry((value) => value + 1)} ask={ask} onPostTrade={onPostTrade}/>
+          <PerpTicket detail={detail} book={book} now={now} outcomeLabel={selectedOutcome} initialSide={initialSide} initialContracts={initialContracts}
+            refreshBook={() => retry((value) => value + 1)} onPostTrade={onPostTrade}
+            ask={(side, contracts, marginBudget) => onAsk(marketRef(market), side, contracts, marginBudget)}/>
         </aside>
         <div className="terminal-context">
           <div className="market-social">

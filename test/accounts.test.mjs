@@ -6,10 +6,20 @@ import { join } from "node:path";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { GET, POST } from "../web/app/api/account/route.ts";
+import { deskReturnPath, signInPath } from "../web/lib/account-model.ts";
 import { forwardPositionRequest } from "../web/lib/position-access.ts";
 
 const { getAddressDecoder } = createRequire(new URL("../web/package.json", import.meta.url))("@solana/kit");
 const origin = "https://odds.example";
+
+test("sign-in returns to the requested desk view and ignores external destinations", () => {
+  const market = "/?view=markets&venue=Kalshi&market=KXMKT";
+  assert.equal(new URL(signInPath(market), origin).searchParams.get("next"), market);
+  assert.equal(deskReturnPath("/?view=agent#fill=example"), "/?view=agent");
+  assert.equal(deskReturnPath("//another.example/?view=markets"), "/?view=home");
+  assert.equal(deskReturnPath("https://another.example/?view=agent"), "/?view=home");
+  assert.equal(deskReturnPath("/sign-in?next=/?view=home"), "/?view=home");
+});
 
 function configure(context, values) {
   const prior = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));

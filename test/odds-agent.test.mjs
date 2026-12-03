@@ -93,6 +93,17 @@ test("agent grounds a thesis and exit risk in venue observations", () => {
   assert.match(answerOdds("@Odds short risk for 20 contracts", detail, null, now + 30_000).points[0], /fresh depth/);
 });
 
+test("a private ticket question prices the current direction and shows exposure in test SOL", () => {
+  const reply = answerOdds("What could this cost me?", detail, null, now,
+    { side: "down", contracts: 20, marginBudget: "0.00005" });
+  assert.equal(reply.title, "About your planned trade");
+  assert.match(reply.points.join(" "), /Short Yes would enter near 45¢ with 0.00006 test SOL/);
+  assert.match(reply.points.join(" "), /above your margin budget/);
+  assert.doesNotMatch(reply.points.join(" "), /\$/);
+  assert.match(answerOdds("What could this cost me?", detail, null, now,
+    { side: "up", contracts: null }).points.join(" "), /enter a test SOL amount/);
+});
+
 test("the headline lookup uses the named subject and puts related contracts ahead of name-only matches", () => {
   const headline = "Obama and Clinton lead tributes after billionaire investor Warren Buffett dies aged 96";
   const query = marketLookupQuery("@odds is there a market for this?", headline);

@@ -6,7 +6,7 @@
 .account-method:hover { background: var(--hover); }
 .account-wallets { display: grid; width: 100%; justify-items: start; gap: 5px; padding-inline: 12px; }
 .account-pane > .text-button { justify-self: start; }
-.account-demo-wallet { color: var(--muted); gap: 7px; }
+.account-method-chevron { margin-inline-start: auto; }
 .account-error { color: var(--down); }
 .account-identity { display: grid; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .account-identity > div:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -20,4 +20,3 @@
 .account-bottom { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .account-bottom :last-child { margin-left: auto; }
 @media (max-width: 680px) { .account-pane { padding-inline: 18px; } }
-@media (max-width: 580px) { .sidebar nav { grid-template-columns: repeat(8, minmax(0, 1fr)); } }

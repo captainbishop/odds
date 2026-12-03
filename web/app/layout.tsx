@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { AppearanceSync } from "./appearance-sync";
 import "./globals.css";
 import "./venue-trading.css";
 
@@ -17,5 +18,5 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en"><body><AppearanceSync/>{children}</body></html>;
 }

@@ -1,4 +1,5 @@
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../../../lib/odds-agent";
+import type { TradeContext } from "../../../lib/odds-agent";
 import { discoverMarkets } from "../../../lib/markets";
 import { readPositionMarket } from "../../../lib/scenario-market";
 import { marketLookupPrompt, marketLookupQuery } from "../../../lib/market-discovery";
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   const deadline = Date.now() + 17_000;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
     story?: unknown; headline?: unknown; previousLookup?: unknown; routeTrade?: unknown; intentOnly?: unknown;
-    sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown } } | null = null;
+    sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
     if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
@@ -31,6 +32,12 @@ export async function POST(request: Request) {
     return Response.json({ error }, { status: 400 });
   }
   const { id, venue } = input?.market ?? {};
+  const draft = privateChat && input?.tradeContext;
+  const trade = draft && (draft.side === "up" || draft.side === "down" || draft.side === null) ? {
+    side: draft.side,
+    contracts: Number.isInteger(draft.contracts) && draft.contracts! >= 1 && draft.contracts! <= 100_000 ? draft.contracts! : null,
+    marginBudget: typeof draft.marginBudget === "string" ? draft.marginBudget.slice(0, 20) : undefined,
+  } : undefined;
   const post = input?.postContext;
   const postContext = !privateChat && typeof post?.id === "string" && /^[0-9a-f-]{36}$/i.test(post.id) &&
     typeof post.body === "string" && post.body.trim() && post.body.length <= 500 ? { id: post.id, body: post.body } : null;
@@ -47,7 +54,7 @@ export async function POST(request: Request) {
       points: [], evidence: [], tradeIntent: classified.intent,
     }, { headers });
   }
-  if (topic === "funded protection") {
+  if (topic === "funded protection" && !trade) {
     const reply = { title: "What funded protection covers", points: [], evidence: [
       { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" },
     ] };
@@ -97,7 +104,7 @@ export async function POST(request: Request) {
     storyRequest,
   ]);
   if (hasMarket && !market) return Response.json({ error: "Couldn’t verify the attached market. Try again after the venue refreshes." }, { status: 502 });
-  const reply = answerOdds(prompt, market, story, Date.now());
+  const reply = answerOdds(prompt, market, story, Date.now(), trade);
   if (topic === "market connection" && market && story) {
     return Response.json(await explainWithQwen({ ...reply, title: "How the headline and contract relate" }, topic,
       connectionFacts(story, { ...market.market, rule: market.rules.trim().split(/\n\s*\n/)[0] }), deadline - Date.now()), { headers });

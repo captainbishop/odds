@@ -1,6 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readNews, readStoryText } from "../web/lib/news.ts";
+import { marketHeadlines } from "../web/lib/market-headlines.ts";
+
+test("market headlines prefer a named subject over newer stories from the same category", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const bitcoin = { url: "https://publisher.example/bitcoin", title: "BTC rebounds after a quiet session", source: "Publisher",
+    category: "Crypto", publishedAt: "2026-12-03T10:00:00Z" };
+  const ether = { ...bitcoin, url: "https://publisher.example/ether", title: "Ethereum jumps on new upgrades",
+    publishedAt: "2026-12-03T11:00:00Z" };
+  const stale = { ...bitcoin, url: "https://publisher.example/old", publishedAt: "2026-11-10T10:00:00Z" };
+  const stories = [ether, bitcoin, bitcoin, stale];
+  assert.deepEqual(marketHeadlines({ title: "Will Bitcoin reach a new high by December?", outcome: "Yes", category: "Crypto" }, stories, now),
+    { kind: "related", category: "Crypto", stories: [bitcoin] });
+  assert.deepEqual(marketHeadlines({ title: "Will Dogecoin reach a new high by December?", outcome: "Yes", category: "Crypto" }, stories, now),
+    { kind: "category", category: "Crypto", stories: [ether, bitcoin] });
+});
+
+test("FedNow coverage stays in the economics fallback for a Fed rate market", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const market = { title: "Will the Federal Reserve hike rates at its December meeting?", outcome: "Yes", category: "Economics" };
+  const payments = { url: "https://publisher.example/fednow", title: "Federal Reserve Board finalizes FedNow rule",
+    source: "Federal Reserve", category: "Economics", publishedAt: "2026-12-03T10:00:00Z" };
+  const rates = { ...payments, url: "https://publisher.example/fomc", title: "FOMC holds interest rates steady" };
+  assert.deepEqual(marketHeadlines(market, [payments], now), { kind: "category", category: "Economics", stories: [payments] });
+  assert.deepEqual(marketHeadlines(market, [payments, rates], now), { kind: "related", category: "Economics", stories: [rates] });
+});
 
 test("the entertainment feed retains publisher text and leaves missing excerpts unset", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) => {

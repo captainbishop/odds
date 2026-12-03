@@ -1,3 +1,6 @@
+import { redirect } from "next/navigation";
+import { signInPath } from "../lib/account-model";
+import { readPageAccount } from "../lib/page-account";
 import { Desk } from "./desk";
 import { Landing } from "./landing";
 
@@ -9,5 +12,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     const first = Array.isArray(value) ? value[0] : value;
     if (first) query.set(key, first);
   }
-  return <Desk initialQuery={query.toString()}/>;
+  const account = await readPageAccount();
+  if (!account || account === "unavailable") redirect(signInPath("/?" + query));
+  return <Desk initialQuery={query.toString()} initialAccount={account}/>;
 }

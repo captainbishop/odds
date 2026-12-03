@@ -61,13 +61,13 @@ export function PositionExitControl({ position, kind, onChange, closeLabel = "Cl
           <div><dt>Price P&amp;L</dt><dd>{amount(review.details.pnl)}</dd></div>
           {review.details.reserveUsed > 0n && <div><dt>Protection paid</dt><dd>{amount(review.details.reserveUsed)}</dd></div>}
         </> : <div><dt>Deposit returned</dt><dd>{amount(review.details.amount)}</dd></div>}
+        <div><dt>Network fee</dt><dd>{amount(review.details.fee)}</dd></div>
         <div className="perp-total"><dt>{net < 0n ? "Net cost to close" : "You receive"}</dt>
           <dd>{amount(net < 0n ? -net : net)}</dd></div>
       </dl>
       <details className="perp-scenarios review-details"><summary>Size and fees</summary><dl className="ticket perp-breakdown">
-        <div><dt>Size</dt><dd>{count.format(position.terms.contracts)} units</dd></div>
+        <div><dt>Position units</dt><dd>{count.format(position.terms.contracts)}</dd></div>
         <div><dt>Before network fee</dt><dd>{amount(review.kind === "close" ? review.details.payout : review.details.amount)}</dd></div>
-        <div><dt>Network fee</dt><dd>{amount(review.details.fee)}</dd></div>
       </dl></details>
       {!review.details.canPayFee && <p className="fine">Add test SOL in Wallet to pay the network fee, then review again.</p>}
       {expired && !pending && <p className="fine" role="status">Quote expired.</p>}

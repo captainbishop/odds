@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, History, Plus } from "lucide-react";
+import { ArrowUp, History, LockKeyhole, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { marketRef } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
@@ -13,11 +13,13 @@ import { OddsAnswer } from "./community";
 import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import type { useAgentChat } from "./use-agent-chat";
+import "./trade-agent.css";
 
 const suggestions = ["Find a window trade", "What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
 
-export function AgentChat({ chat, markets, reviewPosition, reviewCopy }: {
+export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact = false, dismiss }: {
   chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void; reviewCopy: (draft: CopyDraft) => void;
+  compact?: boolean; dismiss?: () => void;
 }) {
   const [input, setInput] = useState("");
   const log = useRef<HTMLDivElement>(null);
@@ -43,7 +45,10 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy }: {
   }
 
   return <>
-    <header className="top-bar"><div className="top-heading">
+    {compact ? <header className="trade-agent-header">
+      <div><h2>Ask Odds</h2><p className="fine"><LockKeyhole size={12}/> Private chat</p></div>
+      <button className="icon-button" type="button" aria-label="Close private chat" onClick={dismiss}><X size={20}/></button>
+    </header> : <header className="top-bar"><div className="top-heading">
       <h1>Odds Agent</h1>
       <div className="chat-controls">
         {chat.history.some((conversation) => conversation.turns.length > 0) && <details className="chat-history" ref={historyMenu}>
@@ -60,11 +65,16 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy }: {
         <button className="text-button" type="button" onClick={() => reviewCopy({ token: "" })}>Copy a fill</button>
         <button className="icon-button" type="button" aria-label="New chat" title="New chat" onClick={() => { chat.start(); setInput(""); prompt.current?.focus(); }}><Plus size={22}/></button>
       </div>
-    </div></header>
+    </div></header>}
+    {compact && market && <div className="trade-agent-context">
+      <strong>{market.title}</strong>
+      <small>{[market.venue, active?.context.trade?.side === "up" ? "Long" : active?.context.trade?.side === "down" ? "Short" : null,
+        active?.context.trade?.marginBudget ? active.context.trade.marginBudget + " test SOL" : null].filter(Boolean).join(" · ")}</small>
+    </div>}
 
     <div className="chat-scroll" ref={log} role="log" aria-label="Private conversation">
       <div className="chat-thread">
-        {!turns?.length && <div className="chat-empty">
+        {!turns?.length && !compact && <div className="chat-empty">
           <img src="/odds-mark.svg" alt="" width={56} height={56}/>
           <h2>Ask Odds</h2>
           <div className="chat-suggestions">{(story ? ["Find markets for this headline", "Why does this headline match a market?"] : suggestions)
@@ -80,7 +90,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy }: {
                 : turn.error ? <><p role="status">{turn.error}</p>
                   <button type="button" className="text-button" onClick={() => active && !busy && void chat.reply(active.id, turn)}>Retry reply</button></>
                 : turn.reply?.kind === "answer" ? <>
-                  <OddsAnswer answer={turn.reply.value} useMarket={(next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
+                  <OddsAnswer answer={turn.reply.value} useMarket={compact ? undefined : (next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
                   {(turn.reply.value.markets || wantsMarketLookup(turn.text)) && <button type="button" className="text-button"
                     onClick={() => active && !busy && void chat.reply(active.id, turn)}>Search markets again</button>}
                 </>
@@ -110,7 +120,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy }: {
 
     <form className="chat-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
       {story && <p className="fine chat-story">{story.source} · {story.title}</p>}
-      <MarketPicker label="Market context" value={market} markets={choices} onChange={(next) => chat.setMarket(next && marketRef(next))}/>
+      {!compact && <MarketPicker label="Market context" value={market} markets={choices} onChange={(next) => chat.setMarket(next && marketRef(next))}/>}
       <div className="chat-input">
         <textarea ref={prompt} rows={2} maxLength={500} aria-label="Ask Odds privately" placeholder="Ask Odds privately…" value={input}
           onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => {

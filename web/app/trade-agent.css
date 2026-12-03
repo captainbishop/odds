@@ -1,0 +1,22 @@
+.trade-agent-dialog { width: min(100% - 28px, 490px); max-width: none; padding: 0; }
+.trade-agent-chat { display: flex; flex-direction: column; min-height: min(365px, 74dvh); max-height: min(620px, 84dvh); }
+.trade-agent-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.trade-agent-header h2 { font-size: 20px; letter-spacing: -.035em; }
+.trade-agent-header p { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.trade-agent-context { display: grid; gap: 4px; padding: 12px 18px; background: var(--soft); }
+.trade-agent-context strong { font-size: 14px; overflow-wrap: anywhere; }
+.trade-agent-context small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.trade-agent-chat .chat-scroll { flex: 1; min-height: 30px; overflow: auto; }
+.trade-agent-chat .chat-thread { padding: 10px 18px; }
+.trade-agent-chat .chat-form { flex: none; padding: 8px 18px 13px; }
+.trade-agent-chat .chat-privacy { display: none; }
+@media (max-width: 580px) {
+  .trade-agent-dialog { margin: auto 0 0; width: 100%; border-radius: 18px 18px 0 0; }
+  .trade-agent-chat .chat-form { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+}

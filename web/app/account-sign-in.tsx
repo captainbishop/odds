@@ -1,6 +1,6 @@
 "use client";
 
-import { Fingerprint, Wallet } from "lucide-react";
+import { ChevronDown, Fingerprint, Wallet } from "lucide-react";
 import { getWallets } from "@wallet-standard/app";
 import type { SolanaSignMessageFeature } from "@solana/wallet-standard-features";
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
@@ -79,16 +79,20 @@ export function AccountSignIn({ onSignedIn, manage = false }: { onSignedIn: (sta
   }
 
   return <div className="account-sign-in">
+    {!manage && passkeys && <button className="account-method signin-passkey" type="button" disabled={busy}
+      onClick={() => passkey(false)}><Fingerprint size={20} aria-hidden="true"/> Sign in with a passkey</button>}
     <button className="account-method" type="button" disabled={busy} aria-expanded={showWallets}
-      onClick={() => setShowWallets((value) => !value)}><Wallet size={19}/>{manage ? "Link a Solana wallet" : "Sign in with Solana"}</button>
+      onClick={() => setShowWallets((value) => !value)}><Wallet size={19} aria-hidden="true"/>{manage ? "Link a Solana wallet" : "Sign in with Solana"}
+      <ChevronDown className="account-method-chevron" size={17} aria-hidden="true"/></button>
     {showWallets && <div className="account-wallets">
       {wallets.length ? wallets.map((wallet) => <button className="text-button" type="button" key={wallet.name} disabled={busy}
         onClick={() => solana(wallet)}>{wallet.name}</button>) : <p className="fine">Open Odds in a browser with a Solana wallet to continue.</p>}
     </div>}
     {passkeys && <>
-      {!manage && <button className="account-method" type="button" disabled={busy} onClick={() => passkey(false)}><Fingerprint size={19}/> Sign in with a passkey</button>}
-      <button className={manage ? "account-method" : "text-button"} type="button" disabled={busy} onClick={() => passkey(true)}>
-        {manage ? <><Fingerprint size={19}/> Add a passkey</> : "Create an account with a passkey"}</button>
+      {manage ? <button className="account-method" type="button" disabled={busy} onClick={() => passkey(true)}>
+        <Fingerprint size={19} aria-hidden="true"/> Add a passkey</button>
+        : <p className="signin-register">New to Odds? <button className="text-button" type="button" disabled={busy}
+          onClick={() => passkey(true)}>Create a passkey</button></p>}
     </>}
     {busy && <p className="fine" role="status">Waiting for approval…</p>}
     {error && <p className="fine account-error" role="alert">{error}</p>}

@@ -53,6 +53,7 @@
   mask-image: radial-gradient(ellipse at 76% 55%, #000, #0005 62%, transparent 95%);
 }
 .landing-starfield i {
+  --star-opacity: 1;
   position: absolute;
   left: var(--star-x);
   top: var(--star-y);
@@ -61,6 +62,7 @@
   border-radius: 50%;
   background: var(--landing-star);
   box-shadow: 0 0 13px 3px var(--landing-glow);
+  opacity: var(--star-opacity);
 }
 .landing-starfield i::before, .landing-starfield i::after {
   content: "";
@@ -72,13 +74,38 @@
   transform: translate(-50%,-50%);
 }
 .landing-starfield i::after { transform: translate(-50%,-50%) rotate(90deg); }
-.landing-starfield i:nth-child(1) { --star-x: 12%; --star-y: 25%; opacity: .6; }
-.landing-starfield i:nth-child(2) { --star-x: 40%; --star-y: 85%; }
-.landing-starfield i:nth-child(3) { --star-x: 47%; --star-y: 22%; opacity: .7; }
-.landing-starfield i:nth-child(4) { --star-x: 76%; --star-y: 17%; }
-.landing-starfield i:nth-child(5) { --star-x: 90%; --star-y: 84%; }
-.landing-starfield i:nth-child(6) { --star-x: 96%; --star-y: 45%; opacity: .65; }
-.landing-starfield i:nth-child(7) { --star-x: 5%; --star-y: 85%; opacity: .5; }
+.landing-starfield i:nth-child(1) { --star-x: 12%; --star-y: 25%; --star-opacity: .6; --star-delay: .5s; }
+.landing-starfield i:nth-child(2) { --star-x: 40%; --star-y: 85%; --star-delay: .85s; }
+.landing-starfield i:nth-child(3) { --star-x: 47%; --star-y: 22%; --star-opacity: .7; --star-delay: .15s; }
+.landing-starfield i:nth-child(4) { --star-x: 76%; --star-y: 17%; --star-delay: .75s; }
+.landing-starfield i:nth-child(5) { --star-x: 90%; --star-y: 84%; --star-delay: .3s; }
+.landing-starfield i:nth-child(6) { --star-x: 96%; --star-y: 45%; --star-opacity: .65; --star-delay: .9s; }
+.landing-starfield i:nth-child(7) { --star-x: 5%; --star-y: 85%; --star-opacity: .5; --star-delay: .65s; }
+@media (prefers-reduced-motion: no-preference) {
+  .landing-starfield i { animation: landing-twinkle 3.7s var(--star-delay) ease-in-out both; }
+  .landing-starfield::after {
+    content: "";
+    position: absolute;
+    inset: 29% 10% auto auto;
+    width: clamp(50px, 7vw, 102px);
+    height: 2px;
+    border-radius: 50%;
+    background: linear-gradient(90deg, transparent, var(--landing-star));
+    box-shadow: 6px 0 12px var(--landing-glow);
+    opacity: 0;
+    animation: landing-streak 1.5s 1.15s cubic-bezier(.2,.5,.4,1) both;
+  }
+  @keyframes landing-twinkle {
+    0%, 100% { opacity: var(--star-opacity); transform: scale(1); }
+    28% { opacity: .28; transform: scale(.91); }
+    62% { opacity: 1; transform: scale(1.17); }
+  }
+  @keyframes landing-streak {
+    0% { opacity: 0; transform: translate(-80px, 40px) rotate(-26deg); }
+    36% { opacity: .82; }
+    100% { opacity: 0; transform: translate(76px, -38px) rotate(-26deg); }
+  }
+}
 .landing-header { border-bottom: 1px solid color-mix(in srgb, var(--landing-border), transparent 23%); }
 .landing-nav {
   display: grid;

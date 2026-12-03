@@ -112,7 +112,7 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
     <button className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending}>
       {busy ? "Checking Solana…" : entryWatch ? "Review watched entry" : "Review order"}
     </button>
-    {active && amounts && <PositionReviewDialog market={detail.market} mode={walletNetwork + " test position"} busy={busy} close={dismiss}>
+    {active && amounts && <PositionReviewDialog market={detail.market} mode={walletNetwork + " · test SOL"} busy={busy} close={dismiss}>
       {localScenariosEnabled && !scenario && detail.market.venue === "Polymarket" && detail.market.outcome === "Yes" &&
         !detail.marketClosed && active.terms.side === "up" &&
         <ScenarioSuggestion id={active.terms.id} rules={active.terms.rulesVersion} contracts={active.terms.contracts}
@@ -121,11 +121,12 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
         <div><dt>Margin + close fee</dt><dd>{sol(amounts.trader)}</dd></div>
+        <div><dt>Network fee + account rent</dt><dd>{sol(BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
         <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
       </dl>
       <details className="perp-scenarios review-details"><summary>Size, fees and settlement</summary>
         <dl className="ticket perp-breakdown">
-          <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} units</dd></div>
+          <div><dt>Position units</dt><dd>{active.terms.contracts.toLocaleString("en")}</dd></div>
           <div><dt>Per 1¢ move</dt><dd>{sol(BigInt(active.terms.contracts) * 100n)}</dd></div>
           {!scenario && <div><dt>Funded protection</dt><dd>{sol(amounts.protection)}</dd></div>}
           {active.worstFill !== undefined && <div><dt>Worst reference fill</dt><dd>{cents(active.worstFill / 10_000)}</dd></div>}

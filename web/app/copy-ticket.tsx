@@ -104,6 +104,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
 
   const costs = review && openingCollateral(review.terms.entry, review.terms.side, review.terms.contracts);
   const protection = review && positionProtection(review.terms);
+  const sourceMargin = fill && openingCollateral(fill.entry, fill.side, fill.contracts).trader;
   return <dialog ref={dialog} className="position-review-dialog copy-ticket" aria-labelledby={title} onClose={onClose}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <header className="feed-trade-head"><h2 id={title}>Copy a verified fill</h2>
@@ -121,7 +122,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
           <div className="position-review-market"><p className="fine">{walletNetwork} · {fill.market.venue}</p><h3>{fill.market.title}</h3></div>
           <dl className="ticket perp-breakdown">
             <div><dt>Source fill</dt><dd>{fill.side === "up" ? "Long" : "Short"} {fill.market.outcome} · {cents(fill.entry / 10_000)}</dd></div>
-            <div><dt>Source size</dt><dd>{fill.contracts} contracts</dd></div>
+            {sourceMargin !== null && sourceMargin !== undefined && <div><dt>Source margin and close fee</dt><dd>{testSol(sourceMargin)}</dd></div>}
             {tolerance !== null && <div><dt>Your worst acceptable entry</dt><dd>{cents(copyEntryLimit(fill.side, fill.entry, tolerance) / 10_000)}</dd></div>}
           </dl>
           {!review ? <form className="copy-fields" onSubmit={quote}>
@@ -132,7 +133,6 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
             <button className="primary-button" type="submit" disabled={amount === null || tolerance === null || busy}>{busy ? "Checking live depth…" : "Review copy"}</button>
           </form> : costs && protection && <>
             <dl className="ticket perp-breakdown">
-              <div><dt>Your size</dt><dd>{review.terms.contracts} contracts</dd></div>
               <div><dt>Your average entry</dt><dd>{cents(review.terms.entry / 10_000)}</dd></div>
               <div><dt>Worst reference fill</dt><dd>{cents(review.worstFill! / 10_000)}</dd></div>
               <div><dt>Protection starts at</dt><dd>{review.terms.side === "up" ? "≤ " : "≥ "}{cents(protection.firstCoveredMark / 10_000)}</dd></div>
@@ -140,6 +140,9 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
               <div><dt>Opening fee and vault rent</dt><dd>{testSol(BigInt(review.rent) + BigInt(review.networkFee))}</dd></div>
               <div className="perp-total"><dt>From your wallet now</dt><dd>{testSol(costs.trader + BigInt(review.rent) + BigInt(review.networkFee))}</dd></div>
             </dl>
+            <details className="perp-scenarios"><summary>Size details</summary>
+              <p className="fine">{fill.contracts} units in the source fill · {review.terms.contracts} units in your order</p>
+            </details>
             <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review current prices."}</p>
             <div className="position-review-actions">
               <button type="button" className="text-button" disabled={busy} onClick={() => { setReview(undefined); setNote(""); }}>Edit limits</button>
