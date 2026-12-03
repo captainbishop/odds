@@ -42,6 +42,6 @@ export function FeedPositionReview({ draft, watching, toggleWatch, close }: {
     </section>
     {request.loading && <LoadingMark label="Checking market rules and reference depth" compact/>}
     {request.error && <p className="notice" role="status">Market data is unavailable. <button className="text-button" type="button" onClick={() => retry((value) => value + 1)}>Retry</button></p>}
-    {detail && <PerpTicket detail={detail} book={book} now={now} draft={draft}/>}
+    {detail && <PerpTicket detail={detail} book={book} now={now} draft={draft} refreshBook={() => retry((value) => value + 1)}/>}
   </dialog>;
 }

@@ -147,7 +147,8 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, goBa
           </section>
         </div>
         <aside className="trade-rail" id="trade-ticket" aria-label="Order ticket">
-          <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts} ask={ask}/>
+          <PerpTicket detail={detail} book={book} now={now} initialSide={initialSide} initialContracts={initialContracts}
+            refreshBook={() => retry((value) => value + 1)} ask={ask}/>
         </aside>
         <div className="terminal-context">
           <div className="market-social">

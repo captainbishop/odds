@@ -16,7 +16,7 @@ import { PositionReviewDialog } from "./position-review-dialog";
 const blocked = {
   size: "Enter 1 to 100,000 whole contracts.",
   unavailable: "Reference order book unavailable.",
-  stale: "Waiting for a fresh order book.",
+  stale: "The latest order book is out of date.",
   depth: "Visible depth can’t fill this size. Try fewer contracts.",
   crossed: "Waiting for a consistent bid and ask.",
 };
@@ -24,13 +24,14 @@ const blocked = {
 const sizes = [10, 50, 100, 500];
 type OrderEstimate = { side: NonNullable<PositionDraft["side"]>; contracts: number; entry: number };
 
-export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, ask }: {
+export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, refreshBook, ask }: {
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
   draft?: PositionDraft;
   initialSide?: PositionDraft["side"];
   initialContracts?: number | null;
+  refreshBook: () => void;
   ask?: (side: PositionDraft["side"], contracts: number | null) => void;
 }) {
   const [side, setSide] = useState(draft ? draft.side : initialSide ?? "up");
@@ -48,6 +49,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const adverse = side === "up" ? "0¢" : "100¢";
   const favorable = side === "up" ? "100¢" : "0¢";
   const bookTime = book?.publishedAt ?? book?.fetchedAt;
+  const refreshable = exposure?.status === "stale" || exposure?.status === "unavailable" || exposure?.status === "crossed";
 
   return <div className="perp-ticket" data-direction={side ?? undefined}>
     <div className="perp-heading"><h2>Order ticket</h2><span>{localPositionsEnabled ? "Localnet" : "Preview"}</span></div>
@@ -77,7 +79,10 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     </dl>
     {!detail.rules ? <p className="perp-blocked" role="status">Venue settlement rules are unavailable.</p>
       : size && !validSize ? <p className="perp-blocked" role="status">{blocked.size}</p>
-      : exposure && exposure.status !== "ready" ? <p className="perp-blocked" role="status">{blocked[exposure.status]}</p>
+      : exposure && exposure.status !== "ready" ? <p className="perp-blocked" role="status">
+        {detail.marketClosed ? "This market is closed." : blocked[exposure.status]}
+        {refreshable && !detail.marketClosed && <> <button type="button" className="text-button" onClick={refreshBook}>Refresh book</button></>}
+      </p>
       : exposure?.status === "ready" && !terms ? <p className="perp-blocked" role="status">This price is outside the supported entry range.</p> : null}
 
     <section className="perp-protection" aria-label="Protection estimate">
@@ -89,7 +94,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
           <div><dt>Your margin for price loss</dt><dd>{testSol(terms.trader - terms.closeFee)}</dd></div>
           <div><dt>Protection deposit needed</dt><dd>{testSol(terms.protection)}</dd></div>
         </dl>
-      </> : <p className="fine">Choose a side and size to see the margin and protection needed to cover the maximum price loss.</p>}
+      </> : <p className="fine">{side && validSize ? "A quotable order book is required for the protection estimate."
+        : "Choose a side and size to estimate margin and protection."}</p>}
     </section>
 
     {terms && <details className="perp-scenarios">

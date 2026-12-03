@@ -50,6 +50,14 @@ type PolyMarket = {
   umaResolutionStatus?: string;
 };
 
+type PolyBook = {
+  market: string;
+  asset_id: string;
+  timestamp?: string;
+  bids: { price: string; size: string }[];
+  asks: { price: string; size: string }[];
+};
+
 type PolyEvent = { slug: string; title?: string; icon?: string; image?: string; closed?: boolean; volume24hr?: number; tags?: { slug: string }[]; markets?: PolyMarket[] };
 type KalshiEvent = { title?: string; category?: string; markets?: KalshiMarket[] };
 type ListingBatch = { delayed: boolean; items: Market[]; cards?: Record<string, MarketCardDetails> };
@@ -462,17 +470,23 @@ export async function polyDetail(id: string): Promise<MarketDetail | null> {
   if (!market || !/^\d{1,80}$/.test(token)) return null;
   const [book, history] = await Promise.allSettled([
     raw.active && !raw.closed && raw.acceptingOrders && active(market)
-      ? jsonSource<{ market: string; asset_id: string; timestamp?: string; bids: { price: string; size: string }[]; asks: { price: string; size: string }[] }>(
-        clob + "/book?token_id=" + token, bookTtl,
-      ).then(({ value, received }) => {
-        if (value.market !== id || value.asset_id !== token) return null;
-        const timestamp = numeric(value.timestamp);
-        if (timestamp === null || timestamp <= 0 || timestamp > received + 5_000) return null;
+      ? readSource(clob + "/book?token_id=" + token, bookTtl, async (response) => ({
+        snapshot: await response.json() as PolyBook,
+        servedAt: Date.parse(response.headers.get("date") ?? ""),
+        age: numeric(response.headers.get("age") ?? 0),
+      })).then(({ value: { snapshot, servedAt, age }, received }) => {
+        if (snapshot.market !== id || snapshot.asset_id !== token) return null;
+        const timestamp = numeric(snapshot.timestamp);
+        if (timestamp === null || timestamp <= 0 || timestamp > received + 5_000 ||
+            !Number.isFinite(servedAt) || servedAt > received + 5_000 || age === null || !Number.isSafeInteger(age) || age < 0) return null;
+        // The book timestamp stays fixed while its levels are unchanged. HTTP Date and Age bound the most recent observation.
+        const observed = Math.min(servedAt, received - age * 1000);
+        if (observed <= 0) return null;
         return {
-          bids: levels(value.bids.map(({ price, size }) => [price, size]), true),
-          asks: levels(value.asks.map(({ price, size }) => [price, size]), false),
+          bids: levels(snapshot.bids.map(({ price, size }) => [price, size]), true),
+          asks: levels(snapshot.asks.map(({ price, size }) => [price, size]), false),
           fetchedAt: iso(received),
-          publishedAt: iso(timestamp),
+          publishedAt: iso(observed),
         };
       }) : Promise.resolve(null),
     jsonSource<{ history: { t: number; p: number }[] }>(

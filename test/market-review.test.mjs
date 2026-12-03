@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reviewDepth, findVolumeRush, referenceMark, positionReference } from "../web/lib/review.ts";
+import { polyDetail } from "../web/lib/markets.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
@@ -63,4 +64,42 @@ test("the final venue result is distinct from an old trade and requires the orig
   assert.deepEqual(positionReference(terms, detail, 1), { kind: "closed" });
   assert.deepEqual(positionReference(terms, { ...detail, venueResult: 0 }, 1), { kind: "resolved", price: 0, url: market.url });
   assert.deepEqual(positionReference(terms, { ...detail, venueResult: 0, rulesVersion: "changed" }, 1), { kind: "changed" });
+});
+
+
+test("Polymarket can serve an unchanged book fresh, while a cached response stays stale", async (t) => {
+  const observed = Date.now();
+  const quietMarket = "0x" + "a".repeat(64);
+  const cachedMarket = "0x" + "b".repeat(64);
+  const marketByToken = { "10001": quietMarket, "10002": cachedMarket };
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "gamma-api.polymarket.com" && url.pathname === "/markets") {
+      const id = url.searchParams.get("condition_ids");
+      return Response.json([{
+        conditionId: id, slug: "dune-3-test", question: "Will Dune 3 win?", description: "Resolution rules.",
+        outcomes: '["Dune 3","Avengers"]', outcomePrices: '["0.0145","0.9855"]',
+        clobTokenIds: JSON.stringify([id === quietMarket ? "10001" : "10002", "2"]),
+        active: true, acceptingOrders: true, closed: false,
+      }]);
+    }
+    if (url.hostname === "clob.polymarket.com" && url.pathname === "/book") {
+      const token = url.searchParams.get("token_id");
+      const headers = { Date: new Date(observed).toUTCString() };
+      if (token === "10002") headers.Age = "90";
+      return Response.json({
+        market: marketByToken[token], asset_id: token, timestamp: String(observed - 420_000),
+        bids: [{ price: "0.005", size: "150" }], asks: [{ price: "0.024", size: "422" }],
+      }, { headers });
+    }
+    if (url.pathname === "/prices-history") return Response.json({ history: [] });
+    assert.fail("Unexpected source " + url);
+  });
+
+  const quiet = await polyDetail(quietMarket);
+  const cached = await polyDetail(cachedMarket);
+  assert.equal(reviewDepth(quiet.book, "up", 100, Date.now()).average, 0.024);
+  assert.equal(referenceMark(quiet.book, Date.now()), 0.0145);
+  assert.equal(reviewDepth(cached.book, "up", 100, Date.now()).status, "stale");
+  assert.equal(referenceMark(cached.book, Date.now()), null);
 });
