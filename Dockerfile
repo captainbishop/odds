@@ -7,6 +7,7 @@ COPY web/app ./app
 COPY web/lib ./lib
 COPY web/public ./public
 COPY web/tsconfig.json ./
+COPY scripts/position-service-proxy.ts ./proxy.ts
 COPY scripts /odds/scripts
 
 ARG NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM

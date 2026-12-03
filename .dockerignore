@@ -11,6 +11,7 @@
 !web/public/
 !web/public/**
 !scripts/
+!scripts/position-service-proxy.ts
 !scripts/run-position-service.mjs
 !scripts/settle-local-positions.mjs
 !scripts/watch-local-theses.mjs

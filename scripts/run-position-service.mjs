@@ -1,19 +1,58 @@
 import { spawn } from "node:child_process";
-import { access } from "node:fs/promises";
-import { dirname, isAbsolute } from "node:path";
+import { constants } from "node:fs";
+import { access, chmod, chown, lstat, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localPositionConfig, readPositionSigners } from "../web/lib/local-position-config.ts";
 import { localWallet, rpcOptions } from "../web/lib/wallet-chain.ts";
 import { serverWalletRpc, verifiedServerGenesis } from "../web/lib/server-wallet-chain.ts";
 
+const mount = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+const root = process.getuid?.() === 0;
+if (mount && !process.env.ODDS_LOCAL_SETTLEMENT_DB) {
+  if (!isAbsolute(mount)) throw new Error("Mount the Railway volume at an absolute path.");
+  const data = join(mount, "odds");
+  if (root) {
+    await mkdir(data, { mode: 0o700, recursive: true });
+    if (!(await lstat(data)).isDirectory()) throw new Error("The persistent Odds directory must be a directory.");
+    // The Docker image's node user has UID and GID 1000.
+    await chown(data, 1000, 1000);
+    await chmod(data, 0o700);
+  }
+  process.env.ODDS_LOCAL_SETTLEMENT_DB = join(data, "settlements.sqlite");
+}
+if (root) {
+  process.initgroups("node", "node");
+  process.setgid("node");
+  process.setuid("node");
+}
+
+let secretDirectory;
+for (const [variable, fileVariable, name] of [
+  ["ODDS_POSITION_SIGNERS_JSON", "ODDS_LOCAL_POSITION_SIGNERS_FILE", "position-signers.json"],
+  ["ODDS_FAUCET_KEYPAIR_JSON", "ODDS_FAUCET_KEYPAIR_FILE", "faucet-keypair.json"],
+]) {
+  const value = process.env[variable];
+  if (!value) continue;
+  if (process.env[fileVariable]) throw new Error("Configure either " + variable + " or " + fileVariable + ".");
+  try { JSON.parse(value); }
+  catch { throw new Error(variable + " must contain valid JSON."); }
+  secretDirectory ??= await mkdtemp(join(tmpdir(), "odds-keys-"));
+  const path = join(secretDirectory, name);
+  await writeFile(path, value, { flag: "wx", mode: 0o600 });
+  delete process.env[variable];
+  process.env[fileVariable] = path;
+}
+
 const config = localPositionConfig();
-const origin = new URL(process.env.ODDS_POSITION_ORIGIN ?? "");
+const origin = URL.parse(process.env.ODDS_POSITION_ORIGIN ?? "");
 if (localWallet || !config?.settlementDb || !isAbsolute(config.settlementDb) || !isAbsolute(config.signers) ||
-    origin.protocol !== "https:" || origin.href !== origin.origin + "/" || origin.username || origin.password ||
+    origin?.protocol !== "https:" || origin.href !== origin.origin + "/" || origin.username || origin.password ||
     (process.env.ODDS_POSITION_SERVER_TOKEN?.length ?? 0) < 32 || process.env.ODDS_POSITION_SERVER_URL) {
   throw new Error("Configure the Devnet program, public origin, shared service token, and private persistent file paths.");
 }
-await access(dirname(config.settlementDb));
+await access(dirname(config.settlementDb), constants.W_OK | constants.X_OK);
 await verifiedServerGenesis();
 const [{ value }, signers] = await Promise.all([
   serverWalletRpc.getAccountInfo(config.program, { commitment: "confirmed", encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions()),
