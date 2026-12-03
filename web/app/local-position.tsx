@@ -1,21 +1,26 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
 import { openingCollateral } from "../lib/position-protocol";
 import type { PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
+import { referenceMark } from "../lib/review";
 import { broadcastTransfer } from "../lib/wallet-chain";
 import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
+import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
 import { cents } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
 
-export function LocalPosition({ detail, side, contracts, canQuote, now }: {
-  detail: MarketDetail; side: PositionRequest["side"] | null; contracts: number;
+export function LocalPosition({ detail, book, side, contracts, canQuote, now }: {
+  detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
   canQuote: boolean; now: number;
 }) {
   const action = useRef(false);
+  const positionsPanel = useRef<HTMLElement>(null);
+  const submitted = useRef<LocalPositionRecord["signature"] | null>(null);
+  const positionsHeading = useId();
   const [quote, setQuote] = useState<PositionQuote | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,7 +31,17 @@ export function LocalPosition({ detail, side, contracts, canQuote, now }: {
   const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts);
   const seconds = active ? Math.max(0, Math.ceil((active.reviewUntil - now) / 1000)) : 0;
   const pending = records.some(({ state }) => state === "pending");
-  const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id);
+  const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
+  const openPositions = positions.filter(({ state }) => state === "pending" || state === "open");
+  const history = positions.filter(({ state }) => state !== "pending" && state !== "open");
+  const mark = now ? referenceMark(book, now) : null;
+
+  useEffect(() => {
+    if (submitted.current && positionsPanel.current && records.some(({ signature }) => signature === submitted.current)) {
+      submitted.current = null;
+      positionsPanel.current.focus();
+    }
+  }, [records]);
 
   function run(task: () => Promise<void>) {
     if (action.current) return;
@@ -54,6 +69,7 @@ export function LocalPosition({ detail, side, contracts, canQuote, now }: {
     run(async () => {
       const position = await signLocalPosition(active);
       if (!await reserveLocalPosition({ ...position, title: detail.market.title })) throw new Error("A position is already pending in this wallet.");
+      submitted.current = position.signature;
       setRecords(await readLocalPositions(position.terms.trader));
       setQuote(null);
       try { await broadcastTransfer(position.wire!, position.signature); }
@@ -88,13 +104,21 @@ export function LocalPosition({ detail, side, contracts, canQuote, now }: {
       </div>
     </PositionReviewDialog>}
     {error && !active && <p role="status" className="perp-blocked">{error}</p>}
-    {statusError && <p role="status" className="fine">The latest position status is unavailable.</p>}
-    {positions.map((position) => <PositionReceipt position={position} key={position.signature}>
-      {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}
-        onClick={() => run(async () => {
-          if (position.wire && (await localPositionStatus(position)).state === "pending") await broadcastTransfer(position.wire, position.signature);
-          setRefresh((value) => value + 1);
-        })}>Resend signed transaction</button>}
-    </PositionReceipt>)}
+    {(positions.length > 0 || statusError) && <section ref={positionsPanel} tabIndex={-1} className="market-positions" aria-labelledby={positionsHeading}>
+      <h3 id={positionsHeading}>Your positions</h3>
+      {statusError && <p role="status" className="fine">Couldn’t refresh position status.</p>}
+      {openPositions.map((position) => <PositionReceipt position={position}
+        mark={position.terms.rulesVersion === detail.rulesVersion ? mark : null} key={position.signature}>
+        {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}
+          onClick={() => run(async () => {
+            if (position.wire && (await localPositionStatus(position)).state === "pending") await broadcastTransfer(position.wire, position.signature);
+            setRefresh((value) => value + 1);
+          })}>Resend signed transaction</button>}
+      </PositionReceipt>)}
+      {history.length > 0 && <details className="market-position-history" open={openPositions.length === 0}>
+        <summary>Position history ({history.length})</summary>
+        {history.map((position) => <PositionReceipt position={position} key={position.signature}/>)}
+      </details>}
+    </section>}
   </section>;
 }

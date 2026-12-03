@@ -2,16 +2,30 @@ import type { MarketDetail, Point } from "./types.ts";
 
 const round = (value: number) => Number(value.toFixed(6));
 
-export function reviewDepth(book: MarketDetail["book"], side: "up" | "down", size: number, now: number) {
-  if (!Number.isSafeInteger(size) || size < 1 || size > 100_000) return { status: "size" } as const;
-  if (!book) return { status: "unavailable" } as const;
+function bookStatus(book: NonNullable<MarketDetail["book"]>, now: number) {
   if (book.bids[0] && book.asks[0] && book.bids[0].price >= book.asks[0].price) {
-    return { status: "crossed" } as const;
+    return "crossed";
   }
   const updated = [book.fetchedAt, book.publishedAt].filter((time) => time !== null).map(Date.parse);
   if (updated.some((time) => !Number.isFinite(time) || now - time >= 30_000 || time - now > 5_000)) {
-    return { status: "stale" } as const;
+    return "stale";
   }
+  return "ready";
+}
+
+export function referenceMark(book: MarketDetail["book"], now: number) {
+  const bid = book?.bids[0]?.price;
+  const ask = book?.asks[0]?.price;
+  if (!book || bid === undefined || ask === undefined || !Number.isFinite(bid) || !Number.isFinite(ask) ||
+      bid < 0 || ask > 1 || bookStatus(book, now) !== "ready") return null;
+  return Math.round((bid + ask) * 5_000) / 10_000;
+}
+
+export function reviewDepth(book: MarketDetail["book"], side: "up" | "down", size: number, now: number) {
+  if (!Number.isSafeInteger(size) || size < 1 || size > 100_000) return { status: "size" } as const;
+  if (!book) return { status: "unavailable" } as const;
+  const status = bookStatus(book, now);
+  if (status !== "ready") return { status } as const;
 
   let remaining = size;
   let total = 0;

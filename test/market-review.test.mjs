@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewDepth, findVolumeRush } from "../web/lib/review.ts";
+import { reviewDepth, findVolumeRush, referenceMark } from "../web/lib/review.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
@@ -37,6 +37,13 @@ test("weighted entry determines both sides of the protection estimate", () => {
   const short = openingCollateral(Math.round(reviewDepth(book, "down", 20, now).average * 10_000), "down", 20);
   assert.deepEqual(long, { trader: 50_500n, protection: 45_500n, maker: 109_000n, closeFee: 5_000n });
   assert.deepEqual(short, { trader: 63_000n, protection: 58_000n, maker: 84_000n, closeFee: 5_000n });
+});
+
+test("on-market tracking uses the midpoint only while both sides of the book are fresh", () => {
+  assert.equal(referenceMark(book, now), 0.43);
+  assert.equal(referenceMark(book, now + 30_000), null);
+  assert.equal(referenceMark({ ...book, bids: [] }, now), null);
+  assert.equal(referenceMark({ ...book, bids: [{ price: 0.46, size: 20 }] }, now), null);
 });
 
 test("a rush uses a completed, contiguous hour and a twelve-hour venue baseline", () => {

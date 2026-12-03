@@ -26,7 +26,7 @@ For an attached market, Odds can report price history, quote the venue rules and
 
 **Review order** in the Devnet preview shows estimated test SOL terms and links to the venue for live bets. A preview built with `NEXT_PUBLIC_ODDS_LOCALNET_PREVIEW_URL` can also carry the market, side and size to a loopback Localnet instance.
 
-On Localnet, **Review order** shows the quoted entry, deposits, fees and term. **Sign and open position** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. The verified receipt appears under **Odds positions** in Portfolio. After settlement, it shows the closing mark, protection used and your payout.
+On Localnet, **Review order** shows the quoted entry, deposits, fees and term. **Sign and open position** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. Track the position below its order ticket or under **Portfolio → Positions**. A fresh reference mark gives an estimate of price P&L before fees and protection. **Closed** shows settlement and payout, and **Activity** shows order and position status.
 
 Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Use three distinct test accounts, fund the maker and protector on the validator, and keep the file outside the repository. The trader opens and funds their own test wallet in Odds.
 
@@ -36,7 +36,7 @@ Wallet opens from navigation and stays inside the desk. Tap **+** beside the bal
 
 ## Portfolio
 
-Open **Portfolio** from the sidebar or your profile. Track the account wallet address shown in your Polymarket profile to see its open and closed positions and wallet activity. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements. Use the venue filters to see one source at a time. Polymarket reports in USDC and Kalshi reports in USD.
+Open **Portfolio** from the sidebar or your profile. Odds positions appear alongside any connected venue accounts. Track the wallet address shown in your Polymarket profile to see its positions and wallet activity. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements. Use the source filters to see one account at a time. Odds test positions use test SOL, Polymarket reports in USDC and Kalshi reports in USD.
 
 In a story or post, **Ask Odds** adds `@Odds` to the reply field. Submit a question to get an answer in the thread. **Open a position** opens a draft for a related contract. Odds shows **Ask privately about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
 

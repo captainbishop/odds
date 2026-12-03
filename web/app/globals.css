@@ -691,15 +691,38 @@ dialog::backdrop { background: #1d293384; }
 .local-position .primary-button:disabled { opacity: .55; cursor: default; }
 .local-position .text-button { justify-self: start; min-height: 35px; text-align: left; }
 .local-position .perp-breakdown { margin: 0; }
-.local-position-receipt { display: grid; gap: 3px; padding: 9px; border: 1px solid var(--line); border-radius: 10px; }
-.local-position-receipt details { color: var(--muted); font-size: 13px; }
-.local-position-receipt summary { cursor: pointer; }
-.local-position-receipt code { display: block; overflow-wrap: anywhere; font-size: 11px; }
-.portfolio-odds { display: grid; gap: 12px; padding-block: 14px; border-bottom: 1px solid var(--line); }
-.portfolio-odds h2 { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; }
-.portfolio-odds h2 small { color: var(--muted); font-size: 12px; }
-.portfolio-odds h3 { font-size: 15px; }
-.portfolio-odds .local-position-receipt { margin-top: 6px; }
+.market-positions { display: grid; gap: 8px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); scroll-margin-top: 68px; }
+.market-positions:focus { outline: none; }
+.market-positions h3 { font-size: 15px; }
+.market-position-history > summary { padding-block: 4px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.local-position-receipt { display: grid; gap: 12px; min-width: 0; padding-block: 14px 10px; border-bottom: 1px solid var(--line); }
+.market-positions > .local-position-receipt:last-child { border-bottom: 0; padding-bottom: 0; }
+.position-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.position-header > div { min-width: 0; }
+.position-title { margin-bottom: 3px; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.position-title a:hover { text-decoration: underline; }
+.position-title svg { vertical-align: -2px; color: var(--muted); }
+.position-side, .position-footer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 9px; color: var(--muted); font-size: 13px; }
+.position-side strong { font-size: 14px; }
+.position-side [data-side="up"], .position-metrics [data-pnl="1"] { color: var(--up); }
+.position-side [data-side="down"], .position-metrics [data-pnl="-1"] { color: var(--down); }
+.position-status, .position-event { align-self: start; color: var(--muted); font-size: 12px; font-weight: 650; text-align: right; }
+.position-status { display: inline-flex; align-items: center; gap: 5px; padding-top: 2px; }
+.position-status[data-state="open"]::before { width: 6px; height: 6px; border-radius: 50%; background: var(--up); content: ""; }
+.position-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
+.position-metrics > div { min-width: 0; }
+.position-metrics dt, .position-proof dt { color: var(--muted); font-size: 12px; }
+.position-metrics dd { margin: 3px 0 0; font-weight: 700; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.position-metrics small { color: var(--muted); font-size: 11px; font-weight: 550; white-space: nowrap; }
+.position-footer { gap: 5px 18px; font-size: 12px; }
+.position-footer:empty { display: none; }
+.position-footer strong, .position-footer time { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.position-proof summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; cursor: pointer; color: var(--muted); font-size: 12px; }
+.position-proof summary::-webkit-details-marker { display: none; }
+.position-proof[open] svg { transform: rotate(180deg); }
+.position-proof dl { display: grid; gap: 6px; margin: 0 0 4px 18px; }
+.position-proof dd { margin: 0; }
+.position-proof code { display: block; overflow-wrap: anywhere; color: var(--ink); font-size: 11px; }
 .portfolio-top h1 { flex: 1; }
 .portfolio-inner { padding: 14px 16px 24px; min-width: 0; }
 .portfolio-connections { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 15px; }
@@ -713,10 +736,15 @@ dialog::backdrop { background: #1d293384; }
   background: var(--paper); padding: 8px; min-height: 44px;
 }
 .portfolio-connect-form .primary-button { min-height: 44px; margin: 0; white-space: nowrap; }
-.portfolio-tabs { padding-inline: 0; }
+.portfolio-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0; padding: 0; }
+.portfolio-tabs button { position: relative; display: grid; place-items: center; min-height: 46px; border-radius: 0; }
+.portfolio-tabs button[aria-pressed="true"] { background: transparent; color: var(--ink); }
+.portfolio-tabs button[aria-pressed="true"]::after { position: absolute; inset: auto 0 0; width: 34px; height: 3px; margin-inline: auto;
+  border-radius: 3px; background: var(--blue); content: ""; }
 .portfolio-venues { padding-inline: 0; }
-.portfolio-empty { display: grid; justify-items: center; gap: 5px; padding: 33px 12px; text-align: center; color: var(--muted); }
-.portfolio-empty h2 { color: var(--ink); font-size: 17px; }
+.portfolio-results > [role="status"] { margin-top: 10px; }
+.portfolio-results > .empty { padding-inline: 0; }
+.position-activity .position-event { color: var(--ink); padding-top: 2px; }
 .portfolio-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,max-content); align-items: start; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .portfolio-row-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; text-transform: capitalize; }
 .portfolio-row h3 { margin: 3px 0; font-size: 15px; overflow-wrap: anywhere; }
@@ -749,6 +777,9 @@ dialog::backdrop { background: #1d293384; }
   .catalog-topics { margin: 9px 0 10px; }
   .catalog-grid { grid-template-columns: 1fr; }
   .market-catalog :is(a, button, summary, input) { scroll-margin-bottom: calc(62px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 460px) {
+  .position-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 
 :where(dialog, .wallet-activity ul, .chat-history-menu, .chat-scroll, .category-more-panel, .catalog-menu-body) { scrollbar-width: thin; }

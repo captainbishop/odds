@@ -1,41 +1,71 @@
 "use client";
 
-import { ArrowLeft, ChartPie, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import {
   fetchKalshiConnection, fetchPortfolio, isPolyWallet, localKalshiConnection, portfolioViews,
 } from "../lib/portfolio";
 import type { KalshiConnection, PortfolioPage, PortfolioRow, PortfolioView } from "../lib/portfolio";
-import type { Venue } from "../lib/types";
-import { clock } from "./display";
+import type { MarketDetail, Venue } from "../lib/types";
+import { referenceMark } from "../lib/review";
+import { cents, clock, count } from "./display";
 import type { Selection } from "./market-workspace";
 import { KalshiKeyImport, PolymarketOrderAccess } from "./venue-account-connect";
 import { saveKalshiKey } from "../lib/wallet-store";
+import type { LocalPosition } from "../lib/wallet-store";
 import type { KalshiKeyConnection } from "../lib/venue-connection";
 import { localPositionsEnabled } from "../lib/position-chain";
-import { walletNetwork } from "../lib/wallet-chain";
-import { PositionReceipt, usePositionReceipts } from "./position-receipt";
+import { PositionReceipt, positionStatusLabels, usePositionReceipts } from "./position-receipt";
 import { LoadingMark } from "./loading-mark";
+import { useClock, useRemote } from "./use-odds";
 
 const venues = ["Polymarket", "Kalshi"] as const;
 const tabs = { positions: "Positions", closed: "Closed", activity: "Activity" } as const;
 const format = new Intl.NumberFormat("en", { maximumFractionDigits: 6 });
 const formatUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 type Entry = { key: string; page?: PortfolioPage; error?: string; busy: boolean };
+type PortfolioSource = "Odds" | Venue;
+type MarketNavigation = { onOpen: (selection: Selection) => void; href: (selection: Selection) => string };
+
+function openMarket(event: MouseEvent<HTMLAnchorElement>, selection: Selection, onOpen: MarketNavigation["onOpen"]) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  onOpen(selection);
+}
+
+function OddsPositionItem({ position, view, now, onOpen, href }: MarketNavigation & {
+  position: LocalPosition; view: PortfolioView; now: number;
+}) {
+  const { state, terms } = position;
+  const selection = { venue: terms.venue, id: terms.id };
+  const market = <h3 className="position-title"><a href={href(selection)} onClick={(event) => openMarket(event, selection, onOpen)}>
+    {position.title ?? terms.id} <ChevronRight size={15} aria-hidden="true"/>
+  </a></h3>;
+  const url = view === "positions" && state === "open" ? "/api/market?" + new URLSearchParams(selection) : null;
+  const result = useRemote<MarketDetail>(url, 12_000);
+  const detail = result.value;
+  const mark = !result.error && now && detail?.market.id === terms.id && detail.market.venue === terms.venue &&
+    detail.market.outcome === terms.outcome && detail.rulesVersion === terms.rulesVersion ? referenceMark(detail.book, now) : null;
+  if (view !== "activity") return <PositionReceipt position={position} mark={mark} market={market}/>;
+
+  const event = state === "open" ? "Position opened" : state === "settled" ? "Position settled"
+    : state === "refunded" ? "Margin refunded" : positionStatusLabels[state];
+  return <article className="portfolio-row position-activity">
+    <div><p className="portfolio-row-meta">Odds · {terms.venue}</p>{market}
+      <p className="fine">{terms.side === "up" ? "Long" : "Short"} {terms.outcome} · {count.format(terms.contracts)} contracts · {cents(terms.entry / 10_000)} entry</p>
+    </div>
+    <strong className="position-event" data-state={state}>{event}</strong>
+  </article>;
+}
 
 function PortfolioItem({ row, onOpen, href, ask }: { row: PortfolioRow; onOpen: (selection: Selection) => void;
   href: (selection: Selection) => string; ask: (market: { venue: Venue; id: string; title: string; outcome: string }) => void }) {
   const selection = row.marketId ? { venue: row.venue, id: row.marketId } : null;
-  function follow(event: MouseEvent<HTMLAnchorElement>) {
-    if (!selection || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    event.preventDefault();
-    onOpen(selection);
-  }
   return <article className="portfolio-row">
     <div>
       <p className="portfolio-row-meta"><span>{row.venue}</span><span>{row.label}</span>{row.at && <time dateTime={row.at}>{clock(row.at)}</time>}</p>
-      <h3>{selection ? <a href={href(selection)} onClick={follow}>{row.title} <ChevronRight size={16} aria-hidden="true"/></a> : row.title}</h3>
+      <h3>{selection ? <a href={href(selection)} onClick={(event) => openMarket(event, selection, onOpen)}>{row.title} <ChevronRight size={16} aria-hidden="true"/></a> : row.title}</h3>
       <p className="fine">{[row.outcome, row.quantity !== null && format.format(Number(row.quantity)) + (row.venue === "Polymarket" ? " shares" : " contracts")].filter(Boolean).join(" · ")}</p>
       {selection && <button type="button" className="text-button portfolio-ask" onClick={() => ask({ ...selection, title: row.title, outcome: row.outcome ?? "Venue outcome" })}>Ask Odds</button>}
     </div>
@@ -51,12 +81,13 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
 }) {
   const [input, setInput] = useState("");
   const [view, setView] = useState<PortfolioView>("positions");
-  const [filter, setFilter] = useState<Venue | "All">("All");
+  const [filter, setFilter] = useState<PortfolioSource | "All">("All");
   const [connection, setConnection] = useState<KalshiConnection | null>(null);
   const [localKey, setLocalKey] = useState<Pick<KalshiKeyConnection, "canTrade" | "network"> | null>(null);
   const [entries, setEntries] = useState<Partial<Record<Venue, Entry>>>({});
   const [revision, refresh] = useState(0);
   const positionReceipts = usePositionReceipts(localPositionsEnabled, revision);
+  const now = useClock();
   const [notice, setNotice] = useState("");
   const [working, setWorking] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -157,11 +188,17 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
   }
 
   const connected = venues.filter((venue) => venue === "Polymarket" ? Boolean(wallet) : connection === "connected" || connection === "key");
+  const sources: PortfolioSource[] = positionReceipts.records.length || filter === "Odds" ? ["Odds", ...connected] : connected;
   const selected = connected.filter((venue) => filter === "All" || venue === filter);
+  const showOdds = filter === "All" || filter === "Odds";
+  const oddsRecords = showOdds ? positionReceipts.records.filter(({ state }) => view === "activity" ||
+    (view === "positions" ? state === "open" || state === "pending" : state === "settled" || state === "refunded")) : [];
   const visible = selected.map((venue) => ({ venue, entry: entries[venue]?.key === key ? entries[venue] : undefined }));
   const items = visible.flatMap(({ entry }) => entry?.page?.rows ?? []);
   if (view !== "positions") items.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
-  const ready = visible.every(({ entry }) => entry?.page && !entry.busy);
+  const loading = (showOdds && positionReceipts.loading) || visible.some(({ entry }) => !entry || (entry.busy && !entry.page));
+  const failed = (showOdds && positionReceipts.statusError) || visible.some(({ entry }) => entry?.error);
+  const empty = !loading && !failed && !items.length && !oddsRecords.length;
 
   return <>
     <header className="top-bar market-top portfolio-top">
@@ -202,28 +239,19 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
         </div>
       </section>
       {notice && <p className="notice" role="status">{notice}</p>}
-      {(positionReceipts.records.length > 0 || positionReceipts.statusError) && <section className="portfolio-odds" aria-label="Odds positions">
-        <h2>Odds positions <small>{walletNetwork}</small></h2>
-        {positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh the latest position status.</p>}
-        {positionReceipts.records.map((position) => <article key={position.signature}>
-          <h3>{position.title ?? position.terms.id}</h3>
-          <p className="fine">{position.terms.venue} · {position.terms.outcome}</p>
-          <PositionReceipt position={position}/>
-        </article>)}
-      </section>}
       <div className="topics portfolio-tabs" role="group" aria-label="Portfolio views">
         {portfolioViews.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{tabs[item]}</button>)}
       </div>
-      {connected.length > 1 && <div className="topics portfolio-venues" role="group" aria-label="Portfolio venue">
-        {(["All", ...venues] as const).map((venue) => <button type="button" key={venue} aria-pressed={filter === venue} onClick={() => setFilter(venue)}>{venue}</button>)}
+      {sources.length > 1 && <div className="topics portfolio-venues" role="group" aria-label="Portfolio source">
+        {(["All", ...sources] as const).map((source) => <button type="button" key={source} aria-pressed={filter === source} onClick={() => setFilter(source)}>{source}</button>)}
       </div>}
-      {connected.length === 0 && positionReceipts.records.length === 0 && <div className="portfolio-empty"><ChartPie size={30} aria-hidden="true"/>
-        <h2>See your positions here</h2><p>Add a venue above to see its positions and activity.</p></div>}
-      {visible.some(({ entry }) => !entry || (entry.busy && !entry.page)) && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
-      {ready && selected.length > 0 && items.length === 0 && <p className="empty">No {tabs[view].toLowerCase()} returned by the selected venues.</p>}
-      <div aria-label={tabs[view]}>
+      <section className="portfolio-results" aria-label={tabs[view]}>
+        {showOdds && positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh Odds position status.</p>}
+        {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now} onOpen={onOpen} href={href}/>)}
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}
-      </div>
+        {loading && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
+        {empty && <p className="empty">{view === "activity" ? "No activity yet." : view === "closed" ? "No closed positions yet." : "No open positions."}</p>}
+      </section>
       {visible.map(({ venue, entry }) => entry && <div className="portfolio-source" key={venue}>
         {entry.error && <p className="fine" role="status">{entry.error}</p>}
         {entry.page && <p className="fine">{venue} · as of {clock(entry.page.receivedAt)}{venue === "Kalshi" && view !== "positions" ? " · Recent history" : ""}

@@ -100,7 +100,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <p className="fine">Gross price P&amp;L in test SOL, before fees and protection. The position settles at its closing price.</p>
     </details>}
 
-    {localPositionsEnabled ? <LocalPosition detail={detail} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}/>
+    {localPositionsEnabled ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} canQuote={Boolean(terms && detail.rulesVersion)} now={now}/>
       : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
         if (side && entry !== null && terms) setReview({ side, contracts, entry });
       }}>Review order</button>}
