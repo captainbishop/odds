@@ -20,11 +20,11 @@ Reply to a headline with `@Odds is there a market for this?` to look for open co
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
-For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private preview with the requested direction and size. Public execution and shared fills are pending.
+For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private draft with the requested direction and size. Choose the account in the ticket and review the order before submitting it.
 
 ## Protected positions on Localnet
 
-**Review order** in the Devnet preview shows estimated test SOL terms and links to the venue for live bets. A preview built with `NEXT_PUBLIC_ODDS_LOCALNET_PREVIEW_URL` can also carry the market, side and size to a loopback Localnet instance.
+**Odds → Review order** in the Devnet preview shows estimated test SOL terms. A preview built with `NEXT_PUBLIC_ODDS_LOCALNET_PREVIEW_URL` can also carry the market, side and size to a loopback Localnet instance. Choose the venue in the ticket to use a connected account.
 
 On Localnet, **Review order** shows the quoted entry, deposits, fees and term. **Sign and open position** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. Track it below the ticket or in **Portfolio → Positions**. With the settlement worker running, Odds searches for a fresh two-sided mark near maturity and submits the close without another wallet prompt. **Closed** shows the settlement mark and protection paid from the verified vault receipt.
 
@@ -54,16 +54,21 @@ Wallet opens from navigation and stays inside the desk. Tap **+** beside the bal
 
 ## Portfolio
 
-Open **Portfolio** from the sidebar or your profile. Odds positions appear alongside any connected venue accounts. Track the wallet address shown in your Polymarket profile to see its positions and wallet activity. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements. Use the source filters to see one account at a time. Odds test positions use test SOL, Polymarket reports in USDC and Kalshi reports in USD.
+Open **Portfolio** from the sidebar or your profile. Use the source filters to see one account at a time. **Track a public wallet** shows Polymarket holdings and activity for an address. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements.
 
 In a story or post, **Ask Odds** adds `@Odds` to the reply field. Submit a question to get an answer in the thread. **Open a position** opens a draft for a related contract. Odds shows **Ask privately about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
 
 For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS origin and `ODDS_KALSHI_SESSION_KEY` as a private 32-byte base64url key. The app serves the client metadata at `/api/portfolio/kalshi/client`. You can also configure registered `ODDS_KALSHI_CLIENT_ID` and `ODDS_KALSHI_CLIENT_SECRET` values. The current preview keeps connections in this browser and asks users to reconnect when authorization expires.
 
-**Import Kalshi API key** also works with a dedicated Live or Demo key. Choose the file and enter its key ID. Odds uses the file in the browser to sign a read request and verifies that the key has `read`, with optional `write::trade`. The signing key stays in this browser and the account connection reads positions, fills and settlements. Removing the key from Odds clears the local copy. Revoke it in Kalshi to end its authority there.
+### Trading with a venue account
 
-**Connect Polymarket orders** verifies a Deposit Wallet signer’s read-only API key by retrieving wallet-wide open orders. A successful check gives a sample of the authenticated orders. The public holdings view uses the tracked wallet address. An owner-authorized Polymarket trading session and venue order submission are pending.
+In a market or agent draft, choose **Polymarket** or **Kalshi** in the order ticket. Review the outcome, quantity, limit and venue balance, then confirm. The ticket shows the order ID and the quantity reported by the venue. Open orders can be canceled from the market or Portfolio. Check **Portfolio → Activity** for venue fills.
+
+- **Polymarket**. Enter the account address shown in your Polymarket profile and approve with its Polygon browser wallet. The connection requires an existing CLOB credential and supports an externally controlled account, a Deposit Wallet with a verifiable owner, or a single-owner-approval Safe. Wallet connections end on reload. Orders use the account’s pUSD or shares.
+- **Kalshi**. Import a dedicated Live or Demo key with `read` and `write::trade`. The browser holds the signing key. Removing it from Odds clears that copy. Revoke it in Kalshi to end its authority there. Demo orders require matching market terms in the demo environment. Sell orders reduce existing exposure immediately up to the available fill and cancel the remainder.
+
+The trade journey was checked against venue response fixtures. Funded live-account execution still needs verification.
 
 ## Remaining surfaces
 
-Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Public Devnet position signing and venue order submission are pending.
+Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. Public Devnet position signing is pending.

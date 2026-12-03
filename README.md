@@ -31,7 +31,7 @@ When news breaks, prediction-market traders have to work out which contract it a
 
 Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find a market or check its rules, then review a position using venue depth. Odds can surface a narrower trade when two deadline markets support it. After opening, a trader can watch their thesis, authorize a rule-bound exit, or use the position receipt to see what reached their wallet.
 
-**The current build reads live market data from Kalshi and Polymarket. Odds positions use test SOL on a local Solana validator.** Portfolio connections read venue account data. Orders on the live venues are placed there.
+**Odds positions use test SOL on a local Solana validator.** On a Kalshi or Polymarket contract, the same ticket can route a limit order using a connected account's balance. The venue reports orders and fills.
 
 ## Try the demo
 
@@ -58,15 +58,16 @@ The funded reserve covers the part of a protected position’s adverse price mov
 | Protected positions | Open bounded long or short exposure to a market outcome on Localnet. Set TP/SL, close manually, track the funded reserve or claim a refund after a missed settlement window. |
 | Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Watch a price limit, test event dates, and review one funded Localnet order. |
 | Thesis monitoring | Watch a position’s premise for new reporting. An opening signature can grant Odds permission to close that position on qualifying evidence. Revoke the grant while the position is open. |
-| Wallet and portfolio | Create a browser-held test wallet, request test SOL, review transfers, and track closed Odds receipts alongside read-only Kalshi and Polymarket account data. |
+| Wallet and portfolio | Create a browser-held test wallet, request test SOL, and see Odds receipts alongside connected venue positions, orders and fills. |
+| Venue orders | Connect a Polymarket signer or a Kalshi trading key. Review the outcome, size, limit and venue balance, then place an order or cancel its unfilled quantity. [Connection requirements](docs/x-interface.md#trading-with-a-venue-account) |
 
-Social activity, private chat history and the test wallet live in the current browser. Opening a connected venue portfolio and opening an Odds test position are separate actions.
+Social activity, private chat history and the test wallet live in the current browser. Choose **Odds** in the ticket for protected positions and window trades.
 
 ## Architecture
 
-[![Odds architecture from publisher and venue data through Odds Agent and wallet signing to Solana vaults and receipts](docs/architecture.png)](docs/architecture.svg)
+[![From headline to execution. Publisher and market data reach the Odds Agent and order review. Orders branch to Solana Localnet or the connected venue.](docs/architecture.png)](docs/architecture.svg)
 
-[Full-size SVG](docs/architecture.svg) · [Detailed trade flow](docs/architecture-flow.svg) · [Technical documentation](docs/architecture.md) · [Mermaid source](docs/architecture.mmd) · [Flow source](docs/architecture-flow.mmd)
+[Full-size SVG](docs/architecture.svg) · [Protected trade flow](docs/architecture-flow.svg) · [Technical documentation](docs/architecture.md) · [Mermaid source](docs/architecture.mmd) · [Flow source](docs/architecture-flow.mmd)
 
 Server routes load source rules and book snapshots, price orders at the requested size, and build test transactions for review. The browser verifies the proposed transaction before signing. The watch worker checks reporting and saved entry limits. The settlement worker checks chain time, permissions and fresh price or final-outcome data before submitting a close. [API routes](web/app/api/) · [Position client](web/lib/position-chain.ts) · [Position server](web/lib/position-server.ts)
 
@@ -91,7 +92,7 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 
 | Integration | Role | Source |
 | --- | --- | --- |
-| Kalshi and Polymarket | Venue rules, market listings, price history, depth and portfolio reads. Polymarket also supplies the paired deadlines for window trades. | [Market adapter](web/lib/markets.ts) · [Window matching](web/lib/scenario-market.ts) |
+| Kalshi and Polymarket | Market data, portfolio reads and orders submitted from connected accounts. Polymarket also supplies the paired deadlines for window trades. | [Market adapter](web/lib/markets.ts) · [Venue ticket](web/app/venue-ticket.tsx) · [Window matching](web/lib/scenario-market.ts) |
 | Publisher and official feeds | Headlines, article excerpts and source passages used by the agent | [News adapter](web/lib/news.ts) |
 | Groq and Qwen | Interpret story questions and assess reporting against watched theses when configured | [Agent model](web/lib/agent-model.ts) · [Thesis assessment](web/lib/position-thesis-agent.ts) |
 | Solana and OrbitFlare | Local validator for Odds positions. An optional server-side Devnet RPC override supports the sponsored faucet. | [Wallet setup](web/README.md#in-app-wallet) · [Integration notes](integrations/) |
@@ -142,7 +143,7 @@ The web suite covers order depth and freshness, window rule matching, agent grou
 
 ## Where Odds is going
 
-Public Odds settlement, live venue order submission, shared social accounts and live event streams are future work. The current protected trade uses bounded, finite-term exposure. Perpetual funding and rollover are pending. Window discovery currently uses compatible deadlines within the same Polymarket event.
+Public Odds settlement, shared social accounts and live event streams are future work. The current protected trade uses bounded, finite-term exposure. Perpetual funding and rollover are pending. Window discovery currently uses compatible deadlines within the same Polymarket event.
 
 ## Repo layout
 
@@ -158,4 +159,4 @@ Public Odds settlement, live venue order submission, shared social accounts and 
 
 ## Origins and development
 
-Odds is being built for the Solana Perps and Prediction Markets Hackathon. [Hackathon](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) · [Commit history](https://github.com/captainbishop/odds/commits/main/)
+Odds is being built for the [Solana Perps and Prediction Markets Hackathon](https://hackathons.solana.com/hackathons/perps-and-prediction-markets).

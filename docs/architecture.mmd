@@ -1,23 +1,22 @@
-flowchart LR
+flowchart TB
   News["Publisher feeds"]
-  Venues["Kalshi and Polymarket"]
-  Agent["Odds Agent<br/>Market lookup and thesis analysis"]
-  Desk["Trading desk<br/>Quote and order review"]
-  Wallet["Browser test wallet<br/>Verify and sign"]
-  Worker["Localnet workers<br/>Entry watch, exits and settlement"]
-  Chain["Solana vault<br/>Escrow, authority and payout"]
-  Receipt["Closed receipt<br/>P&L, fees and rent"]
+  Data["Kalshi and Polymarket: rules, prices and books"]
+  Agent["Odds Agent: market lookup, cited thesis and draft"]
+  Review["Order review: choose account, check terms and confirm"]
   News --> Agent
-  Venues --> Agent
-  Venues --> Desk
-  Venues --> Worker
-  Agent --> Desk
-  Agent --> Worker
-  Desk --> Wallet
-  Wallet --> Chain
-  Worker --> Chain
-  Chain --> Receipt
-  classDef odds fill:#edf7ff,stroke:#94c7ec,color:#102234
-  classDef solana fill:#f1edfd,stroke:#b9a2ea,color:#211745
-  class Agent,Desk,Wallet,Worker odds
-  class Chain,Receipt solana
+  Data --> Agent
+  Data --> Review
+  Agent --> Review
+  subgraph Odds["Odds positions · Solana Localnet"]
+    Wallet["Browser wallet signs"] --> Vault["Solana vault: escrow and payout"]
+    Workers["Localnet workers: entry watch, exits and settlement"] --> Vault
+    Vault --> Receipt["Position receipt: P&L, fees and rent"]
+  end
+  subgraph Venues["Venue orders · connected accounts"]
+    Signer["Polymarket wallet or Kalshi key signs"] --> Exchange["Selected venue matches and settles orders"]
+    Exchange --> Portfolio["Portfolio: orders, fills and cancellation"]
+  end
+  Review --> Wallet
+  Review --> Signer
+  News -.-> Workers
+  Data -.-> Workers

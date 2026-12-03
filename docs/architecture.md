@@ -1,6 +1,6 @@
 # Odds architecture and technical flow
 
-[System overview](architecture.svg) · [Detailed trade flow](architecture-flow.svg) · [Interface walkthrough](x-interface.md)
+[System overview](architecture.svg) · [Protected trade flow](architecture-flow.svg) · [Interface walkthrough](x-interface.md)
 
 ## From a headline to an order
 
@@ -48,4 +48,6 @@ Realized P&L after fees excludes rent held in the accounts. The wallet change in
 
 ## Current deployment
 
-Odds uses live public venue data for references and test SOL for funded positions on a local validator. Connected venue accounts supply portfolio reads. The browser keeps the wallet signing key and social and chat state. The workers use a private signer file and SQLite path outside the repository. [Local setup](../README.md#run-the-web-app)
+Odds uses live public market data for references and test SOL for funded positions on a local validator. The browser keeps the Odds wallet signing key and social and chat state. The workers use a private signer file and SQLite path outside the repository. [Local setup](../README.md#run-the-web-app)
+
+The ticket also accepts a venue account. Polymarket wallet approval derives a browser session and signs the reviewed order before sending it directly to the CLOB. Kalshi requests are signed with a browser-held key and forwarded to the documented trade API. The relay checks the Kalshi ticker, market rules and price increments before submission. Orders draw on the connected account's funds. Each venue reports its orders and fills. [Polymarket client](../web/lib/polymarket-trade.ts) · [Kalshi relay](../web/app/api/portfolio/kalshi-trade/route.ts)
