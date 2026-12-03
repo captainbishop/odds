@@ -2,7 +2,7 @@
 
 import {
   Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
-  Heart, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
+  Heart, Link2, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { createElement, Fragment, useEffect, useRef, useState } from "react";
@@ -33,7 +33,10 @@ import { defaultMarketFilters, MarketCatalog } from "./market-catalog";
 import { useMarketDirectory } from "./use-market-directory";
 import { useLocal, useRemote } from "./use-odds";
 import { StoryMarkets } from "./story-markets";
-import { usePolyAccount } from "./use-venue-account";
+import { setPolyAccount, usePolyAccount } from "./use-venue-account";
+import { ConnectedAccounts } from "./connected-accounts";
+import { useOddsAccount } from "./use-odds-account";
+import { validHandle } from "../lib/account-model";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
@@ -45,6 +48,7 @@ const nav = [
   { name: "Agent", icon: Radio },
   { name: "Portfolio", icon: ChartPie },
   { name: "Profile", icon: UserRound },
+  { name: "Accounts", icon: Link2 },
 ] as const;
 
 const themes = ["System", "Light", "Dark"] as const;
@@ -55,10 +59,10 @@ const noPosts: Post[] = [];
 const noMarkets: Market[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
-type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; publisher?: string; story?: string; post?: string };
+type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; publisher?: string; story?: string; post?: string; user?: string };
 
-function readLocation(): Location {
-  const params = new URLSearchParams(window.location.search);
+function readLocation(search: string): Location {
+  const params = new URLSearchParams(search);
   const requested = params.get("view");
   const view = nav.find((item) => item.name.toLowerCase() === requested)?.name ?? "Home";
   const venue = params.get("venue");
@@ -69,7 +73,7 @@ function readLocation(): Location {
     side: direction === "long" ? "up" : direction === "short" ? "down" : undefined,
     contracts: direction === "long" || direction === "short" ? previewContracts(params.get("size")) : null,
     publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
-    post: params.get("post")?.slice(0, 60),
+    post: params.get("post")?.slice(0, 60), user: params.get("user")?.slice(0, 20),
   };
 }
 
@@ -229,8 +233,8 @@ function SourceStatus({ sources, localError }: { sources: Feed["sources"]; local
   </details>;
 }
 
-export function Desk() {
-  const [location, setLocation] = useState<Location>({ view: "Home", market: null });
+export function Desk({ initialQuery = "" }: { initialQuery?: string }) {
+  const [location, setLocation] = useState<Location>(() => readLocation(initialQuery));
   const [openedStory, setOpenedStory] = useState<Story | null>(null);
   const [tab, setTab] = useState<"For you" | "Following">("For you");
   const [topic, setTopic] = useState("All");
@@ -239,10 +243,24 @@ export function Desk() {
   const [newsRevision, retryNews] = useState(0);
   const [marketRevision, retryMarkets] = useState(0);
   const [theme, setTheme] = useLocal("odds.appearance", "System");
-  const [following, setFollowing] = useLocal("odds.following", noFollows);
+  const [guestFollowing, setFollowing] = useLocal("odds.following", noFollows);
   const [bookmarks, setBookmarks] = useLocal("odds.bookmarks", noBookmarks);
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
-  const [posts, setPosts] = useLocal("odds.posts", noPosts);
+  const [guestPosts, setPosts] = useLocal("odds.posts", noPosts);
+  const account = useOddsAccount();
+  const [accountNote, setAccountNote] = useState("");
+  const [answers, setAnswers] = useState<Record<string, AgentReply>>({});
+  const previousProfile = useRef<string | undefined>(undefined);
+  const profileId = account.profile?.id;
+  useEffect(() => {
+    if (previousProfile.current && previousProfile.current !== profileId) {
+      setPolyAccount(null);
+      setAnswers({});
+    }
+    previousProfile.current = profileId;
+  }, [profileId]);
+  const following = account.profile ? account.following : guestFollowing;
+  const posts = account.profile ? account.posts.map((post) => ({ ...post, agent: answers[post.id] })) : guestPosts;
   const [composer, compose] = useState<ComposeRequest | null>(null);
   const replyEditor = useRef<ReplyEditor>(null);
   const [walletOpen, setWalletOpen] = useState(false);
@@ -268,12 +286,14 @@ export function Desk() {
   const signals = useRemote<VolumeSignal[]>(marketFeed.value ? signalUrl : null, 60_000, marketRevision);
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
-  const { view, market, publisher, story: storyId, post: postId } = location;
+  const { view, market, publisher, story: storyId, post: postId, user } = location;
+  const publicProfile = useRemote<{ handle: string; posts: Post[] }>(
+    view === "Profile" && user && validHandle(user) ? "/api/account?handle=" + encodeURIComponent(user) : null, null);
   const briefs = useRemote<{ items: MarketBrief[] }>(view === "Home" || view === "Explore" ? "/api/briefs" : null, 60_000, marketRevision);
   const directory = useMarketDirectory(view === "Markets", marketFilters.venue);
 
   useEffect(() => {
-    function sync() { setLocation(readLocation()); }
+    function sync() { setLocation(readLocation(window.location.search)); }
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
@@ -333,6 +353,12 @@ export function Desk() {
     setLikes((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
   }
   function toggleFollow(source: string) {
+    if (account.profile) {
+      setAccountNote("");
+      void account.update({ action: "follow", source, following: !following.includes(source) })
+        .catch((error) => setAccountNote(error.message));
+      return;
+    }
     setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
   }
   function askMarket(item: MarketRef) {
@@ -358,16 +384,18 @@ export function Desk() {
       });
       if (!response.ok) return;
       const agent: AgentReply = await response.json();
-      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, agent } : item));
+      if (account.profile) setAnswers((items) => ({ ...items, [post.id]: agent }));
+      else setPosts((items) => items.map((item) => item.id === post.id ? { ...item, agent } : item));
     } catch {
       // The post remains available for a retry after a connection failure.
     } finally {
       setAsking((items) => items.filter((id) => id !== post.id));
     }
   }
-  function publish(draft: Draft) {
+  async function publish(draft: Draft) {
     const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    setPosts((items) => [post, ...items]);
+    if (account.profile) await account.update({ action: "publish", id: post.id, draft });
+    else setPosts((items) => [post, ...items]);
     if (mentionsOdds(post.body)) void ask(post);
     if (!draft.story && !draft.replyTo && (view !== "Home" || market)) {
       navigate({ view: "Home", market: null });
@@ -430,7 +458,7 @@ export function Desk() {
     const copied = parseCopyToken(post.body);
     const action = post.agent?.tradeIntent;
     const parentFill = action?.kind === "copy" && parseCopyToken(posts.find(({ id }) => id === post.replyTo)?.body ?? "");
-    return <PostRow key={post.id} post={post} now={headlines.received ?? Date.parse(post.createdAt)}
+    return <PostRow key={post.id} post={post} author={account.profile?.handle} now={headlines.received ?? Date.parse(post.createdAt)}
     liked={likes.includes(post.id)} toggleLike={() => toggleLike(post.id)} openMarket={open}
     thread={post.id === postId ? () => replyEditor.current?.focus() : () => openPost(post)}
     askOdds={post.id === postId ? () => replyEditor.current?.focus(true) : undefined}>
@@ -473,6 +501,7 @@ export function Desk() {
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
     <main id="main" className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
+      {accountNote && <p className="notice" role="status">{accountNote}</p>}
       {discussion ? <>
         <SocialHeader title={storyId ? "Story" : "Post"} back={backSocial}>{themeButton}</SocialHeader>
         {threadStory ? <StoryArticle story={threadStory} {...storyInteractions(threadStory)} reply={() => replyEditor.current?.focus()}
@@ -484,17 +513,32 @@ export function Desk() {
         {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyAccount?.address ?? polyWallet}
           openPosition={(matched) => setPositionDraft({ market: marketRef(matched), side: null, contracts: null })}
           askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
+      </> : view === "Accounts" ? <ConnectedAccounts account={account} wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Home")}
+        openPortfolio={() => changeView("Portfolio")} openTestWallet={() => setWalletOpen(true)}/>
+      : view === "Profile" && user ? <>
+        <SocialHeader title={publicProfile.value ? "@" + publicProfile.value.handle : "Profile"} back={backSocial}/>
+        {!validHandle(user) || publicProfile.error ? <p className="empty">Profile unavailable.</p>
+          : publicProfile.loading ? <LoadingMark label="Opening profile"/>
+          : publicProfile.value?.posts.length ? publicProfile.value.posts.map((post) => <article className="timeline-row community-post" key={post.id}>
+            <span className="source-avatar personal-avatar" aria-hidden="true">{user[0].toUpperCase()}</span>
+            <div className="post-body"><div className="post-meta"><strong>@{user}</strong><time dateTime={post.createdAt}>{clock(post.createdAt)}</time></div>
+              <p className="post-text">{post.body}</p>
+              {post.attachment && <button className="text-button" type="button" onClick={() => open(post.attachment!.market)}>
+                {post.attachment.market.title} · {post.attachment.probability !== undefined ? post.attachment.probability + "%" : post.attachment.side}
+              </button>}
+            </div>
+          </article>) : <p className="empty">No posts yet.</p>}
       </> : view === "Profile" ? <>
         <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
-        <Profile source={publisher ?? "You"} followed={Boolean(publisher && following.includes(publisher))}
+        <Profile source={publisher ?? "You"} handle={account.profile?.handle} followed={Boolean(publisher && following.includes(publisher))}
           toggleFollow={() => { if (publisher) toggleFollow(publisher); }} following={following} open={openProfile}
-          openPortfolio={() => changeView("Portfolio")}>
+          openPortfolio={() => changeView("Portfolio")} openAccounts={() => changeView("Accounts")}>
           {publisher ? allStories.filter((story) => story.source === publisher).map(row) : posts.map(postRow)}
           {publisher ? !allStories.some((story) => story.source === publisher) && (headlines.loading
             ? <LoadingMark label="Loading publisher posts"/> : <p className="empty">No current posts from this publisher.</p>)
             : posts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
         </Profile>
-      </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Profile")} onOpen={open}
+      </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} openAccounts={() => changeView("Accounts")} back={() => changeView("Profile")} onOpen={open}
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
       </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
@@ -561,7 +605,7 @@ export function Desk() {
     </aside>}
     </>}
     {composer && <Composer key={composer.market?.id ?? "new"}
-      request={composer} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/>}
+      request={composer} author={account.profile?.handle} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={setPositionDraft} reviewCopy={setCopyDraft}/>}
     {copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
       onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
     {positionDraft && <FeedPositionReview draft={positionDraft} close={() => setPositionDraft(null)}
@@ -570,9 +614,8 @@ export function Desk() {
   </div>;
 }
 
-function pagePath({ view, market, side, contracts, publisher, story, post }: Location) {
-  const params = new URLSearchParams();
-  if (view !== "Home") params.set("view", view.toLowerCase());
+function pagePath({ view, market, side, contracts, publisher, story, post, user }: Location) {
+  const params = new URLSearchParams({ view: view.toLowerCase() });
   if (market) {
     params.set("venue", market.venue);
     params.set("market", market.id);
@@ -582,6 +625,6 @@ function pagePath({ view, market, side, contracts, publisher, story, post }: Loc
   if (publisher) params.set("publisher", publisher);
   if (story) params.set("story", story);
   if (post) params.set("post", post);
-  const query = params.toString();
-  return query ? "/?" + query : "/";
+  if (user) params.set("user", user);
+  return "/?" + params.toString();
 }

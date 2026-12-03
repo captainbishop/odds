@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: Context) {
     return response;
   }
   if (action === "callback") {
-    const finish = new URL("/?view=portfolio", config.origin);
+    const finish = new URL("/?view=accounts", config.origin);
     let value: KalshiSession | null = null;
     let sealed = "";
     try {

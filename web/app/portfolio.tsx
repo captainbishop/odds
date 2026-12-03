@@ -1,23 +1,19 @@
 "use client";
 
 import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
-import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, MouseEvent, ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import {
-  fetchKalshiConnection, fetchPortfolio, isPolyWallet, localKalshiConnection, portfolioViews,
+  fetchKalshiConnection, fetchPortfolio, portfolioViews,
 } from "../lib/portfolio";
 import type { KalshiConnection, PortfolioPage, PortfolioRow, PortfolioView } from "../lib/portfolio";
 import type { MarketDetail, Venue } from "../lib/types";
 import { positionReference } from "../lib/review";
 import { cents, clock, count } from "./display";
 import type { Selection } from "./market-workspace";
-import { KalshiKeyImport, PolymarketOrderAccess, PolymarketWalletConnect } from "./venue-account-connect";
-import { notifyKalshiConnection, tradeAccountKey, usePolyAccount, useVenueAccount } from "./use-venue-account";
+import { tradeAccountKey, usePolyAccount, useVenueAccount } from "./use-venue-account";
 import { VenueOrderPanel } from "./venue-order-panel";
-import { saveKalshiKey } from "../lib/wallet-store";
 import type { LocalPosition } from "../lib/wallet-store";
-import type { KalshiKeyConnection } from "../lib/venue-connection";
 import { localPositionsEnabled } from "../lib/position-chain";
 import { PositionReceipt, positionStatusLabels, usePositionReceipts } from "./position-receipt";
 import { LoadingMark } from "./loading-mark";
@@ -75,16 +71,14 @@ function PortfolioItem({ row, onOpen, href, ask }: { row: PortfolioRow; onOpen: 
   </article>;
 }
 
-export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children }: {
-  wallet: string; setWallet: (value: string) => void; back: () => void;
+export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, children }: {
+  wallet: string; openAccounts: () => void; back: () => void;
   onOpen: (selection: Selection) => void; href: (selection: Selection) => string;
   ask: (market: { venue: Venue; id: string; title: string; outcome: string }) => void; children?: ReactNode;
 }) {
-  const [input, setInput] = useState("");
   const [view, setView] = useState<PortfolioView>("positions");
   const [filter, setFilter] = useState<PortfolioSource | "All">("All");
   const [connection, setConnection] = useState<KalshiConnection | null>(null);
-  const [localKey, setLocalKey] = useState<Pick<KalshiKeyConnection, "canTrade" | "network"> | null>(null);
   const [entries, setEntries] = useState<Partial<Record<Venue, Entry>>>({});
   const [revision, refresh] = useState(0);
   const positionReceipts = usePositionReceipts(localPositionsEnabled, revision);
@@ -93,25 +87,16 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
   const kalshiAccount = useVenueAccount("Kalshi");
   const portfolioWallet = polyAccount?.address ?? wallet;
   const [notice, setNotice] = useState("");
-  const [working, setWorking] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const paging = useRef(new Set<Venue>());
 
   useEffect(() => {
-    const result = new URLSearchParams(window.location.search).get("kalshi");
-    if (result === "error") setNotice("Kalshi couldn’t finish connecting. Try again.");
-    if (result) window.history.replaceState(null, "", "/?view=portfolio");
-  }, []);
-
-  useEffect(() => {
     const abort = new AbortController();
-    void fetchKalshiConnection(abort.signal).then(async (state) => {
-      const key = state === "key" ? await localKalshiConnection() : undefined;
-      if (!abort.signal.aborted) { setConnection(state); setLocalKey(key ? { canTrade: key.canTrade, network: key.network } : null); }
-    })
-      .catch(() => { if (!abort.signal.aborted) setConnection("unavailable"); });
+    void fetchKalshiConnection(abort.signal).then((state) => {
+      if (!abort.signal.aborted) setConnection(state);
+    }).catch(() => { if (!abort.signal.aborted) setConnection("unavailable"); });
     return () => abort.abort();
-  }, [revision]);
+  }, [revision, kalshiAccount?.account]);
 
   const key = [portfolioWallet, view, connection, kalshiAccount && tradeAccountKey(kalshiAccount), revision].join(":");
   useEffect(() => {
@@ -134,40 +119,6 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
     if (connection === "connected" || connection === "key") load("Kalshi");
     return () => abort.abort();
   }, [key, portfolioWallet, view, connection]);
-
-  function track(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const address = input.trim();
-    if (!isPolyWallet(address)) { setNotice("Enter the account wallet address shown in your Polymarket profile."); return; }
-    setNotice("");
-    setWallet(address.toLowerCase());
-    setInput("");
-    setFilter("All");
-  }
-
-  async function disconnect() {
-    setWorking(true);
-    setNotice("");
-    try {
-      if (connection === "key") {
-        await saveKalshiKey();
-        setLocalKey(null);
-        setConnection(null);
-        setFilter("All");
-        notifyKalshiConnection();
-        refresh((value) => value + 1);
-        return;
-      }
-      const response = await fetch("/api/portfolio/kalshi/disconnect", { method: "POST" });
-      if (!response.ok) throw new Error();
-      const { revoked } = await response.json();
-      setConnection("disconnected");
-      setFilter("All");
-      notifyKalshiConnection();
-      if (!revoked) setNotice("Disconnected here. Kalshi couldn’t confirm revocation. You can remove access in Kalshi settings.");
-    } catch { setNotice("Couldn’t disconnect Kalshi. Try again."); }
-    finally { setWorking(false); }
-  }
 
   async function loadMore(venue: Venue, entry: Entry) {
     const signal = controller.current?.signal;
@@ -217,39 +168,13 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
       {children}
     </header>
     <div className="portfolio-inner">
-      <section className="portfolio-connections" aria-label="Portfolio connections">
-        <div>
-          <h2 className="venue-account-title"><Image src="/venues/polymarket.svg" width={24} height={24} alt="" unoptimized/>Polymarket</h2>
-          <PolymarketWalletConnect suggestedWallet={wallet}/>
-          {polyAccount ? <VenueOrderPanel key={polyAccount.address} account={{ venue: "Polymarket", account: polyAccount }}
-            version={revision} marketLink={marketLink("Polymarket")}/>
-          : wallet ? <div className="portfolio-connected"><span className="fine" title={wallet}>Tracking {wallet.slice(0, 8)}…{wallet.slice(-5)}</span>
-            <button type="button" className="text-button" onClick={() => { setWallet(""); setFilter("All"); }}>Remove wallet</button></div>
-            : <details className="venue-credential"><summary>Track a public wallet</summary><form onSubmit={track}>
-              <label className="fine" htmlFor="polymarket-wallet">Account wallet address</label>
-              <div className="portfolio-connect-form">
-                <input id="polymarket-wallet" autoComplete="off" spellCheck={false} value={input} maxLength={50}
-                  onChange={(event) => setInput(event.target.value)} placeholder="0x…"/>
-                <button type="submit" className="primary-button">Track wallet</button>
-              </div>
-            </form></details>}
-          {!polyAccount && <PolymarketOrderAccess trackedWallet={wallet}/>}
-        </div>
-        <div>
-          <h2 className="venue-account-title"><Image src="/venues/kalshi.png" width={24} height={24} alt="" unoptimized/>Kalshi</h2>
-          {connection === "connected" || connection === "key" ? <div className="portfolio-connected"><span className="fine">{localKey
-            ? (localKey.network === "demo" ? "Demo key" : "Live key") + (localKey.canTrade ? " · Trading enabled" : " · Read only")
-            : "Connected · Read only"}</span>
-            <button type="button" className="text-button" disabled={working} onClick={() => { void disconnect(); }}>{connection === "key" ? "Remove key" : "Disconnect"}</button></div>
-            : connection === "disconnected" ? <a className="text-button" href="/api/portfolio/kalshi/connect">Connect Kalshi <ChevronRight size={16}/></a>
-            : <p className="fine">{connection ? "Kalshi sign-in for portfolio reads is unavailable here." : "Checking connection…"}</p>}
-          {!localKey?.canTrade && <KalshiKeyImport trading={Boolean(localKey)} connected={(key) => {
-            setLocalKey({ canTrade: key.canTrade, network: key.network }); setConnection("key"); setFilter("All"); setNotice("");
-          }}/>}
-          {kalshiAccount && <VenueOrderPanel key={tradeAccountKey(kalshiAccount)} account={kalshiAccount}
-            version={revision} marketLink={marketLink("Kalshi")}/>}
-        </div>
-      </section>
+      <button className="text-button" type="button" onClick={openAccounts}>Connected accounts <ChevronRight size={16}/></button>
+      {(polyAccount || kalshiAccount) && <section className="portfolio-connections" aria-label="Venue orders">
+        {polyAccount && <VenueOrderPanel key={polyAccount.address} account={{ venue: "Polymarket", account: polyAccount }}
+          version={revision} marketLink={marketLink("Polymarket")}/>}
+        {kalshiAccount && <VenueOrderPanel key={tradeAccountKey(kalshiAccount)} account={kalshiAccount}
+          version={revision} marketLink={marketLink("Kalshi")}/>}
+      </section>}
       {notice && <p className="notice" role="status">{notice}</p>}
       <div className="topics portfolio-tabs" role="group" aria-label="Portfolio views">
         {portfolioViews.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{tabs[item]}</button>)}

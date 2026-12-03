@@ -25,8 +25,8 @@ export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketR
 const types: PostType[] = ["Post", "Forecast", "Bet"];
 const tagOdds = (body: string) => mentionsOdds(body) ? body : (body.trimEnd() ? body.trimEnd() + " " : "") + "@Odds ";
 
-export function Composer({ request, markets, close, submit, reviewPosition, reviewCopy }: {
-  request: ComposeRequest; markets: Market[]; close: () => void; submit: (draft: Draft) => void;
+export function Composer({ request, author, markets, close, submit, reviewPosition, reviewCopy }: {
+  request: ComposeRequest; author?: string; markets: Market[]; close: () => void; submit: (draft: Draft) => Promise<void>;
   reviewPosition: (draft: PositionDraft) => void;
   reviewCopy: (draft: CopyDraft) => void;
 }) {
@@ -99,8 +99,11 @@ export function Composer({ request, markets, close, submit, reviewPosition, revi
         return;
       } finally { checkLock.current = false; setChecking(false); }
     }
-    submit(draft);
-    panel.current?.close();
+    checkLock.current = true;
+    setChecking(true); setError(null);
+    try { await submit(draft); panel.current?.close(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save this post."); }
+    finally { checkLock.current = false; setChecking(false); }
   }
 
   return <dialog ref={panel} onClose={close} aria-labelledby="compose-title">
@@ -109,6 +112,7 @@ export function Composer({ request, markets, close, submit, reviewPosition, revi
         <h2 id="compose-title">Write a post</h2>
         <button type="button" className="icon-button" aria-label="Close composer" onClick={() => panel.current?.close()}><X size={20}/></button>
       </header>
+      {author && <p className="fine">Public post · @{author}</p>}
       <div className="compose-types" aria-label="Post type">
         {types.map((item) => <button type="button" key={item} aria-pressed={type === item} onClick={() => { setType(item); setError(null); }}>{item}</button>)}
       </div>
@@ -153,11 +157,13 @@ export function Composer({ request, markets, close, submit, reviewPosition, revi
 export type ReplyEditor = { focus: (tagOdds?: boolean) => void };
 
 export function ReplyComposer({ context, editor, submit }: {
-  context: PostContext; editor: Ref<ReplyEditor>; submit: (draft: Draft) => void;
+  context: PostContext; editor: Ref<ReplyEditor>; submit: (draft: Draft) => Promise<void>;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const sendLock = useRef(false);
 
   useImperativeHandle(editor, () => ({
     focus(mention) {
@@ -170,34 +176,36 @@ export function ReplyComposer({ context, editor, submit }: {
     },
   }), [body]);
 
-  function reply(event: FormEvent<HTMLFormElement>) {
+  async function reply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = body.trim();
-    if (!text || text.length > 500) return;
-    submit({ ...context, type: "Post", body: text });
-    setBody("");
-    setError("");
+    if (sendLock.current || !text || text.length > 500) return;
+    sendLock.current = true;
+    setPending(true); setError("");
+    try { await submit({ ...context, type: "Post", body: text }); setBody(""); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save this reply."); }
+    finally { sendLock.current = false; setPending(false); }
   }
 
   return <form className="thread-compose" aria-label="Write a reply" onSubmit={reply}>
     <textarea ref={input} autoComplete="off" name="reply" aria-label="Your reply" rows={2} maxLength={500}
-      placeholder="Post your reply" value={body} onChange={(event) => { setBody(event.target.value); setError(""); }}/>
-    <button type="submit" className="primary-button" disabled={!body.trim()}>Reply</button>
+      placeholder="Post your reply" value={body} disabled={pending} onChange={(event) => { setBody(event.target.value); setError(""); }}/>
+    <button type="submit" className="primary-button" disabled={pending || !body.trim()}>Reply</button>
     {error && <p className="compose-error" role="status">{error}</p>}
   </form>;
 }
 
-export function PostRow({ post, now, liked, toggleLike, thread, askOdds, openMarket, children }: {
-  post: Post; now: number; liked: boolean; toggleLike: () => void; thread: () => void;
+export function PostRow({ post, author, now, liked, toggleLike, thread, askOdds, openMarket, children }: {
+  post: Post; author?: string; now: number; liked: boolean; toggleLike: () => void; thread: () => void;
   askOdds?: () => void; openMarket: (market: MarketRef) => void; children?: ReactNode;
 }) {
   const attachment = post.attachment;
   const market = post.type === "Post" && (post.story || post.replyTo) ? undefined : post.market;
   return <article className="timeline-row community-post">
-    <span className="source-avatar personal-avatar" aria-hidden="true">Y</span>
+    <span className="source-avatar personal-avatar" aria-hidden="true">{author?.[0].toUpperCase() ?? "Y"}</span>
     <div className="post-body">
       <div className="post-meta">
-        <strong>You</strong><span>·</span><time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>
+        <strong>{author ? "@" + author : "You"}</strong><span>·</span><time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>
         {post.type === "Bet" && <span className="post-label">Self-reported bet</span>}
         {post.type === "Forecast" && <span className="post-label">Forecast</span>}
       </div>
@@ -270,9 +278,9 @@ export function SocialHeader({ title, back, children }: { title: string; back: (
   </header>;
 }
 
-export function Profile({ source, followed, toggleFollow, following, open, openPortfolio, children }: {
-  source: string; followed: boolean; toggleFollow: () => void; following: string[];
-  open: (source: string) => void; openPortfolio: () => void; children: ReactNode;
+export function Profile({ source, handle, followed, toggleFollow, following, open, openPortfolio, openAccounts, children }: {
+  source: string; handle?: string; followed: boolean; toggleFollow: () => void; following: string[];
+  open: (source: string) => void; openPortfolio: () => void; openAccounts: () => void; children: ReactNode;
 }) {
   const self = source === "You";
   return <>
@@ -282,8 +290,9 @@ export function Profile({ source, followed, toggleFollow, following, open, openP
         {!self && <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>}
         {self && <button className="follow-profile" type="button" onClick={openPortfolio}>Portfolio</button>}
       </div>
-      <h2>{source}</h2>
-      <p className="fine">{self ? "@you · On this device" : "Publisher · Latest posts from its public feed"}</p>
+      <h2>{self && handle ? "@" + handle : source}</h2>
+      {self ? <button className="text-button" type="button" onClick={openAccounts}>{handle ? "Connected accounts" : "Sign in to save your profile"}</button>
+        : <p className="fine">Publisher · Latest posts from its public feed</p>}
       {self && <details className="profile-following">
         <summary>{following.length} following</summary>
         {following.length ? <div>{following.map((name) => <button className="text-button" key={name} onClick={() => open(name)}>{name}</button>)}</div>

@@ -54,7 +54,7 @@ Wallet opens from navigation and stays inside the desk. Tap **+** beside the bal
 
 ## Portfolio
 
-Open **Portfolio** from the sidebar or your profile. Use the source filters to see one account at a time. **Track a public wallet** shows Polymarket holdings and activity for an address. **Connect Kalshi** authorizes read-only access to positions, recent fills and settlements.
+Connect a venue from **Accounts**. **Track a public wallet** shows Polymarket holdings and activity for an address. When configured, **Sign in to Kalshi** authorizes read-only access to positions, recent fills and settlements. Open **Portfolio** from the sidebar or your profile and use the source filters to see one account at a time.
 
 In a story or post, **Ask Odds** adds `@Odds` to the reply field. Submit a question to get an answer in the thread. **Open a position** opens a draft for a related contract. Odds shows **Ask privately about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
 
@@ -77,4 +77,4 @@ The follower signs a separate Odds position with test SOL. Two-wallet signing wa
 
 ## Remaining surfaces
 
-Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces.
+Shared conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces.

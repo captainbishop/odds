@@ -53,6 +53,7 @@ if (localWallet || !config?.settlementDb || !isAbsolute(config.settlementDb) || 
   throw new Error("Configure the Devnet program, public origin, shared service token, and private persistent file paths.");
 }
 await access(dirname(config.settlementDb), constants.W_OK | constants.X_OK);
+process.env.ODDS_ACCOUNT_DB ??= join(dirname(config.settlementDb), "accounts.sqlite");
 await verifiedServerGenesis();
 const [{ value }, signers] = await Promise.all([
   serverWalletRpc.getAccountInfo(config.program, { commitment: "confirmed", encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions()),

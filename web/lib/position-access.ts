@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { localWallet } from "./wallet-chain.ts";
+import { accountCookies, isAccountSetCookie } from "./account-cookies.ts";
 
 function httpsOrigin(value: string | undefined) {
   try {
@@ -33,7 +34,7 @@ export function positionAccess(request: Request) {
 
 export const positionRoutes = [
   "/api/local-position", "/api/local-position/close", "/api/local-position/copy", "/api/local-position/triggers",
-  "/api/local-position/thesis", "/api/scenario-entry", "/api/wallet/faucet",
+  "/api/local-position/thesis", "/api/scenario-entry", "/api/wallet/faucet", "/api/account",
 ] as const;
 type Route = typeof positionRoutes[number];
 const cache = { "Cache-Control": "private, no-store" };
@@ -50,11 +51,17 @@ export async function forwardPositionRequest(request: Request, route: Route, max
   try {
     const url = new URL(route, configured);
     const headers = new Headers({ Authorization: "Bearer " + process.env.ODDS_POSITION_SERVER_TOKEN, Origin: site!.origin });
+    const account = route === "/api/account";
+    if (account) {
+      const cookies = accountCookies(request.headers.get("cookie"));
+      if (cookies) headers.set("Cookie", cookies);
+    }
     let body: string | undefined;
     if (request.method === "GET") {
-      if (route !== "/api/wallet/faucet") return new Response(null, { status: 405, headers: cache });
-      const owner = new URL(request.url).searchParams.get("owner");
-      if (owner !== null) url.searchParams.set("owner", owner);
+      if (route !== "/api/wallet/faucet" && !account) return new Response(null, { status: 405, headers: cache });
+      const field = account ? "handle" : "owner";
+      const value = new URL(request.url).searchParams.get(field);
+      if (value !== null) url.searchParams.set(field, value);
     } else {
       const type = request.headers.get("content-type");
       if (request.method !== "POST") return new Response(null, { status: 405, headers: cache });
@@ -69,6 +76,11 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     for (const header of ["Content-Type", "Retry-After"]) {
       const value = result.headers.get(header);
       if (value) responseHeaders.set(header, value);
+    }
+    if (account) {
+      for (const cookie of result.headers.getSetCookie()) {
+        if (isAccountSetCookie(cookie)) responseHeaders.append("Set-Cookie", cookie);
+      }
     }
     return new Response(result.body, { status: result.status, headers: responseHeaders });
   } catch { return Response.json({ error: "The test position service is unavailable." }, { status: 503, headers: cache }); }

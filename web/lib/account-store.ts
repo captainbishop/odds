@@ -1,0 +1,144 @@
+import { createHash, randomBytes } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import type { WebAuthnCredential } from "@simplewebauthn/server";
+import type { Draft, Post } from "./community.ts";
+import { emptyAccount } from "./account-model.ts";
+import type { OddsProfile } from "./account-model.ts";
+
+type Method = "solana" | "passkey";
+export type Challenge = { method: Method | "register"; value: string; account: string | null; registration?: string; address?: string };
+type Login = { account: string; data: string | null };
+type PostRow = { id: string; draft: string; created: string };
+const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+export const accountToken = () => randomBytes(32).toString("base64url");
+export const challengeSeconds = 300;
+export const sessionSeconds = 30 * 24 * 60 * 60;
+
+export class AccountStore {
+  private db: DatabaseSync;
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path);
+    this.db.exec(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA foreign_keys = ON;
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, handle TEXT UNIQUE COLLATE NOCASE NOT NULL);
+      CREATE TABLE IF NOT EXISTS credentials (
+        method TEXT NOT NULL, key TEXT NOT NULL, account TEXT NOT NULL REFERENCES profiles(id), data TEXT,
+        PRIMARY KEY (method, key)
+      );
+      CREATE TABLE IF NOT EXISTS account_sessions (
+        token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES profiles(id), expires INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS challenges (token TEXT PRIMARY KEY, payload TEXT NOT NULL, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS posts (
+        id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES profiles(id), draft TEXT NOT NULL, created TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS posts_by_account ON posts(account, created DESC);
+      CREATE TABLE IF NOT EXISTS follows (
+        account TEXT NOT NULL REFERENCES profiles(id), source TEXT NOT NULL, PRIMARY KEY (account, source)
+      );
+    `);
+  }
+
+  close() { this.db.close(); }
+
+  challenge(token: string, challenge: Challenge, now: number) {
+    this.db.prepare("DELETE FROM challenges WHERE expires <= ?").run(now);
+    this.db.prepare("INSERT INTO challenges VALUES (?, ?, ?)").run(hash(token), JSON.stringify(challenge), now + challengeSeconds * 1000);
+  }
+
+  takeChallenge(token: string, now: number): Challenge | null {
+    const row = this.db.prepare("DELETE FROM challenges WHERE token = ? AND expires > ? RETURNING payload").get(hash(token), now);
+    return row ? JSON.parse(String(row.payload)) as Challenge : null;
+  }
+
+  credential(method: Method, key: string) {
+    return this.db.prepare("SELECT account, data FROM credentials WHERE method = ? AND key = ?").get(method, key) as Login | undefined;
+  }
+
+  passkey(key: string) {
+    const login = this.credential("passkey", key);
+    if (!login?.data) return null;
+    const { publicKey, ...rest } = JSON.parse(login.data) as Omit<WebAuthnCredential, "publicKey"> & { publicKey: string };
+    return { account: login.account, credential: { ...rest, publicKey: Buffer.from(publicKey, "base64url") } };
+  }
+
+  startSession(method: Method, key: string, token: string, now: number, options: {
+    current: string | null; registration?: string; credential?: WebAuthnCredential; previousCounter?: number; replace?: string;
+  }) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (options.current && (!options.replace || this.session(options.replace, Date.now()) !== options.current)) return null;
+      const existing = this.credential(method, key);
+      if (existing && options.current && existing.account !== options.current) return null;
+      if (method === "passkey" && existing && options.previousCounter === undefined) return null;
+      let id = existing?.account ?? options.current;
+      if (!id) {
+        if (!options.registration) return null;
+        id = options.registration;
+        let created = false;
+        while (!created) {
+          const handle = "odds_" + randomBytes(5).toString("hex");
+          created = this.db.prepare("INSERT INTO profiles VALUES (?, ?) ON CONFLICT(handle) DO NOTHING").run(id, handle).changes === 1;
+        }
+      }
+      if (options.credential) {
+        const { publicKey, ...details } = options.credential;
+        const data = JSON.stringify({ ...details, publicKey: Buffer.from(publicKey).toString("base64url") });
+        if (existing) {
+          if (this.passkey(key)?.credential.counter !== options.previousCounter) return null;
+          this.db.prepare("UPDATE credentials SET data = ? WHERE method = ? AND key = ?").run(data, method, key);
+        } else this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, ?)").run(method, key, id, data);
+      } else if (!existing) this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, NULL)").run(method, key, id);
+      if (options.replace) this.endSession(options.replace);
+      this.db.prepare("DELETE FROM account_sessions WHERE expires <= ?").run(now);
+      this.db.prepare("INSERT INTO account_sessions VALUES (?, ?, ?)").run(hash(token), id, now + sessionSeconds * 1000);
+      this.db.exec("COMMIT");
+      return id;
+    } finally {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+    }
+  }
+
+  session(token: string, now: number) {
+    const row = this.db.prepare("SELECT account FROM account_sessions WHERE token = ? AND expires > ?").get(hash(token), now);
+    return row ? String(row.account) : null;
+  }
+
+  endSession(token: string) { this.db.prepare("DELETE FROM account_sessions WHERE token = ?").run(hash(token)); }
+
+  private posts(account: string): Post[] {
+    return (this.db.prepare("SELECT id, draft, created FROM posts WHERE account = ? ORDER BY created DESC, id DESC LIMIT 200").all(account) as PostRow[])
+      .map(({ id, draft, created }) => ({ ...JSON.parse(draft) as Draft, id, createdAt: created }));
+  }
+
+  publicProfile(handle: string) {
+    const profile = this.db.prepare("SELECT id, handle FROM profiles WHERE handle = ?").get(handle) as OddsProfile | undefined;
+    return profile ? { handle: profile.handle, posts: this.posts(profile.id).filter((post) => !post.replyTo && !post.story) } : null;
+  }
+
+  state(account: string | null) {
+    const profile = account && this.db.prepare("SELECT id, handle FROM profiles WHERE id = ?").get(account) as OddsProfile | undefined;
+    if (!profile) return emptyAccount;
+    const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
+    return { profile, posts: this.posts(profile.id), following: rows.map(({ source }) => String(source)) };
+  }
+
+  setHandle(account: string, handle: string) {
+    return this.db.prepare(`UPDATE profiles SET handle = ? WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM profiles WHERE handle = ? AND id != ?)`).run(handle, account, handle, account).changes > 0;
+  }
+
+  publish(account: string, post: Post) {
+    const { id, createdAt, ...draft } = post;
+    return this.db.prepare("INSERT INTO posts VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
+      .run(id, account, JSON.stringify(draft), createdAt).changes > 0;
+  }
+
+  follow(account: string, source: string, wanted: boolean) {
+    if (wanted) this.db.prepare("INSERT OR IGNORE INTO follows VALUES (?, ?)").run(account, source);
+    else this.db.prepare("DELETE FROM follows WHERE account = ? AND source = ?").run(account, source);
+  }
+}

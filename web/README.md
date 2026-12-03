@@ -30,7 +30,13 @@ Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private 
 
 Open **Wallet** from the navigation to send or receive test SOL and check confirmed activity. The transfer review shows the recipient, amount and estimated fee before you sign. Tap **+** next to the balance to request starter SOL. The sponsored faucet icon disappears when Odds finds the wallet’s grant receipt.
 
-The wallet uses Solana Devnet by default. The sponsored faucet sends 0.01 test SOL inside Odds. The official faucet is available on Devnet when the sponsor faucet is disabled. The wallet signing key stays in this browser. Clearing site data removes access to the wallet. Wallet recovery and public Devnet position signing are pending.
+The demo wallet uses Solana Devnet by default. The sponsored faucet sends 0.01 test SOL inside Odds. The official faucet is available on Devnet when the sponsor faucet is disabled. The wallet signing key stays in this browser. Clearing site data removes access to the demo wallet.
+
+## Odds profiles
+
+Guests can browse the desk from the landing page. Sign in with a connected Solana wallet or create an account with a passkey. Use **Accounts** to edit your public handle, add a sign-in method, or connect a venue. Posts, forecasts and publisher follows save to the signed-in profile. Guest posts stay on the device. Venue trading sessions follow each provider’s connection rules.
+
+The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 
 Set `ODDS_FAUCET_KEYPAIR_FILE` to an external Solana keypair file for a dedicated, funded test wallet. On Devnet, set `ODDS_FAUCET_ORIGIN` to the app’s exact HTTPS origin, or its HTTP loopback origin for local development. `ODDS_DEVNET_RPC_URL` optionally supplies the server’s Devnet RPC, including OrbitFlare. The faucet grants 0.01 test SOL once per wallet at that sponsor address. Its spend is limited to the dedicated wallet balance.
 

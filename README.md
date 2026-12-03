@@ -35,7 +35,7 @@ Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find 
 
 ## Try the demo
 
-Open the [Odds preview](https://tryodds.vercel.app). Create a test wallet from **Wallet** and tap **+** to get starter SOL.
+Open the [Odds preview](https://tryodds.vercel.app). Choose **Browse Odds** to enter the desk or **Sign in** to save a profile with a Solana wallet or passkey. To try protected trades, open **Wallet** and tap **+** for starter SOL.
 
 1. Open **Home**, choose a headline and reply with `@Odds is there a market for this?`. Open a result to see the venue’s rules, chart and order book. Use **Agent** to ask about the market privately.
 2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. Choose **Sign and open position** when the terms match your trade.
