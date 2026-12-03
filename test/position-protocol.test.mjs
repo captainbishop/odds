@@ -68,3 +68,31 @@ test("a refund uses the opening vault and pays the original participants", async
   assert.deepEqual(instruction.accounts.map(({ address }) => address), [terms.trader, terms.maker, terms.protector, terms.oracle, vault]);
   await assert.rejects(positionProtocol.refundInstruction(terms, terms.maker), /vault does not match/);
 });
+
+
+test("TP/SL preserves boundary prices, encodes cancellation and links the oracle close to the armed revision", async () => {
+  const { crossedTrigger, positionAddress, positionTriggerAddress, setTriggersInstruction, oracleTriggerCloseInstruction } = positionProtocol;
+  const terms = {
+    trader: "So11111111111111111111111111111111111111112",
+    maker: "Vote111111111111111111111111111111111111111",
+    protector: "Stake11111111111111111111111111111111111111",
+    oracle: "ComputeBudget111111111111111111111111111111",
+    program: "DtBbMPZ7gfmwBwXMAFy5yToebFrV6ZFyAPa9NHpnhfxr",
+    nonce: "42", side: "down",
+  };
+  const vault = await positionAddress(terms);
+  const trigger = await positionTriggerAddress(terms.program, vault);
+  const levels = { takeProfit: 0, stopLoss: 10_000 };
+  const update = await setTriggersInstruction(terms, vault, "7", levels);
+  assert.deepEqual([...update.data], [3, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 39]);
+  assert.equal(update.accounts[2].address, trigger);
+  assert.equal(crossedTrigger("down", levels, 10_000), "stopLoss");
+  assert.equal(crossedTrigger("down", levels, 1), null);
+  assert.equal(crossedTrigger("down", levels, 0), "takeProfit");
+  const cancel = await setTriggersInstruction(terms, vault, "8", { takeProfit: null, stopLoss: null });
+  assert.deepEqual([...cancel.data.slice(9)], [17, 39, 17, 39]);
+  const close = await oracleTriggerCloseInstruction(terms, vault, 0, 100, "8");
+  assert.deepEqual([...close.data], [4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(close.accounts.at(-1).address, trigger);
+  await assert.rejects(setTriggersInstruction(terms, vault, "7", { takeProfit: 6000, stopLoss: 3000 }), /Invalid TP\/SL/);
+});

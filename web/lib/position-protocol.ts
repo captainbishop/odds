@@ -5,11 +5,13 @@ import {
 import type { Address, Instruction } from "@solana/kit";
 import type { Venue } from "./types";
 
-const SYSTEM = "11111111111111111111111111111111" as Address;
+export const SYSTEM = "11111111111111111111111111111111" as Address;
 const SCALE = 10_000;
 const CLOSE_FEE = 5_000n;
 export const REFUND_DELAY = 60;
 export const POSITION_SIZE = 246n;
+export const TRIGGER_SIZE = 21n;
+export const TRIGGER_OFF = SCALE + 1;
 export const QUOTE_WINDOW = 30;
 
 export type PositionRequest = {
@@ -31,6 +33,21 @@ export type CloseQuote = {
   vault: Address; genesis: string; mark: number; observed: number; reviewUntil: number;
   blockhash: string; lastValidBlockHeight: string; networkFee: string; wire: string;
 };
+
+export type TriggerLevels = { takeProfit: number | null; stopLoss: number | null };
+export type TriggerKind = "takeProfit" | "stopLoss";
+export type PositionTriggers = TriggerLevels & { revision: string; armed: number; fired: TriggerKind | null };
+
+export function validTriggerLevels(side: PositionTerms["side"], { takeProfit, stopLoss }: TriggerLevels) {
+  return [takeProfit, stopLoss].every((mark) => mark === null || (Number.isInteger(mark) && mark >= 0 && mark <= SCALE)) &&
+    (takeProfit === null || stopLoss === null || (side === "up" ? takeProfit > stopLoss : takeProfit < stopLoss));
+}
+
+export function crossedTrigger(side: PositionTerms["side"], { takeProfit, stopLoss }: TriggerLevels, mark: number): TriggerKind | null {
+  if (takeProfit !== null && (side === "up" ? mark >= takeProfit : mark <= takeProfit)) return "takeProfit";
+  if (stopLoss !== null && (side === "up" ? mark <= stopLoss : mark >= stopLoss)) return "stopLoss";
+  return null;
+}
 
 export function openingCollateral(entry: number, side: PositionRequest["side"], contracts: number) {
   if (!Number.isInteger(entry) || entry <= 0 || entry >= SCALE || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) {
@@ -88,10 +105,20 @@ function positionNonce(value: string) {
   return nonce;
 }
 
-async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, kind: "refund" | "maturity" | "early"): Promise<Instruction> {
+export async function positionAddress(terms: PositionTerms) {
   const nonce = new Uint8Array(8);
   new DataView(nonce.buffer).setBigUint64(0, positionNonce(terms.nonce), true);
-  if (vault !== await positionVault(terms, nonce)) throw new Error("The vault does not match the position.");
+  return positionVault(terms, nonce);
+}
+
+export async function positionTriggerAddress(program: Address, vault: Address) {
+  const [trigger] = await getProgramDerivedAddress({ programAddress: program, seeds: ["triggers", getAddressEncoder().encode(vault)] });
+  return trigger;
+}
+
+async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, kind: "refund" | "maturity" | "early" | "trigger"): Promise<Instruction> {
+  if (vault !== await positionAddress(terms)) throw new Error("The vault does not match the position.");
+  const trigger = kind === "trigger" ? await positionTriggerAddress(terms.program, vault) : null;
   return {
     programAddress: terms.program, data,
     accounts: [
@@ -100,28 +127,53 @@ async function resolutionInstruction(terms: PositionTerms, vault: Address, data:
       { address: terms.protector, role: AccountRole.WRITABLE },
       { address: terms.oracle, role: kind === "refund" ? AccountRole.READONLY : AccountRole.READONLY_SIGNER },
       { address: vault, role: AccountRole.WRITABLE },
+      ...(trigger ? [{ address: trigger, role: AccountRole.WRITABLE }] : []),
     ],
   };
+}
+
+export async function setTriggersInstruction(terms: PositionTerms, vault: Address, revision: string, levels: TriggerLevels): Promise<Instruction> {
+  if (!validTriggerLevels(terms.side, levels)) throw new Error("Invalid TP/SL levels.");
+  if (vault !== await positionAddress(terms)) throw new Error("The vault does not match the position.");
+  const data = new Uint8Array(13);
+  const view = new DataView(data.buffer);
+  view.setUint8(0, 3);
+  view.setBigUint64(1, positionNonce(revision), true);
+  view.setUint16(9, levels.takeProfit ?? TRIGGER_OFF, true);
+  view.setUint16(11, levels.stopLoss ?? TRIGGER_OFF, true);
+  const trigger = await positionTriggerAddress(terms.program, vault);
+  return { programAddress: terms.program, data, accounts: [
+    { address: terms.trader, role: AccountRole.WRITABLE_SIGNER },
+    { address: vault, role: AccountRole.READONLY },
+    { address: trigger, role: AccountRole.WRITABLE },
+    { address: SYSTEM, role: AccountRole.READONLY },
+  ] };
 }
 
 export function refundInstruction(terms: PositionTerms, vault: Address) {
   return resolutionInstruction(terms, vault, Uint8Array.of(2), "refund");
 }
 
-function closeInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number, kind: "maturity" | "early") {
+function closeInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number, kind: "maturity" | "early" | "trigger", revision?: string) {
   if (!Number.isInteger(mark) || mark < 0 || mark > SCALE || !Number.isSafeInteger(observed) || observed < 1) {
     throw new Error("Invalid oracle close mark.");
   }
-  const data = new Uint8Array(11);
+  const markOffset = revision === undefined ? 1 : 9;
+  const data = new Uint8Array(markOffset + 10);
   const view = new DataView(data.buffer);
-  view.setUint8(0, 1);
-  view.setUint16(1, mark, true);
-  view.setBigInt64(3, BigInt(observed), true);
+  view.setUint8(0, revision === undefined ? 1 : 4);
+  if (revision !== undefined) view.setBigUint64(1, positionNonce(revision), true);
+  view.setUint16(markOffset, mark, true);
+  view.setBigInt64(markOffset + 2, BigInt(observed), true);
   return resolutionInstruction(terms, vault, data, kind);
 }
 
 export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number) {
   return closeInstruction(terms, vault, mark, observed, "maturity");
+}
+
+export function oracleTriggerCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number, revision: string) {
+  return closeInstruction(terms, vault, mark, observed, "trigger", revision);
 }
 
 export async function traderCloseTransaction(terms: PositionTerms, quote: Pick<CloseQuote, "vault" | "mark" | "observed" | "blockhash" | "lastValidBlockHeight">) {

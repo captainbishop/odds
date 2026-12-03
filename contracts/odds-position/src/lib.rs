@@ -18,6 +18,9 @@ const MAX_TERM: i64 = 7 * 86_400;
 const REFUND_DELAY: i64 = 60;
 const POSITION_LEN: usize = 246;
 const SEED: &[u8] = b"position";
+const TRIGGER_SEED: &[u8] = b"triggers";
+const TRIGGER_LEN: usize = 21;
+const OFF: u16 = SCALE + 1;
 
 entrypoint!(process_instruction);
 
@@ -39,6 +42,16 @@ enum Order {
         observed: i64,
     },
     Refund,
+    SetTriggers {
+        revision: u64,
+        take_profit: u16,
+        stop_loss: u16,
+    },
+    TriggerClose {
+        revision: u64,
+        mark: u16,
+        observed: i64,
+    },
 }
 
 #[derive(BorshDeserialize, BorshSerialize)]
@@ -60,6 +73,39 @@ struct Position {
     expires: i64,
     close_mark: u16,
     payouts: [u64; 3],
+}
+
+#[derive(BorshDeserialize, BorshSerialize)]
+struct Triggers {
+    revision: u64,
+    armed: i64,
+    take_profit: u16,
+    stop_loss: u16,
+    fired: u8,
+}
+
+impl Triggers {
+    fn crossing(&self, short: bool, mark: u16) -> u8 {
+        if self.take_profit != OFF
+            && if short {
+                mark <= self.take_profit
+            } else {
+                mark >= self.take_profit
+            }
+        {
+            1
+        } else if self.stop_loss != OFF
+            && if short {
+                mark >= self.stop_loss
+            } else {
+                mark <= self.stop_loss
+            }
+        {
+            2
+        } else {
+            0
+        }
+    }
 }
 
 fn require(condition: bool, error: ProgramError) -> ProgramResult {
@@ -123,6 +169,15 @@ pub fn process_instruction(
     data: &[u8],
 ) -> ProgramResult {
     let order = Order::try_from_slice(data).map_err(|_| ProgramError::InvalidInstructionData)?;
+    let now = Clock::get()?.unix_timestamp;
+    if let Order::SetTriggers {
+        revision,
+        take_profit,
+        stop_loss,
+    } = order
+    {
+        return set_triggers(program_id, accounts, now, revision, take_profit, stop_loss);
+    }
     let mut accounts = accounts.iter();
     let trader = next_account_info(&mut accounts)?;
     let maker = next_account_info(&mut accounts)?;
@@ -135,7 +190,6 @@ pub fn process_instruction(
             .all(|account| account.is_writable),
         ProgramError::InvalidAccountData,
     )?;
-    let now = Clock::get()?.unix_timestamp;
 
     if let Order::Open {
         nonce,
@@ -240,13 +294,7 @@ pub fn process_instruction(
         return save(vault, &position);
     }
 
-    require(
-        vault.owner == program_id && vault.data_len() == POSITION_LEN,
-        ProgramError::IllegalOwner,
-    )?;
-    let mut position = Position::try_from_slice(&vault.try_borrow_data()?)
-        .map_err(|_| ProgramError::InvalidAccountData)?;
-    require(position.status == 1, ProgramError::InvalidAccountData)?;
+    let mut position = open_vault(program_id, vault, trader.key)?;
     require(
         [
             trader.key.to_bytes(),
@@ -261,12 +309,6 @@ pub fn process_instruction(
         ],
         ProgramError::InvalidArgument,
     )?;
-    let (expected, _) = Pubkey::find_program_address(
-        &[SEED, trader.key.as_ref(), &position.nonce.to_le_bytes()],
-        program_id,
-    );
-    require(vault.key == &expected, ProgramError::InvalidSeeds)?;
-
     let refund_at = position.expires.saturating_add(REFUND_DELAY);
     let (status, mark, amounts) = match order {
         Order::Close { mark, observed } => {
@@ -292,7 +334,36 @@ pub fn process_instruction(
                 ],
             )
         }
-        Order::Open { .. } => return Err(ProgramError::InvalidInstructionData),
+        Order::TriggerClose {
+            revision,
+            mark,
+            observed,
+        } => {
+            require(oracle.is_signer, ProgramError::MissingRequiredSignature)?;
+            let trigger = next_account_info(&mut accounts)?;
+            require(trigger.is_writable, ProgramError::InvalidAccountData)?;
+            require(
+                trigger.key == &trigger_address(program_id, vault.key).0,
+                ProgramError::InvalidSeeds,
+            )?;
+            let mut triggers = load_triggers(program_id, trigger)?;
+            require(
+                triggers.revision == revision
+                    && triggers.fired == 0
+                    && now < position.expires
+                    && observed > triggers.armed
+                    && fresh(observed, now),
+                ProgramError::InvalidArgument,
+            )?;
+            triggers.fired = triggers.crossing(position.short, mark);
+            require(triggers.fired != 0, ProgramError::InvalidArgument)?;
+            let amounts = position.settle(mark)?;
+            save_triggers(trigger, &triggers)?;
+            (2, mark, amounts)
+        }
+        Order::Open { .. } | Order::SetTriggers { .. } => {
+            return Err(ProgramError::InvalidInstructionData)
+        }
     };
     let total = amounts
         .iter()
@@ -319,6 +390,129 @@ pub fn process_instruction(
     position.close_mark = mark;
     position.payouts = amounts;
     save(vault, &position)
+}
+
+fn open_vault(
+    program_id: &Pubkey,
+    vault: &AccountInfo,
+    trader: &Pubkey,
+) -> Result<Position, ProgramError> {
+    require(
+        vault.owner == program_id && vault.data_len() == POSITION_LEN,
+        ProgramError::IllegalOwner,
+    )?;
+    let position = Position::try_from_slice(&vault.try_borrow_data()?)
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    require(
+        position.status == 1 && position.trader == trader.to_bytes(),
+        ProgramError::InvalidAccountData,
+    )?;
+    let (expected, _) = Pubkey::find_program_address(
+        &[SEED, trader.as_ref(), &position.nonce.to_le_bytes()],
+        program_id,
+    );
+    require(vault.key == &expected, ProgramError::InvalidSeeds)?;
+    Ok(position)
+}
+
+fn trigger_address(program_id: &Pubkey, vault: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[TRIGGER_SEED, vault.as_ref()], program_id)
+}
+
+fn load_triggers(program_id: &Pubkey, trigger: &AccountInfo) -> Result<Triggers, ProgramError> {
+    require(
+        trigger.owner == program_id && trigger.data_len() == TRIGGER_LEN,
+        ProgramError::InvalidAccountData,
+    )?;
+    Triggers::try_from_slice(&trigger.try_borrow_data()?)
+        .map_err(|_| ProgramError::InvalidAccountData)
+}
+
+fn save_triggers(trigger: &AccountInfo, triggers: &Triggers) -> ProgramResult {
+    triggers
+        .serialize(&mut &mut trigger.try_borrow_mut_data()?[..])
+        .map_err(|_| ProgramError::InvalidAccountData)
+}
+
+fn set_triggers(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    now: i64,
+    revision: u64,
+    take_profit: u16,
+    stop_loss: u16,
+) -> ProgramResult {
+    let mut accounts = accounts.iter();
+    let trader = next_account_info(&mut accounts)?;
+    let vault = next_account_info(&mut accounts)?;
+    let trigger = next_account_info(&mut accounts)?;
+    let system_program = next_account_info(&mut accounts)?;
+    require(trader.is_signer, ProgramError::MissingRequiredSignature)?;
+    require(
+        trader.is_writable && trigger.is_writable,
+        ProgramError::InvalidAccountData,
+    )?;
+    require(
+        system_program.key == &SYSTEM_ID,
+        ProgramError::IncorrectProgramId,
+    )?;
+    let position = open_vault(program_id, vault, trader.key)?;
+    let (address, bump) = trigger_address(program_id, vault.key);
+    require(trigger.key == &address, ProgramError::InvalidSeeds)?;
+    require(
+        now < position.expires
+            && take_profit <= OFF
+            && stop_loss <= OFF
+            && (take_profit == OFF
+                || stop_loss == OFF
+                || if position.short {
+                    take_profit < stop_loss
+                } else {
+                    take_profit > stop_loss
+                }),
+        ProgramError::InvalidArgument,
+    )?;
+
+    if trigger.owner == &SYSTEM_ID && trigger.data_is_empty() {
+        require(
+            revision == 0 && (take_profit != OFF || stop_loss != OFF),
+            ProgramError::InvalidArgument,
+        )?;
+        let rent = Rent::get()?
+            .minimum_balance(TRIGGER_LEN)
+            .saturating_sub(trigger.lamports());
+        transfer(trader, trigger, system_program, rent)?;
+        let signer: &[&[u8]] = &[TRIGGER_SEED, vault.key.as_ref(), &[bump]];
+        invoke_signed(
+            &system::allocate(trigger.key, TRIGGER_LEN as u64),
+            &[trigger.clone(), system_program.clone()],
+            &[signer],
+        )?;
+        invoke_signed(
+            &system::assign(trigger.key, program_id),
+            &[trigger.clone(), system_program.clone()],
+            &[signer],
+        )?;
+    } else {
+        let former = load_triggers(program_id, trigger)?;
+        require(
+            former.revision == revision && former.fired == 0,
+            ProgramError::InvalidArgument,
+        )?;
+    }
+
+    save_triggers(
+        trigger,
+        &Triggers {
+            revision: revision
+                .checked_add(1)
+                .ok_or(ProgramError::ArithmeticOverflow)?,
+            armed: now,
+            take_profit,
+            stop_loss,
+            fired: 0,
+        },
+    )
 }
 
 fn transfer<'a>(
@@ -366,6 +560,34 @@ mod tests {
             close_mark: 0,
             payouts: [0; 3],
         }
+    }
+
+    #[test]
+    fn trigger_levels_close_the_full_position_only_on_a_crossing() {
+        let triggers = Triggers {
+            revision: 1,
+            armed: 50,
+            take_profit: 6000,
+            stop_loss: 2000,
+            fired: 0,
+        };
+        assert_eq!(triggers.crossing(false, 6000), 1);
+        assert_eq!(triggers.crossing(false, 1999), 2);
+        assert_eq!(triggers.crossing(false, 3999), 0);
+        let triggers = Triggers {
+            take_profit: 0,
+            stop_loss: 10_000,
+            ..triggers
+        };
+        assert_eq!(triggers.crossing(true, 0), 1);
+        assert_eq!(triggers.crossing(true, 10_000), 2);
+        assert_eq!(triggers.crossing(true, 9999), 0);
+        let triggers = Triggers {
+            take_profit: OFF,
+            stop_loss: OFF,
+            ..triggers
+        };
+        assert_eq!(triggers.crossing(true, 0), 0);
     }
 
     #[test]
