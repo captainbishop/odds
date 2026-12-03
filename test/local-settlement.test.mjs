@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { selectClosingMark } from "../web/lib/position-settlement.ts";
+import { thesisEvidenceDigest, thesisExitCommitment, thesisTokenId } from "../web/lib/position-thesis.ts";
 import { thesisRegistry } from "../web/lib/thesis-registry.ts";
 import { settlementRegistry } from "../web/lib/settlement-registry.ts";
 
@@ -89,5 +90,37 @@ test("a thesis watch survives restart and an old assessment cannot overwrite an 
     registry.close();
     await unlink(path);
     await rmdir(dir);
+  }
+});
+
+test("a thesis exit uses only new reporting for the approved position and thesis", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "odds-thesis-exit-"));
+  const path = join(directory, "watches.sqlite");
+  const registry = thesisRegistry(path);
+  const token = "e".repeat(64);
+  const revision = "d0847007-d09e-4b6f-a627-d8181421bc3f";
+  const thesis = "The release stays in December.";
+  const position = { vault: "11111111111111111111111111111111", genesis: "local", terms };
+  const commitment = await thesisExitCommitment(await thesisTokenId(token), revision, thesis);
+  const openedAt = Math.ceil(Date.now() / 1000) * 1000 + 2_000;
+  const alert = { title: "Opening moved", url: "https://example.com/opening", source: "Publisher",
+    quote: "The opening moves to January.", rule: "Only December releases qualify.", reason: "January is outside the December window." };
+  try {
+    const saved = registry.save(token, position, thesis, null, revision);
+    assert.equal(saved.state, "awaiting-open");
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt), null);
+    registry.activate(registry.due("local", openedAt)[0], openedAt);
+    registry.record(registry.due("local", openedAt)[0], openedAt,
+      { state: "watching", fingerprint: "old", alert: { ...alert, publishedAt: new Date(openedAt - 1_000).toISOString() } });
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt), null);
+    const newest = { ...alert, publishedAt: new Date(openedAt + 1_000).toISOString() };
+    registry.record(registry.due("local", openedAt + 1_000)[0], openedAt + 1_000, { state: "watching", fingerprint: "new", alert: newest });
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt + 1_000), await thesisEvidenceDigest(newest));
+    assert.equal(await registry.closeEvidence(position.vault, "different-network", commitment, openedAt + 1_000), null);
+    assert.equal(await registry.closeEvidence(position.vault, "local", "f".repeat(64), openedAt + 1_000), null);
+  } finally {
+    registry.close();
+    await unlink(path);
+    await rmdir(directory);
   }
 });

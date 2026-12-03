@@ -1,28 +1,31 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getBase64Decoder, getBase64EncodedWireTransaction, isAddress, partiallySignTransaction } from "@solana/kit";
 import type { Address } from "@solana/kit";
 import { kalshiDetail, polyDetail } from "./markets";
-import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth } from "./review";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain";
 import { localPositionConfig, readPositionSigners } from "./local-position-config";
 import { settlementRegistry } from "./settlement-registry";
 import { observePositionMark } from "./position-settlement";
+import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
+import { thesisRegistry } from "./thesis-registry";
 import { verifyPositionVault } from "./position-vault";
 
 export { localPositionConfig };
 
 export class PositionQuoteError extends Error {}
 
-export function localPositionRequest(value: unknown): PositionRequest | null {
+export function localPositionRequest(value: unknown): (PositionRequest & { thesis?: string }) | null {
   if (!value || typeof value !== "object") return null;
-  const { venue, id, outcome, rulesVersion, trader, side, contracts } = value as Partial<PositionRequest>;
+  const { venue, id, outcome, rulesVersion, trader, side, contracts, thesis } = value as Partial<PositionRequest> & { thesis?: unknown };
   if ((venue !== "Kalshi" && venue !== "Polymarket") || typeof id !== "string" || id.length > 160 || !id ||
       typeof outcome !== "string" || !outcome || outcome.length > 180 || typeof rulesVersion !== "string" || !/^[a-f0-9]{64}$/.test(rulesVersion) ||
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
       typeof contracts !== "number" || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) return null;
-  return { venue, id, outcome, rulesVersion, trader, side, contracts };
+  if (thesis !== undefined && (typeof thesis !== "string" || !thesis.trim() || thesis.length > thesisLimit)) return null;
+  return { venue, id, outcome, rulesVersion, trader, side, contracts, thesis: thesis?.trim() };
 }
 
 type CloseRequest = { vault: Address; genesis: string; terms: PositionTerms };
@@ -84,15 +87,17 @@ export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequ
   finally { registry.close(); }
 }
 
-export async function quoteLocalPosition(request: PositionRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {
-  const { program, signers } = config;
-  const [genesis, detail, [maker, protector, oracle], deployment, latest, rent, slot] = await Promise.all([
+export async function quoteLocalPosition({ thesis, ...request }: PositionRequest & { thesis?: string }, config: NonNullable<ReturnType<typeof localPositionConfig>>): Promise<PositionQuote> {
+  const { program, signers, settlementDb } = config;
+  if (thesis && (!config.thesisExits || !settlementDb)) throw new PositionQuoteError("Thesis exits are unavailable on this preview.");
+  const [genesis, detail, [maker, protector, oracle], deployment, latest, rent, slot, exitRent] = await Promise.all([
     verifiedGenesis(), request.venue === "Kalshi" ? kalshiDetail(request.id) : polyDetail(request.id),
     readPositionSigners(signers, ["maker", "protector", "oracle"]),
     rpc.getAccountInfo(program, { commitment: "confirmed", encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions()),
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getMinimumBalanceForRentExemption(POSITION_SIZE).send(rpcOptions()),
     rpc.getSlot({ commitment: "confirmed" }).send(rpcOptions()),
+    thesis ? rpc.getMinimumBalanceForRentExemption(THESIS_EXIT_SIZE).send(rpcOptions()) : 0n,
   ]);
   if (!deployment.value?.executable) throw new PositionQuoteError("The Odds program is unavailable on Localnet.");
   if (!detail?.rules || detail.market.id !== request.id || detail.market.venue !== request.venue || detail.market.outcome !== request.outcome ||
@@ -123,7 +128,9 @@ export async function quoteLocalPosition(request: PositionRequest, config: NonNu
     nonce: randomBytes(8).readBigUInt64LE().toString(), entry: Math.round(depth.average * 10_000), observed, expires,
     blockhash: latest.value.blockhash, lastValidBlockHeight: latest.value.lastValidBlockHeight.toString() };
   if (terms.entry <= 0 || terms.entry >= 10_000) throw new PositionQuoteError("The position needs an entry between 0¢ and 100¢.");
-  const { vault, transaction } = await openingTransaction(terms);
+  const thesisExit = thesis ? { thesis, token: randomBytes(32).toString("hex"), revision: randomUUID(), rent: exitRent.toString() } : undefined;
+  const commitment = thesisExit && await thesisExitCommitment(await thesisTokenId(thesisExit.token), thesisExit.revision, thesisExit.thesis);
+  const { vault, transaction } = await openingTransaction(terms, commitment);
   const message = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
   const [fee, balances] = await Promise.all([
     rpc.getFeeForMessage(message, { commitment: "confirmed" }).send(rpcOptions()),
@@ -134,7 +141,7 @@ export async function quoteLocalPosition(request: PositionRequest, config: NonNu
   if (fee.value === null) throw new PositionQuoteError("The quote expired before the network could price its fee.");
   const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);
   const [traderBalance, makerBalance, protectionBalance] = balances.value.map((account) => account?.lamports ?? 0n);
-  if (traderBalance < amounts.trader + rent + fee.value) throw new PositionQuoteError("Add test SOL to cover your deposit, vault rent, and network fee.");
+  if (traderBalance < amounts.trader + rent + exitRent + fee.value) throw new PositionQuoteError("Add test SOL to cover your deposit, vault rent, and network fee.");
   if (makerBalance < amounts.maker || protectionBalance < amounts.protection) throw new PositionQuoteError("The Localnet maker or protection account needs test SOL.");
   const signed = await partiallySignTransaction([maker.keyPair, protector.keyPair, oracle.keyPair], transaction);
   if (config.settlementDb) {
@@ -142,6 +149,14 @@ export async function quoteLocalPosition(request: PositionRequest, config: NonNu
     try { registry.add({ genesis, terms, vault }); }
     finally { registry.close(); }
   }
-  return { terms, vault, genesis, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
+  if (thesisExit && settlementDb) {
+    const registry = thesisRegistry(settlementDb);
+    try {
+      if (!registry.save(thesisExit.token, { genesis, terms, vault }, thesisExit.thesis, null, thesisExit.revision)) {
+        throw new PositionQuoteError("Couldn’t register this thesis. Review a fresh quote.");
+      }
+    } finally { registry.close(); }
+  }
+  return { terms, vault, genesis, thesisExit, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
     wire: getBase64EncodedWireTransaction(signed) };
 }

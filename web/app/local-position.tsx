@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
+import { localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
 import { openingCollateral } from "../lib/position-protocol";
 import type { PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
+import { thesisLimit } from "../lib/position-thesis";
 import { positionReference } from "../lib/review";
 import { broadcastTransfer } from "../lib/wallet-chain";
 import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
@@ -21,6 +22,8 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
   const positionsPanel = useRef<HTMLElement>(null);
   const submitted = useRef<LocalPositionRecord["signature"] | null>(null);
   const positionsHeading = useId();
+  const [allowExit, setAllowExit] = useState(false);
+  const [thesis, setThesis] = useState("");
   const [quote, setQuote] = useState<PositionQuote | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,6 +33,8 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
     quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts ? quote : null;
   const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts);
   const seconds = active ? Math.max(0, Math.ceil((active.reviewUntil - now) / 1000)) : 0;
+  const wantedThesis = allowExit ? thesis.trim() : undefined;
+  const matchesApproval = active?.thesisExit?.thesis === wantedThesis;
   const pending = records.some(({ state }) => state === "pending");
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
   const openPositions = positions.filter(({ state }) => state === "pending" || state === "open");
@@ -55,22 +60,28 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
     const { rulesVersion, market } = detail;
     if (!side || !canQuote || !rulesVersion || pending) return;
     run(async () => {
-      setQuote(null);
       const signer = await localTrader();
       if (!signer) throw new Error("Create a Localnet wallet from Wallet to continue.");
       setQuote(await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
-        trader: signer.address, side, contracts }));
+        trader: signer.address, side, contracts, thesis: wantedThesis }));
     });
   }
 
+  function dismiss() {
+    setQuote(null);
+    setAllowExit(false);
+    setThesis("");
+    setError("");
+  }
+
   function open() {
-    if (!active || !seconds || pending) return;
+    if (!active || !seconds || !matchesApproval || pending) return;
     run(async () => {
       const position = await signLocalPosition(active);
       if (!await reserveLocalPosition({ ...position, title: detail.market.title })) throw new Error("A position is already pending in this wallet.");
       submitted.current = position.signature;
       setRecords(await readLocalPositions(position.terms.trader));
-      setQuote(null);
+      dismiss();
       try { await broadcastTransfer(position.wire!, position.signature); }
       catch { setError("Submission status is uncertain. Check the pending position before opening another."); }
       setRefresh((value) => value + 1);
@@ -81,7 +92,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
     <button className="primary-button" type="button" onClick={prepare} disabled={busy || !canQuote || pending}>
       {busy ? "Checking Localnet…" : "Review order"}
     </button>
-    {active && amounts && <PositionReviewDialog market={detail.market} mode="Localnet test position" busy={busy} close={() => setQuote(null)}>
+    {active && amounts && <PositionReviewDialog market={detail.market} mode="Localnet test position" busy={busy} close={dismiss}>
       <dl className="ticket perp-breakdown" aria-label="Localnet position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Size</dt><dd>{active.terms.contracts.toLocaleString("en")} contracts</dd></div>
@@ -91,15 +102,30 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
         <div><dt>Protection deposit</dt><dd>{sol(amounts.protection)}</dd></div>
         <div><dt>Close fee included above</dt><dd>{sol(amounts.closeFee)}</dd></div>
         <div><dt>Vault rent retained with receipt</dt><dd>{sol(BigInt(active.rent))}</dd></div>
+        {active.thesisExit && <div><dt>Thesis authorization account rent</dt><dd>{sol(BigInt(active.thesisExit.rent))}</dd></div>}
         <div><dt>Opening network fee</dt><dd>{sol(BigInt(active.networkFee))}</dd></div>
-        <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.networkFee))}</dd></div>
+        <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
         <div><dt>Position term</dt><dd>{Math.floor(active.termSeconds / 60)}m {active.termSeconds % 60}s</dd></div>
       </dl>
+      {localThesisExitsEnabled && <div className="position-thesis-form position-opening-thesis">
+        <label className="position-thesis-opt-in">
+          <input type="checkbox" checked={allowExit} disabled={busy} onChange={event => setAllowExit(event.target.checked)}/>
+          Let Odds close if my thesis changes
+        </label>
+        {allowExit && <>
+          <label>What needs to stay true?
+            <textarea value={thesis} rows={2} maxLength={thesisLimit} disabled={busy} onChange={event => setThesis(event.target.value)}/>
+          </label>
+          <p className="fine">Odds checks your thesis against publisher reports. Your opening signature lets Odds close this position at a fresh venue mark if a cited report contradicts it. You can revoke while the position is open.</p>
+        </>}
+      </div>}
       <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>
       {error && <p role="status" className="perp-blocked">{error}</p>}
       <div className="position-review-actions">
-        {seconds ? <button className="primary-button" type="button" onClick={open} disabled={busy || pending}>Sign and open position</button>
-          : <button className="primary-button" type="button" onClick={prepare} disabled={busy || !canQuote || pending}>Refresh quote</button>}
+        {seconds && matchesApproval ? <button className="primary-button" type="button" onClick={open} disabled={busy || pending}>Sign and open position</button>
+          : <button className="primary-button" type="button" onClick={prepare} disabled={busy || !canQuote || pending || (allowExit && !wantedThesis)}>
+            {busy ? "Checking quote…" : matchesApproval ? "Refresh quote" : allowExit ? "Review with permission" : "Review order"}
+          </button>}
       </div>
     </PositionReviewDialog>}
     {error && !active && <p role="status" className="perp-blocked">{error}</p>}

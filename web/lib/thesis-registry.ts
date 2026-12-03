@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Address } from "@solana/kit";
 import type { RegisteredPosition } from "./settlement-registry.ts";
+import { thesisEvidenceDigest, thesisExitCommitment } from "./position-thesis.ts";
 import type { ThesisState, ThesisWatch } from "./position-thesis.ts";
 
 type Record = ThesisWatch & { id: string; position: RegisteredPosition; fingerprint: string | null };
@@ -31,6 +33,7 @@ export function thesisRegistry(path: string) {
         checkedAt INTEGER, fingerprint TEXT, alert TEXT, state TEXT NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS thesis_watches_due ON thesis_watches(genesis, state, checkedAt);
+      CREATE INDEX IF NOT EXISTS thesis_watches_vault ON thesis_watches(vault, genesis);
     `);
   } catch (error) {
     db.close();
@@ -38,20 +41,14 @@ export function thesisRegistry(path: string) {
   }
   const get = (id: string) => db.prepare("SELECT * FROM thesis_watches WHERE id = ?").get(id) as Row | undefined;
   return {
-    read(token: string, position?: Pick<RegisteredPosition, "vault" | "genesis">) {
-      const id = key(token);
-      const row = position
-        ? db.prepare("SELECT * FROM thesis_watches WHERE id = ? AND vault = ? AND genesis = ?").get(id, position.vault, position.genesis) as Row | undefined
-        : get(id);
-      return publicWatch(row);
-    },
-    save(token: string, position: RegisteredPosition, thesis: string, expected: string | null) {
-      const id = key(token), revision = randomUUID();
+    read(token: string) { return publicWatch(get(key(token))); },
+    save(token: string, position: RegisteredPosition, thesis: string, expected: string | null, openingRevision?: string) {
+      const id = key(token), revision = openingRevision ?? randomUUID();
       const payload = JSON.stringify(position);
       const startedAt = Math.floor(Date.now() / 1000) * 1000;
       const changed = expected === null
-        ? db.prepare("INSERT INTO thesis_watches (id, revision, genesis, vault, position, thesis, startedAt, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting') ON CONFLICT(id) DO NOTHING")
-          .run(id, revision, position.genesis, position.vault, payload, thesis, startedAt).changes
+        ? db.prepare("INSERT INTO thesis_watches (id, revision, genesis, vault, position, thesis, startedAt, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
+          .run(id, revision, position.genesis, position.vault, payload, thesis, startedAt, openingRevision ? "awaiting-open" : "waiting").changes
         : db.prepare(`UPDATE thesis_watches SET revision = ?, thesis = ?, startedAt = ?, checkedAt = NULL,
             fingerprint = NULL, alert = NULL, state = 'waiting' WHERE id = ? AND revision = ? AND genesis = ? AND vault = ?`)
           .run(revision, thesis, startedAt, id, expected, position.genesis, position.vault).changes;
@@ -59,6 +56,21 @@ export function thesisRegistry(path: string) {
     },
     stop(token: string, expected: string) {
       return db.prepare("DELETE FROM thesis_watches WHERE id = ? AND revision = ?").run(key(token), expected).changes === 1;
+    },
+    activate(watch: Record, now: number) {
+      db.prepare(`UPDATE thesis_watches SET state = 'waiting', startedAt = ?, checkedAt = NULL
+        WHERE id = ? AND revision = ? AND state = 'awaiting-open'`).run(Math.ceil(now / 1000) * 1000, watch.id, watch.revision);
+    },
+    async closeEvidence(vault: Address, genesis: string, commitment: string, now: number) {
+      const rows = db.prepare(`SELECT * FROM thesis_watches WHERE vault = ? AND genesis = ?
+        AND state = 'watching' AND checkedAt >= ? AND alert IS NOT NULL`).all(vault, genesis, now - 60_000) as Row[];
+      for (const row of rows) {
+        const watch = deserialize(row);
+        if (!watch.alert || await thesisExitCommitment(watch.id, watch.revision, watch.thesis) !== commitment) continue;
+        const publishedAt = Date.parse(watch.alert.publishedAt);
+        if (publishedAt >= watch.startedAt && publishedAt <= now) return thesisEvidenceDigest(watch.alert);
+      }
+      return null;
     },
     due(genesis: string, before: number) {
       const rows = db.prepare(`SELECT * FROM thesis_watches WHERE genesis = ? AND state != 'ended'

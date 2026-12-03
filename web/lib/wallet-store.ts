@@ -1,6 +1,5 @@
 import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/kit";
-import type { ThesisCloseReference } from "./position-thesis";
-import type { CloseReviewTerms, PositionQuote, PositionTriggers, TriggerKind, PositionTerms } from "./position-protocol";
+import type { PositionQuote, PositionTriggers, ThesisExitApproval, TriggerKind, PositionTerms } from "./position-protocol";
 import type { KalshiKeyConnection } from "./venue-connection";
 
 export type PendingTransfer = { signature: Signature; genesis: string; lastValidBlockHeight: bigint };
@@ -79,21 +78,21 @@ export function releaseTransfer(scope: string, signature: Signature) {
 
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
 export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint;
+  thesisExit?: { evidence: string; address: Address };
   trigger?: { kind: TriggerKind; mark: number; address: Address } };
-export type PositionStatus = { state: PositionState; settlement?: PositionSettlement; triggers?: PositionTriggers | null };
+export type PositionStatus = { state: PositionState; settlement?: PositionSettlement; triggers?: PositionTriggers | null; thesisExit?: ThesisExitApproval | null };
 export type PositionExit = "close" | "refund";
-export type PendingPositionExit = PendingTransfer & { wire: Base64EncodedWireTransaction; observed?: number;
-  oddsClose?: { quote: CloseReviewTerms; thesis: ThesisCloseReference } };
+export type PendingPositionExit = PendingTransfer & { wire: Base64EncodedWireTransaction; observed?: number };
 export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
   terms: PositionTerms;
   title?: string;
   reviewUntil: number;
+  thesisToken?: string;
   wire?: Base64EncodedWireTransaction;
   refund?: PendingPositionExit;
   close?: PendingPositionExit;
   refundSignature?: Signature;
   closeSignature?: Signature;
-  closedByOdds?: boolean;
 } & PositionStatus;
 
 const positionKey = (owner: string) => "positions:localnet:" + owner;
@@ -103,6 +102,7 @@ export async function readLocalPositions(owner: string) {
 }
 
 export function positionThesisToken(position: LocalPosition, create = false) {
+  if (position.thesisToken) return Promise.resolve(position.thesisToken);
   const key = JSON.stringify(["thesis-watch", position.terms.trader, position.genesis, position.vault]);
   return storeValue<string>(key, create ? (current) => current ?? Array.from(crypto.getRandomValues(new Uint8Array(32)),
     (byte) => byte.toString(16).padStart(2, "0")).join("") : undefined);
@@ -121,13 +121,11 @@ export async function reserveLocalPosition(position: LocalPosition) {
 export async function recordPositionState(position: LocalPosition, status: PositionStatus, signature?: Signature) {
   await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (items) => items?.map((item) =>
     item.signature === position.signature && item.state === position.state &&
-      (status.state !== "open" || item.triggers?.revision === position.triggers?.revision)
-      ? { ...item, ...status, wire: undefined, triggers: status.state === "open" ? status.triggers : null, refund: status.state === "open" ? item.refund : undefined,
+      (status.state !== "open" || (item.triggers?.revision === position.triggers?.revision && item.thesisExit?.state === position.thesisExit?.state))
+      ? { ...item, ...status, wire: undefined, thesisExit: status.state === "open" ? status.thesisExit : null, triggers: status.state === "open" ? status.triggers : null, refund: status.state === "open" ? item.refund : undefined,
         close: status.state === "open" ? item.close : undefined,
         refundSignature: status.state === "refunded" ? signature ?? item.refundSignature : item.refundSignature,
-        closeSignature: status.state === "settled" ? signature ?? item.closeSignature : item.closeSignature,
-        closedByOdds: status.state === "settled" && signature && item.close?.signature === signature
-          ? Boolean(item.close.oddsClose) : item.closedByOdds } : item));
+        closeSignature: status.state === "settled" ? signature ?? item.closeSignature : item.closeSignature } : item));
 }
 
 export async function reservePositionExit(position: LocalPosition, kind: PositionExit, pending: PendingPositionExit) {

@@ -12,6 +12,8 @@ use solana_program::{
 };
 use solana_system_interface::{instruction as system, program::ID as SYSTEM_ID};
 
+mod thesis_exit;
+
 const SCALE: u16 = 10_000;
 const MAX_MARK_AGE: i64 = 30;
 const MAX_TERM: i64 = 7 * 86_400;
@@ -51,6 +53,15 @@ enum Order {
         revision: u64,
         mark: u16,
         observed: i64,
+    },
+    SetThesisExit {
+        commitment: [u8; 32],
+    },
+    ThesisClose {
+        mark: u16,
+        observed: i64,
+        commitment: [u8; 32],
+        evidence: [u8; 32],
     },
 }
 
@@ -177,6 +188,9 @@ pub fn process_instruction(
     } = order
     {
         return set_triggers(program_id, accounts, now, revision, take_profit, stop_loss);
+    }
+    if let Order::SetThesisExit { commitment } = order {
+        return thesis_exit::update(program_id, accounts, now, commitment);
     }
     let mut accounts = accounts.iter();
     let trader = next_account_info(&mut accounts)?;
@@ -361,7 +375,27 @@ pub fn process_instruction(
             save_triggers(trigger, &triggers)?;
             (2, mark, amounts)
         }
-        Order::Open { .. } | Order::SetTriggers { .. } => {
+        Order::ThesisClose {
+            mark,
+            observed,
+            commitment,
+            evidence,
+        } => {
+            require(oracle.is_signer, ProgramError::MissingRequiredSignature)?;
+            let approval = next_account_info(&mut accounts)?;
+            thesis_exit::record_close(
+                program_id,
+                vault,
+                approval,
+                position.expires,
+                now,
+                observed,
+                commitment,
+                evidence,
+            )?;
+            (2, mark, position.settle(mark)?)
+        }
+        Order::Open { .. } | Order::SetTriggers { .. } | Order::SetThesisExit { .. } => {
             return Err(ProgramError::InvalidInstructionData)
         }
     };

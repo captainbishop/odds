@@ -3,8 +3,9 @@
 import { Radio } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { thesisLimit } from "../lib/position-thesis";
-import type { ThesisCloseAlert, ThesisWatch } from "../lib/position-thesis";
+import { revokePositionThesisExit } from "../lib/position-chain";
+import { thesisEvidenceDigest, thesisLimit } from "../lib/position-thesis";
+import type { ThesisAlert, ThesisWatch } from "../lib/position-thesis";
 import { positionThesisToken } from "../lib/wallet-store";
 import type { LocalPosition } from "../lib/wallet-store";
 import { clock } from "./display";
@@ -22,12 +23,12 @@ async function watchRequest(body: object, signal = AbortSignal.timeout(12_000)):
 function watchStatus(watch: ThesisWatch, failed: boolean) {
   if (failed || watch.state === "unavailable") return "Reporting check unavailable";
   if (watch.state === "ended") return "Watch ended";
-  if (watch.state === "waiting") return "Waiting for the first check";
+  if (watch.state === "waiting" || watch.state === "awaiting-open") return "Waiting for the first check";
   return watch.alert ? "Report challenges your thesis" : "No conflicting report found";
 }
 
-export function PositionThesisControl({ position, enabled, children }: {
-  position: LocalPosition; enabled: boolean; children: (control: ReactNode, closeAlert: ThesisCloseAlert | null) => ReactNode;
+export function PositionThesisControl({ position, enabled, onChange, children }: {
+  position: LocalPosition; enabled: boolean; onChange: () => void; children: (control: ReactNode, challenged: boolean) => ReactNode;
 }) {
   const [watch, setWatch] = useState<ThesisWatch | null>(null);
   const [draft, setDraft] = useState<{ text: string; revision: string | null } | null>(null);
@@ -85,9 +86,27 @@ export function PositionThesisControl({ position, enabled, children }: {
     }
   }
 
-  if (!enabled) return children(null, null);
+  async function revoke() {
+    if (active.current) return;
+    active.current = true;
+    setBusy(true);
+    setError("");
+    try { await revokePositionThesisExit(position); }
+    catch (error) { setError(error instanceof Error ? error.message : "Couldn’t revoke the approval."); }
+    finally { active.current = false; setBusy(false); onChange(); }
+  }
+
+  if (!enabled) return children(null, false);
+  const delegated = position.thesisExit?.state === "armed";
   const alert = watch?.alert;
   return <>
+    {delegated && <div className="position-thesis-permission">
+      <span>Odds can close if your thesis changes</span>
+      <button className="text-button" type="button" disabled={busy} onClick={() => void revoke()}>
+        {busy ? "Revoking…" : "Sign to revoke"}
+      </button>
+    </div>}
+    {delegated && error && <p className="fine" role="status">{error}</p>}
     {watch && <section className="position-thesis" aria-label="Thesis watch">
       <div className="position-thesis-head"><Radio size={16} aria-hidden="true"/><strong>{watchStatus(watch, pollFailed)}</strong>
         {watch.checkedAt && <time dateTime={new Date(watch.checkedAt).toISOString()} title="Last checked">{clock(watch.checkedAt)}</time>}
@@ -102,10 +121,10 @@ export function PositionThesisControl({ position, enabled, children }: {
         <details><summary>Settlement rule cited</summary><p>“{alert.rule}”</p></details>
       </>}
     </section>}
-    {children(<button className="text-button position-watch-button" type="button" onClick={() => {
+    {children(delegated ? null : <button className="text-button position-watch-button" type="button" onClick={() => {
       setError("");
       setDraft({ text: watch?.thesis ?? "", revision: watch?.revision ?? null });
-    }}>{watch ? "Edit thesis" : "Watch thesis"}</button>, alert && watch ? { alert, revision: watch.revision } : null)}
+    }}>{watch ? "Edit thesis" : "Watch thesis"}</button>, Boolean(alert))}
     {draft && <PositionReviewDialog heading="Watch thesis" market={{ title: position.title ?? position.terms.id, venue: position.terms.venue }}
       mode="News monitoring" busy={busy} close={() => setDraft(null)}>
       <form className="position-thesis-form" onSubmit={event => { event.preventDefault(); void update("save"); }}>
@@ -122,4 +141,22 @@ export function PositionThesisControl({ position, enabled, children }: {
       </form>
     </PositionReviewDialog>}
   </>;
+}
+
+export function ThesisExitEvidence({ position }: { position: LocalPosition }) {
+  const [article, setArticle] = useState<ThesisAlert | null>(null);
+  const evidence = position.settlement?.thesisExit?.evidence;
+  const token = position.thesisToken;
+  useEffect(() => {
+    if (!evidence || !token) return;
+    const controller = new AbortController();
+    void watchRequest({ action: "read", token }, controller.signal).then(async (watch) => {
+      const alert = watch?.alert;
+      if (alert && await thesisEvidenceDigest(alert) === evidence && !controller.signal.aborted) setArticle(alert);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [evidence, token]);
+  return <span>Closed by Odds · Thesis changed{article && <>{" "}
+    <a className="outbound" href={article.url} target="_blank" rel="noreferrer">{article.title} · {article.source}</a>
+  </>}</span>;
 }

@@ -4,6 +4,7 @@ import {
 } from "@solana/kit";
 import type { Address, Instruction } from "@solana/kit";
 import type { Venue } from "./types";
+import type { ThesisExitTerms } from "./position-thesis";
 
 export const SYSTEM = "11111111111111111111111111111111" as Address;
 const SCALE = 10_000;
@@ -11,6 +12,7 @@ const CLOSE_FEE = 5_000n;
 export const REFUND_DELAY = 60;
 export const POSITION_SIZE = 246n;
 export const TRIGGER_SIZE = 21n;
+export const THESIS_EXIT_SIZE = 73n;
 export const TRIGGER_OFF = SCALE + 1;
 export const QUOTE_WINDOW = 30;
 
@@ -27,14 +29,14 @@ export type PositionTerms = PositionRequest & {
 
 export type PositionQuote = {
   terms: PositionTerms; vault: Address; genesis: string; rent: string; networkFee: string; wire: string;
-  reviewUntil: number; termSeconds: number;
+  reviewUntil: number; termSeconds: number; thesisExit?: ThesisExitTerms;
 };
 export type CloseQuote = {
   vault: Address; genesis: string; mark: number; observed: number; reviewUntil: number;
   blockhash: string; lastValidBlockHeight: string; networkFee: string; wire: string;
 };
 
-export type CloseReviewTerms = Omit<CloseQuote, "wire" | "networkFee">;
+export type ThesisExitApproval = { state: "armed" | "revoked" | "fired"; armed: number; commitment: string; evidence: string };
 
 export type TriggerLevels = { takeProfit: number | null; stopLoss: number | null };
 export type TriggerKind = "takeProfit" | "stopLoss";
@@ -118,9 +120,44 @@ export async function positionTriggerAddress(program: Address, vault: Address) {
   return trigger;
 }
 
-async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, kind: "refund" | "maturity" | "early" | "trigger"): Promise<Instruction> {
+export async function thesisExitAddress(program: Address, vault: Address) {
+  const [approval] = await getProgramDerivedAddress({ programAddress: program, seeds: ["thesis-exit", getAddressEncoder().encode(vault)] });
+  return approval;
+}
+
+function digestBytes(hex: string) {
+  if (!/^[a-f0-9]{64}$/.test(hex)) throw new Error("Invalid thesis commitment.");
+  return Uint8Array.from(hex.match(/../g)!, byte => parseInt(byte, 16));
+}
+
+export async function setThesisExitInstruction(program: Address, trader: Address, vault: Address, commitment: string | null): Promise<Instruction> {
+  const data = new Uint8Array(33);
+  data[0] = 5;
+  if (commitment !== null) data.set(digestBytes(commitment), 1);
+  return { programAddress: program, data, accounts: [
+    { address: trader, role: AccountRole.WRITABLE_SIGNER },
+    { address: vault, role: AccountRole.READONLY },
+    { address: await thesisExitAddress(program, vault), role: AccountRole.WRITABLE },
+    { address: SYSTEM, role: AccountRole.READONLY },
+  ] };
+}
+
+export function oracleThesisExitInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number, commitment: string, evidence: string) {
+  if (!Number.isInteger(mark) || mark < 0 || mark > SCALE || !Number.isSafeInteger(observed) || observed < 1) throw new Error("Invalid oracle close mark.");
+  const data = new Uint8Array(75);
+  const view = new DataView(data.buffer);
+  data[0] = 6;
+  view.setUint16(1, mark, true);
+  view.setBigInt64(3, BigInt(observed), true);
+  data.set(digestBytes(commitment), 11);
+  data.set(digestBytes(evidence), 43);
+  return resolutionInstruction(terms, vault, data, "thesis");
+}
+
+async function resolutionInstruction(terms: PositionTerms, vault: Address, data: Uint8Array, kind: "refund" | "maturity" | "early" | "trigger" | "thesis"): Promise<Instruction> {
   if (vault !== await positionAddress(terms)) throw new Error("The vault does not match the position.");
-  const trigger = kind === "trigger" ? await positionTriggerAddress(terms.program, vault) : null;
+  const trigger = kind === "trigger" ? await positionTriggerAddress(terms.program, vault)
+    : kind === "thesis" ? await thesisExitAddress(terms.program, vault) : null;
   return {
     programAddress: terms.program, data,
     accounts: [
@@ -185,7 +222,7 @@ export async function traderCloseTransaction(terms: PositionTerms, quote: Pick<C
   }, setTransactionMessageFeePayer(terms.trader, createTransactionMessage({ version: 0 }))));
   return compileTransaction(message);
 }
-export async function openingTransaction(terms: PositionTerms) {
+export async function openingTransaction(terms: PositionTerms, commitment?: string) {
   const amounts = openingCollateral(terms.entry, terms.side, terms.contracts);
   const data = new Uint8Array(84);
   const view = new DataView(data.buffer);
@@ -211,5 +248,8 @@ export async function openingTransaction(terms: PositionTerms) {
   const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash({
     blockhash: blockhash(terms.blockhash), lastValidBlockHeight: BigInt(terms.lastValidBlockHeight),
   }, setTransactionMessageFeePayer(terms.trader, createTransactionMessage({ version: 0 }))));
-  return { vault, transaction: compileTransaction(message) };
+  const reviewed = commitment ? appendTransactionMessageInstruction(
+    await setThesisExitInstruction(terms.program, terms.trader, vault, commitment), message,
+  ) : message;
+  return { vault, transaction: compileTransaction(reviewed) };
 }

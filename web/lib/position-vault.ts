@@ -1,6 +1,6 @@
 import { getAddressEncoder, getBase64Encoder } from "@solana/kit";
-import { marketDigest, openingCollateral, positionPriceResult, validTriggerLevels, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE } from "./position-protocol.ts";
-import type { PositionTerms, PositionTriggers } from "./position-protocol.ts";
+import { marketDigest, openingCollateral, positionPriceResult, validTriggerLevels, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
+import type { PositionTerms, PositionTriggers, ThesisExitApproval } from "./position-protocol.ts";
 import type { PositionSettlement } from "./wallet-store.ts";
 
 type VaultAccount = {
@@ -27,6 +27,23 @@ export function verifyPositionTriggers(program: string, account: VaultAccount | 
     throw new Error("The TP/SL state could not be verified.");
   }
   return { ...levels, revision: revision.toString(), armed, fired: fired === 1 ? "takeProfit" : fired === 2 ? "stopLoss" : null };
+}
+
+export function verifyThesisExitApproval(program: string, account: VaultAccount | null): ThesisExitApproval | null {
+  if (!account) return null;
+  const data = getBase64Encoder().encode(account.data[0]);
+  if (account.owner === SYSTEM && data.length === 0) return null;
+  if (account.owner !== program || data.length !== Number(THESIS_EXIT_SIZE)) throw new Error("The thesis exit approval could not be verified.");
+  const view = new DataView(Uint8Array.from(data).buffer);
+  const kind = view.getUint8(0);
+  const armed = Number(view.getBigInt64(1, true));
+  const commitment = data.slice(9, 41);
+  const evidence = data.slice(41, 73);
+  if (!Number.isSafeInteger(armed) || armed <= 0 || kind < 1 || kind > 3 || !commitment.some(Boolean) ||
+      (kind === 3) !== evidence.some(Boolean)) throw new Error("The thesis exit approval could not be verified.");
+  const hex = (bytes: ArrayLike<number>) => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return { state: kind === 1 ? "armed" : kind === 2 ? "revoked" : "fired", armed,
+    commitment: hex(commitment), evidence: hex(evidence) };
 }
 
 function equalBytes(left: Uint8Array, right: ArrayLike<number>) {

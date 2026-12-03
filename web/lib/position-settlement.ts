@@ -5,12 +5,13 @@ import {
 } from "@solana/kit";
 import type { Address, KeyPairSigner } from "@solana/kit";
 import { kalshiDetail, polyDetail } from "./markets.ts";
-import { crossedTrigger, oracleCloseInstruction, oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, QUOTE_WINDOW } from "./position-protocol.ts";
+import { crossedTrigger, oracleCloseInstruction, oracleThesisExitInstruction, oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, thesisExitAddress, QUOTE_WINDOW } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
-import { verifyPositionTriggers, verifyPositionVault } from "./position-vault.ts";
+import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault.ts";
 import { positionReference } from "./review.ts";
 import type { ClosingMark, SettlementRegistry } from "./settlement-registry.ts";
+import type { ThesisRegistry } from "./thesis-registry.ts";
 import type { MarketDetail } from "./types.ts";
 import { broadcastTransfer, rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
 
@@ -55,20 +56,26 @@ async function chainClock(slot?: bigint) {
 type SettlementLog = (entry: { status: string; vault: Address; signature?: string; mark?: number }) => void;
 
 export async function settleLocalPositions(
-  registry: SettlementRegistry, config: Pick<NonNullable<ReturnType<typeof localPositionConfig>>, "program" | "legacyProgram" | "triggers">,
-  oracle: KeyPairSigner, log: SettlementLog,
+  registry: SettlementRegistry, config: Pick<NonNullable<ReturnType<typeof localPositionConfig>>, "program" | "legacyProgram" | "triggers" | "thesisExits">,
+  oracle: KeyPairSigner, log: SettlementLog, theses?: ThesisRegistry,
 ) {
   const [genesis, now] = await Promise.all([verifiedGenesis(), chainClock()]);
   const { program, legacyProgram } = config;
   const before = now + sampleWindow;
   const due = registry.due(genesis, before);
-  const jobs = [...due, ...(config.triggers ? registry.watch(genesis, before) : [])];
+  const jobs = [...due, ...(config.triggers || theses ? registry.watch(genesis, before) : [])];
   if (!jobs.length) return;
   const addresses = jobs.map(({ vault }) => vault);
   const triggerAddresses = await Promise.all(jobs.map(async ({ vault, terms }) =>
     config.triggers && terms.program === program ? positionTriggerAddress(program, vault) : null));
   const sidecars = triggerAddresses.map((trigger) => trigger ? addresses.push(trigger) - 1 : null);
   const { context, value } = await rpc.getMultipleAccounts(addresses, { commitment, encoding: "base64" }).send(rpcOptions());
+  const addressesForTheses: Address[] = [];
+  const approvalAddresses = theses ? await Promise.all(jobs.map(({ vault, terms }) =>
+    terms.program === program ? thesisExitAddress(program, vault) : null)) : [];
+  const approvalIndices = approvalAddresses.map(address => address ? addressesForTheses.push(address) - 1 : null);
+  const approvals = addressesForTheses.length ? (await rpc.getMultipleAccounts(addressesForTheses,
+    { commitment, encoding: "base64", minContextSlot: context.slot }).send(rpcOptions())).value : [];
   const observedAt = await chainClock(context.slot);
 
   await Promise.all(jobs.map(async (job, index) => {
@@ -91,9 +98,15 @@ export async function settleLocalPositions(
       }
       const sidecar = sidecars[index];
       const triggers = sidecar === null ? null : verifyPositionTriggers(program, value[sidecar], terms.side);
+      const approvalIndex = approvalIndices[index];
+      const approval = approvalIndex == null ? null : verifyThesisExitApproval(program, approvals[approvalIndex]);
+      const evidence = phase === "active" && approval?.state === "armed"
+        ? await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) : null;
       if (attempt) {
         const triggered = attempt.triggerRevision !== undefined;
-        if (triggered && (phase !== "active" || triggers?.revision !== attempt.triggerRevision)) {
+        const thesisExit = attempt.thesisEvidence !== undefined;
+        if ((triggered && (phase !== "active" || triggers?.revision !== attempt.triggerRevision)) ||
+            (thesisExit && evidence !== attempt.thesisEvidence)) {
           registry.release(vault, attempt);
           return;
         }
@@ -105,7 +118,7 @@ export async function settleLocalPositions(
             await rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions()) > BigInt(attempt.lastValidBlockHeight)) {
             registry.release(vault, attempt);
           }
-        } else if (!status && phase === (triggered ? "active" : "settling")) {
+        } else if (!status && phase === (triggered || thesisExit ? "active" : "settling")) {
           await broadcastTransfer(attempt.wire, attempt.signature);
         }
         return;
@@ -114,7 +127,7 @@ export async function settleLocalPositions(
       const nearMaturity = observedAt >= terms.expires - sampleWindow;
       const armed = phase === "active" && triggers && !triggers.fired &&
         (triggers.takeProfit !== null || triggers.stopLoss !== null) ? triggers : null;
-      if (!nearMaturity && !armed) return;
+      if (!nearMaturity && !armed && !evidence) return;
       const detail = await (terms.venue === "Kalshi" ? kalshiDetail(terms.id) : polyDetail(terms.id)).catch(() => null);
       const current = await chainClock();
       const sample = observePositionMark(terms, detail, current, Date.now());
@@ -133,22 +146,29 @@ export async function settleLocalPositions(
       const currentPhase = positionPhase(terms.expires, current);
       const triggerRevision = armed && sample && currentPhase === "active" && sample.observed > armed.armed &&
         crossedTrigger(terms.side, armed, sample.mark) ? armed.revision : undefined;
-      if (triggerRevision !== undefined) mark = sample;
-      const requiredPhase = triggerRevision !== undefined ? "active" : "settling";
+      const thesisEvidence = triggerRevision === undefined && approval && evidence && sample && currentPhase === "active" &&
+        sample.observed > approval.armed ? evidence : undefined;
+      if (triggerRevision !== undefined || thesisEvidence) mark = sample;
+      const requiredPhase = triggerRevision !== undefined || thesisEvidence ? "active" : "settling";
       if (!mark || !fresh(mark, current) || currentPhase !== requiredPhase) return;
 
       const [instruction, latest] = await Promise.all([
         triggerRevision !== undefined ? oracleTriggerCloseInstruction(terms, vault, mark.mark, mark.observed, triggerRevision)
-          : oracleCloseInstruction(terms, vault, mark.mark, mark.observed),
+          : thesisEvidence && approval ? oracleThesisExitInstruction(terms, vault, mark.mark, mark.observed, approval.commitment, thesisEvidence)
+            : oracleCloseInstruction(terms, vault, mark.mark, mark.observed),
         rpc.getLatestBlockhash({ commitment }).send(rpcOptions()),
       ]);
       const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
         setTransactionMessageFeePayerSigner(oracle, createTransactionMessage({ version: 0 }))));
       const signed = await signTransactionMessageWithSigners(message);
       const reserved = { ...mark, signature: getSignatureFromTransaction(signed), wire: getBase64EncodedWireTransaction(signed),
-        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision };
+        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision, thesisEvidence };
       const sendAt = await chainClock();
       if (positionPhase(terms.expires, sendAt) !== requiredPhase || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;
+      if (thesisEvidence && approval && await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== thesisEvidence) {
+        registry.release(vault, reserved);
+        return;
+      }
       await broadcastTransfer(reserved.wire, reserved.signature);
       log({ status: "submitted", vault, mark: mark.mark, signature: reserved.signature });
     } catch {

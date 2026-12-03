@@ -9,6 +9,7 @@ export type SettlementAttempt = ClosingMark & {
   wire: Base64EncodedWireTransaction;
   lastValidBlockHeight: string;
   triggerRevision?: string;
+  thesisEvidence?: string;
 };
 export type RegisteredPosition = { vault: Address; genesis: string; terms: PositionTerms };
 type DuePosition = RegisteredPosition & { sample: ClosingMark | null; attempt: SettlementAttempt | null };
@@ -66,7 +67,7 @@ export function settlementRegistry(path: string) {
         .run(vault, sample.sourceTime);
     },
     reserve(vault: Address, attempt: SettlementAttempt) {
-      if (attempt.triggerRevision !== undefined) {
+      if (attempt.triggerRevision !== undefined || attempt.thesisEvidence !== undefined) {
         return db.prepare("UPDATE positions SET attempt = ? WHERE vault = ? AND attempt IS NULL")
           .run(JSON.stringify(attempt), vault).changes === 1;
       }

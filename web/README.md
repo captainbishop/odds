@@ -46,6 +46,8 @@ Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1` for the app and worker once the configured P
 
 Run `npm run watch:local` alongside the web app to enable thesis checks while Localnet positions are open, including when the browser is closed. The watcher uses the same SQLite path and the configured Qwen provider. The database holds the saved thesis and its latest alert. The browser retains the key that can open or edit that watch.
 
+Set `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` for the web app and settlement worker after upgrading the Localnet Position program to support thesis approvals. Run both workers so Odds can evaluate reporting and submit eligible exits. Each opening signature fixes the market, position and thesis it authorizes.
+
 ## Checks
 
 ```sh

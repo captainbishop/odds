@@ -5,18 +5,20 @@ import {
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from "@solana/kit";
 import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmounts, positionPhase, positionTriggerAddress,
-  refundInstruction, setTriggersInstruction, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, TRIGGER_SIZE } from "./position-protocol";
-import { verifyPositionTriggers, verifyPositionVault } from "./position-vault";
+  refundInstruction, setThesisExitInstruction, setTriggersInstruction, thesisExitAddress, traderCloseTransaction,
+  POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE, TRIGGER_SIZE } from "./position-protocol";
+import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault";
 import type { CloseQuote, PositionQuote, PositionRequest, TriggerLevels } from "./position-protocol";
+import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
 import { broadcastTransfer, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
-import { thesisCloseReference } from "./position-thesis";
-import type { ThesisCloseAlert } from "./position-thesis";
-import { positionThesisToken, readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
-import type { LocalPosition, PendingPositionExit, PositionExit, PositionStatus } from "./wallet-store";
+import { readWallet, recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
+import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store";
 
 const program = process.env.NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM;
 const legacyProgram = process.env.NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM;
 export const localPositionsEnabled = Boolean(localWallet && program && isAddress(program));
+export const localThesisExitsEnabled = localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS === "1";
+
 export function positionSupportsTriggers(position: LocalPosition) {
   return localPositionsEnabled && process.env.NEXT_PUBLIC_ODDS_LOCAL_TPSL === "1" && position.terms.program === program;
 }
@@ -34,18 +36,19 @@ export async function localTrader() {
   return keyPair ? createSignerFromKeyPair(keyPair) : null;
 }
 
-export async function requestLocalQuote(request: PositionRequest) {
+export async function requestLocalQuote(request: PositionRequest & { thesis?: string }) {
   const response = await fetch("/api/local-position", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request), signal: AbortSignal.timeout(16_000) });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) throw new Error(payload?.error ?? "The Localnet position service is unavailable.");
   const quote = payload as PositionQuote;
   if (!keysOfRequest.every((key) => quote.terms?.[key] === request[key])) throw new Error("The quote does not match your draft.");
+  if (quote.thesisExit?.thesis !== request.thesis) throw new Error("The quote does not match your thesis exit preference.");
   await verifiedOpening(quote);
   return quote;
 }
 
-async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds }: PositionQuote) {
+async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds, thesisExit }: PositionQuote) {
   if (!localPositionsEnabled || terms.program !== program || new Set([terms.trader, terms.maker, terms.protector, terms.oracle]).size !== 4) {
     throw new Error("Localnet returned unexpected position accounts.");
   }
@@ -54,7 +57,12 @@ async function verifiedOpening({ terms, vault, wire, reviewUntil, termSeconds }:
       terms.expires - terms.observed < termSeconds || terms.expires - terms.observed > termSeconds + QUOTE_WINDOW) {
     throw new Error("Localnet returned invalid quote times.");
   }
-  const expected = await openingTransaction(terms);
+  if (thesisExit && (!localThesisExitsEnabled || typeof thesisExit.thesis !== "string" || !thesisExit.thesis.trim() || thesisExit.thesis.length > thesisLimit ||
+      !/^[a-f0-9]{64}$/.test(thesisExit.token) || !/^[a-f0-9-]{36}$/.test(thesisExit.revision) || !/^\d{1,15}$/.test(thesisExit.rent))) {
+    throw new Error("The thesis exit approval could not be verified.");
+  }
+  const commitment = thesisExit && await thesisExitCommitment(await thesisTokenId(thesisExit.token), thesisExit.revision, thesisExit.thesis);
+  const expected = await openingTransaction(terms, commitment);
   const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
   if (expected.vault !== vault || !equal(expected.transaction.messageBytes, transaction.messageBytes) || transaction.signatures[terms.trader] ||
       ![terms.maker, terms.protector, terms.oracle].every((address) => transaction.signatures[address])) {
@@ -70,28 +78,30 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
   if (!signer || signer.address !== terms.trader || genesis !== quote.genesis) throw new Error("The wallet or Localnet changed. Review again.");
   const lastValidBlockHeight = BigInt(terms.lastValidBlockHeight);
   const encoded = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
-  const [height, balance, networkFee, rent, slot] = await Promise.all([
+  const [height, balance, networkFee, rent, slot, exitRent] = await Promise.all([
     rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
     rpc.getFeeForMessage(encoded, { commitment: "confirmed" }).send(rpcOptions()),
     rpc.getMinimumBalanceForRentExemption(POSITION_SIZE).send(rpcOptions()),
     rpc.getSlot({ commitment: "confirmed" }).send(rpcOptions()),
+    quote.thesisExit ? rpc.getMinimumBalanceForRentExemption(THESIS_EXIT_SIZE).send(rpcOptions()) : 0n,
   ]);
   const blockTime = await rpc.getBlockTime(slot).send(rpcOptions());
   if (height >= lastValidBlockHeight || lastValidBlockHeight - height > 180n || Date.now() >= quote.reviewUntil ||
       blockTime === null || Number(blockTime) >= terms.observed + QUOTE_WINDOW - 2 || Number(blockTime) >= terms.expires) {
     throw new Error("The venue quote expired. Review a fresh quote.");
   }
-  if (networkFee.value === null || networkFee.value !== BigInt(quote.networkFee) || rent !== BigInt(quote.rent)) {
+  if (networkFee.value === null || networkFee.value !== BigInt(quote.networkFee) || rent !== BigInt(quote.rent) ||
+      exitRent !== BigInt(quote.thesisExit?.rent ?? "0")) {
     throw new Error("The network costs changed. Review a fresh quote.");
   }
-  if (balance.value < openingCollateral(terms.entry, terms.side, terms.contracts).trader + networkFee.value + rent) {
+  if (balance.value < openingCollateral(terms.entry, terms.side, terms.contracts).trader + networkFee.value + rent + exitRent) {
     throw new Error("Your test SOL balance changed. Review again.");
   }
   const signed = await partiallySignTransaction([signer.keyPair], transaction);
   assertIsFullySignedTransaction(signed);
   return { terms, vault: quote.vault, genesis, lastValidBlockHeight, reviewUntil: quote.reviewUntil, signature: getSignatureFromTransaction(signed),
-    wire: getBase64EncodedWireTransaction(signed), state: "pending" };
+    wire: getBase64EncodedWireTransaction(signed), state: "pending", thesisToken: quote.thesisExit?.token };
 }
 
 async function verifyPositionExit(position: LocalPosition, kind: PositionExit) {
@@ -173,27 +183,8 @@ export async function preparePositionClose(position: LocalPosition) {
 
 export type PositionCloseReview = Awaited<ReturnType<typeof preparePositionClose>>;
 
-async function submitSignedPositionExit(position: LocalPosition, attempt: PendingPositionExit, token?: string) {
-  if (!attempt.oddsClose) return broadcastTransfer(attempt.wire, attempt.signature);
-  const { quote, thesis } = attempt.oddsClose;
-  if (Date.now() >= quote.reviewUntil) throw new Error("The close quote expired. Review a fresh price.");
-  const watchToken = token ?? await positionThesisToken(position);
-  if (!watchToken) throw new Error("The thesis watch is unavailable.");
-  const response = await fetch("/api/local-position/close/submit", {
-    method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-    body: JSON.stringify({ position: { terms: position.terms, vault: position.vault, genesis: position.genesis },
-      quote, thesis: { ...thesis, token: watchToken }, wire: attempt.wire }),
-    signal: AbortSignal.timeout(16_000),
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(result?.error ?? "Odds couldn’t confirm submission. Check the position before retrying.");
-  if (result?.signature !== attempt.signature) throw new Error("The close submission returned an unexpected signature.");
-}
-
-export async function submitPositionClose(position: LocalPosition, review: PositionCloseReview, thesisAlert?: ThesisCloseAlert) {
+export async function submitPositionClose(position: LocalPosition, review: PositionCloseReview) {
   const { quote } = review;
-  const token = thesisAlert ? await positionThesisToken(position) : undefined;
-  if (thesisAlert && !token) throw new Error("The thesis watch is unavailable.");
   const [{ signer, chainTime }, transaction, height, { value: balance }] = await Promise.all([
     verifyPositionExit(position, "close"), verifiedClose(position, quote), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(position.terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
@@ -208,12 +199,10 @@ export async function submitPositionClose(position: LocalPosition, review: Posit
   if (Date.now() >= quote.reviewUntil) throw new Error("The close quote expired. Review a fresh price.");
   const signed = await partiallySignTransaction([signer.keyPair], transaction);
   assertIsFullySignedTransaction(signed);
-  const { wire: _wire, networkFee: _networkFee, ...reviewTerms } = quote;
-  const oddsClose = thesisAlert && { quote: reviewTerms, thesis: await thesisCloseReference(thesisAlert) };
   const attempt = { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed),
-    genesis: quote.genesis, lastValidBlockHeight: BigInt(quote.lastValidBlockHeight), observed: quote.observed, oddsClose };
+    genesis: quote.genesis, lastValidBlockHeight: BigInt(quote.lastValidBlockHeight), observed: quote.observed };
   if (!await reservePositionExit(position, "close", attempt)) throw new Error("Another exit was already submitted. Refresh the position.");
-  return submitSignedPositionExit(position, attempt, token);
+  return broadcastTransfer(attempt.wire, attempt.signature);
 }
 
 export async function resendPositionExit(position: LocalPosition, kind: PositionExit) {
@@ -222,7 +211,7 @@ export async function resendPositionExit(position: LocalPosition, kind: Position
   const status = await localPositionStatus(position);
   if (status.state !== "open" || (attempt.observed !== undefined && (status.chainTime == null ||
       status.chainTime - attempt.observed >= QUOTE_WINDOW - 2))) return;
-  return submitSignedPositionExit(position, attempt);
+  return broadcastTransfer(attempt.wire, attempt.signature);
 }
 
 async function activeTriggerPosition(position: LocalPosition, revision: string) {
@@ -296,12 +285,34 @@ export async function submitPositionTriggers(position: LocalPosition, review: Po
     : "Couldn’t confirm the change. Check the latest levels before trying again.");
 }
 
+export async function revokePositionThesisExit(position: LocalPosition) {
+  const [{ signer }, status, latest] = await Promise.all([
+    verifyPositionExit(position, "close"), localPositionStatus(position),
+    rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
+  ]);
+  if (status.thesisExit?.state !== "armed") throw new Error("There is no active thesis exit approval.");
+  const instruction = await setThesisExitInstruction(position.terms.program, signer.address, position.vault, null);
+  const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
+    setTransactionMessageFeePayerSigner(signer, createTransactionMessage({ version: 0 }))));
+  const signed = await signTransactionMessageWithSigners(message);
+  const signature = getSignatureFromTransaction(signed);
+  await broadcastTransfer(getBase64EncodedWireTransaction(signed), signature);
+  for (let check = 0; check < 8; check++) {
+    const result = await transferStatus({ signature, genesis: position.genesis, lastValidBlockHeight: latest.value.lastValidBlockHeight });
+    if (result === "confirmed") return;
+    if (result !== "pending") break;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  }
+  throw new Error("Revocation has not confirmed. Refresh your position.");
+}
+
 export async function refreshLocalPosition(position: LocalPosition) {
   const { chainTime, ...status } = await localPositionStatus(position);
   const kind = position.close ? "close" : "refund";
   const attempt = position[kind];
   const outcome = attempt && await transferStatus(attempt).catch(() => null);
-  if (status.state !== position.state || status.settlement || status.triggers?.revision !== position.triggers?.revision) {
+  if (status.state !== position.state || status.settlement || status.triggers?.revision !== position.triggers?.revision ||
+      status.thesisExit?.state !== position.thesisExit?.state) {
     const matched = kind === "close" ? status.state === "settled" : status.state === "refunded";
     await recordPositionState(position, status, matched && outcome === "confirmed" ? attempt?.signature : undefined);
   } else if (attempt && (outcome === "failed" || outcome === "expired" || outcome === "old-network" ||
@@ -317,9 +328,14 @@ async function readLocalPositionStatus(position: LocalPosition): Promise<LocalCh
   const { terms } = position;
   if (await verifiedGenesis() !== position.genesis) return { state: "old-network", triggerLamports: 0n };
   const triggerAddress = positionSupportsTriggers(position) ? await positionTriggerAddress(terms.program, position.vault) : null;
-  const { context, value: [value, triggerAccount] } = await rpc.getMultipleAccounts(
-    triggerAddress ? [position.vault, triggerAddress] : [position.vault], { commitment: "confirmed", encoding: "base64" },
+  const approvalAddress = localThesisExitsEnabled && position.thesisToken && terms.program === program
+    ? await thesisExitAddress(terms.program, position.vault) : null;
+  const { context, value: accounts } = await rpc.getMultipleAccounts(
+    [position.vault, ...(triggerAddress ? [triggerAddress] : []), ...(approvalAddress ? [approvalAddress] : [])],
+    { commitment: "confirmed", encoding: "base64" },
   ).send(rpcOptions());
+  const [value, triggerAccount] = accounts;
+  const thesisExit = approvalAddress ? verifyThesisExitApproval(terms.program, accounts.at(-1) ?? null) : undefined;
   if (!value) {
     if (position.state !== "pending") throw new Error("The verified position vault is unavailable.");
     const status = await transferStatus(position);
@@ -327,10 +343,10 @@ async function readLocalPositionStatus(position: LocalPosition): Promise<LocalCh
   }
   const positionState = await verifyPositionVault(terms, value);
   const triggers = triggerAddress ? verifyPositionTriggers(terms.program, triggerAccount ?? null, terms.side) : undefined;
-  const triggerLamports = triggerAccount?.lamports ?? 0n;
+  const triggerLamports = triggerAddress ? triggerAccount?.lamports ?? 0n : 0n;
   if (positionState.state === "open") {
     const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions()).catch(() => null);
-    return { state: "open", chainTime: blockTime === null ? null : Number(blockTime), triggers, triggerLamports };
+    return { state: "open", chainTime: blockTime === null ? null : Number(blockTime), triggers, thesisExit, triggerLamports };
   }
   if (triggers?.fired) {
     if (positionState.state !== "settled" || crossedTrigger(terms.side, triggers, positionState.settlement.mark) !== triggers.fired) {
@@ -340,7 +356,11 @@ async function readLocalPositionStatus(position: LocalPosition): Promise<LocalCh
     if (mark === null || !triggerAddress) throw new Error("The trigger receipt could not be verified.");
     positionState.settlement.trigger = { kind: triggers.fired, mark, address: triggerAddress };
   }
-  return { ...positionState, triggers: null, triggerLamports };
+  if (thesisExit?.state === "fired") {
+    if (positionState.state !== "settled" || !approvalAddress) throw new Error("The thesis exit receipt could not be verified.");
+    positionState.settlement.thesisExit = { evidence: thesisExit.evidence, address: approvalAddress };
+  }
+  return { ...positionState, triggers: null, thesisExit: null, triggerLamports };
 }
 
 export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus & { chainTime?: number | null }> {

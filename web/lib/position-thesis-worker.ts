@@ -27,8 +27,16 @@ export async function checkPositionTheses(registry: ThesisRegistry) {
     const { terms } = watch.position;
     const account = accounts.value[index];
     try {
+      if (watch.state === "awaiting-open" && !account && now - watch.startedAt < 90_000) {
+        registry.record(watch, now, null);
+        return;
+      }
       if (terms.expires <= Number(chainTime) || !account || (await verifyPositionVault(terms, account)).state !== "open") {
         registry.record(watch, now, ended);
+        return;
+      }
+      if (watch.state === "awaiting-open") {
+        registry.activate(watch, now);
         return;
       }
       const [detail, sources] = await Promise.all([

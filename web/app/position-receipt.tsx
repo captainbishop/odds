@@ -12,7 +12,7 @@ import type { LocalPosition, PositionState } from "../lib/wallet-store";
 import { cents, clock, count } from "./display";
 import { PositionExitControl } from "./position-exit";
 import { PositionTriggerControl } from "./position-triggers";
-import { PositionThesisControl } from "./position-thesis";
+import { PositionThesisControl, ThesisExitEvidence } from "./position-thesis";
 
 export const positionStatusLabels: Record<PositionState, string> = {
   pending: "Confirming", open: "Open", settled: "Settled", refunded: "Refunded",
@@ -38,8 +38,8 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
         if (!alive) return;
         setRecords(saved);
         setLoaded(true);
-        if (saved.some(({ state, refund, close, triggers }) => state === "pending" || refund || close ||
-          (state === "open" && triggers && (triggers.takeProfit !== null || triggers.stopLoss !== null)))) interval = 2_500;
+        if (saved.some(({ state, refund, close, triggers, thesisExit }) => state === "pending" || refund || close ||
+          (state === "open" && (thesisExit?.state === "armed" || (triggers && (triggers.takeProfit !== null || triggers.stopLoss !== null)))))) interval = 2_500;
         const results = await Promise.allSettled(saved.filter(({ state, settlement }) => state === "pending" || state === "open" ||
           (!settlement && (state === "settled" || state === "refunded"))).map(async (position) => {
           return [position.signature, await refreshLocalPosition(position)] as const;
@@ -113,27 +113,27 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
               {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>}
         </div>
       </>}
-      {state === "settled" && settlement && <div><dt>{settlement.trigger ? "Closing mark" : "Settlement mark"}</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
+      {state === "settled" && settlement && <div><dt>{settlement.trigger || settlement.thesisExit ? "Closing mark" : "Settlement mark"}</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
       {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
         <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>
     <div className="position-footer">
-      {state === "settled" && position.closedByOdds && <span>Closed by Odds with your approval</span>}
+      {settlement?.thesisExit && <ThesisExitEvidence position={position}/>}
       {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
       {state === "settled" && settlement && <span>Protection paid <strong>{testSol(risk.reserve - settlement.protectionReturned)}</strong></span>}
       {state === "open" && remaining !== null && <span>{remaining === 0 ? "Term ended" : <>
         Term left <strong>{remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " sec"}</strong>
       </>}</span>}
     </div>
-    {state === "open" && exitKind && onChange && <PositionThesisControl position={position}
+    {state === "open" && exitKind && onChange && <PositionThesisControl position={position} onChange={onChange}
       enabled={phase === "active" && !position.close && !position.refund}>
-      {(thesis, closeAlert) => <div className="position-actions">
+      {(thesis, challenged) => <div className="position-actions">
         <div className="position-tools">
           {phase === "active" && !position.close && !position.refund && positionSupportsTriggers(position) &&
             <PositionTriggerControl position={position} mark={isLive ? Math.round(reference.price * 10_000) : null} onChange={onChange}/>}
           {thesis}
         </div>
-        <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeAlert={closeAlert}/>
+        <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeLabel={challenged ? "Review exit" : undefined}/>
       </div>}
     </PositionThesisControl>}
     {state === "open" && <section className="position-risk" aria-label="Funded protection">
@@ -158,6 +158,10 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         {position.refundSignature && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature}</code></dd></div>}
         {position.closeSignature && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature}</code></dd></div>}
         <div><dt>Vault</dt><dd><code>{position.vault}</code></dd></div>
+        {settlement?.thesisExit && <>
+          <div><dt>Thesis exit approval</dt><dd><code>{settlement.thesisExit.address}</code></dd></div>
+          <div><dt>Evidence digest</dt><dd><code>{settlement.thesisExit.evidence}</code></dd></div>
+        </>}
         {settlement?.trigger && <div><dt>TP/SL account</dt><dd><code>{settlement.trigger.address}</code></dd></div>}</dl>
     </details>
     {children}
