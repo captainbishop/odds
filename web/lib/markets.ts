@@ -19,6 +19,7 @@ type KalshiMarket = {
   title: string;
   event_ticker: string;
   status: string;
+  result?: string;
   yes_sub_title?: string;
   last_price_dollars?: string;
   volume_24h_fp?: string;
@@ -46,6 +47,7 @@ type PolyMarket = {
   active: boolean;
   closed: boolean;
   acceptingOrders?: boolean;
+  umaResolutionStatus?: string;
 };
 
 type PolyEvent = { slug: string; title?: string; icon?: string; image?: string; closed?: boolean; volume24hr?: number; tags?: { slug: string }[]; markets?: PolyMarket[] };
@@ -443,6 +445,8 @@ export async function kalshiDetail(id: string): Promise<MarketDetail | null> {
     resolutionSources: valueOr(sources, []),
     book: valueOr(book, null),
     history: valueOr(history, []),
+    marketClosed: !active(market) || ["closed", "determined", "finalized", "settled"].includes(raw.status),
+    venueResult: raw.status === "finalized" && raw.result === "yes" ? 1 : raw.status === "finalized" && raw.result === "no" ? 0 : undefined,
   };
 }
 
@@ -475,11 +479,15 @@ export async function polyDetail(id: string): Promise<MarketDetail | null> {
       clob + "/prices-history?interval=1d&fidelity=30&market=" + token, historyTtl,
     ).then(({ value }) => value.history.flatMap(({ t, p }) => point(t, p)).sort((a, b) => a.time - b.time)),
   ]);
+  const [primary, complement] = asStrings(raw.outcomePrices).map(probability);
   return {
     market,
     rules: raw.description ?? "",
     resolutionSources: normalizeSources([{ name: "Polymarket’s named source", url: raw.resolutionSource ?? "" }]),
     book: valueOr(book, null),
     history: valueOr(history, []),
+    marketClosed: raw.closed || !active(market),
+    venueResult: raw.closed && raw.umaResolutionStatus === "resolved" && (primary === 0 || primary === 1) && complement === 1 - primary
+      ? primary : undefined,
   };
 }

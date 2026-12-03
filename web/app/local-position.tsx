@@ -5,7 +5,7 @@ import { localPositionStatus, localTrader, requestLocalQuote, signLocalPosition 
 import { openingCollateral } from "../lib/position-protocol";
 import type { PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
-import { referenceMark } from "../lib/review";
+import { positionReference } from "../lib/review";
 import { broadcastTransfer } from "../lib/wallet-chain";
 import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
 import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
@@ -25,7 +25,7 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const { records, setRecords, statusError } = usePositionReceipts(true, refresh);
+  const { records, setRecords, checks, statusError } = usePositionReceipts(true, refresh);
   const active = quote && quote.terms.venue === detail.market.venue && quote.terms.id === detail.market.id &&
     quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts ? quote : null;
   const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts);
@@ -34,7 +34,6 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
   const openPositions = positions.filter(({ state }) => state === "pending" || state === "open");
   const history = positions.filter(({ state }) => state !== "pending" && state !== "open");
-  const mark = now ? referenceMark(book, now) : null;
 
   useEffect(() => {
     if (submitted.current && positionsPanel.current && records.some(({ signature }) => signature === submitted.current)) {
@@ -108,7 +107,8 @@ export function LocalPosition({ detail, book, side, contracts, canQuote, now }: 
       <h3 id={positionsHeading}>Your positions</h3>
       {statusError && <p role="status" className="fine">Couldn’t refresh position status.</p>}
       {openPositions.map((position) => <PositionReceipt position={position}
-        mark={position.terms.rulesVersion === detail.rulesVersion ? mark : null} key={position.signature}>
+        reference={positionReference(position.terms, { ...detail, book }, now)}
+        checkedAt={checks[position.signature]} key={position.signature}>
         {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}
           onClick={() => run(async () => {
             if (position.wire && (await localPositionStatus(position)).state === "pending") await broadcastTransfer(position.wire, position.signature);

@@ -714,9 +714,21 @@ dialog::backdrop { background: #1d293384; }
 .position-metrics dt, .position-proof dt { color: var(--muted); font-size: 12px; }
 .position-metrics dd { margin: 3px 0 0; font-weight: 700; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .position-metrics small { color: var(--muted); font-size: 11px; font-weight: 550; white-space: nowrap; }
+.position-metrics .position-missing { color: var(--muted); font-size: 13px; font-weight: 550; }
+.position-metrics .position-mark-time { display: block; margin-top: 2px; }
+.position-metrics a:hover { text-decoration: underline; }
+.position-status:is([data-state="settling"], [data-state="refundable"]) { color: var(--link); }
 .position-footer { gap: 5px 18px; font-size: 12px; }
 .position-footer:empty { display: none; }
 .position-footer strong, .position-footer time { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.position-risk { display: grid; gap: 9px; padding-block: 11px 0; border-top: 1px solid var(--line); }
+.position-risk-head { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 14px; }
+.position-risk-head svg { color: var(--link); }
+.position-risk-head small { margin-inline-start: auto; color: var(--muted); font-size: 11px; }
+.position-risk-levels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 0; }
+.position-risk-levels dt { color: var(--muted); font-size: 12px; }
+.position-risk-levels dd { margin: 2px 0 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.position-risk > .fine { font-size: 12px; }
 .position-proof summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; cursor: pointer; color: var(--muted); font-size: 12px; }
 .position-proof summary::-webkit-details-marker { display: none; }
 .position-proof[open] svg { transform: rotate(180deg); }

@@ -78,6 +78,8 @@ export type MarketDetail = {
   resolutionSources: { name: string; url: string }[];
   book: { bids: Level[]; asks: Level[]; fetchedAt: string; publishedAt: string | null } | null;
   history: Point[];
+  marketClosed?: boolean;
+  venueResult?: 0 | 1;
 };
 
 export const marketKey = ({ venue, id }: Pick<Market, "venue" | "id">) => venue + ":" + id;

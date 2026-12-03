@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { PositionDraft } from "../lib/position-intent";
 import { localnetReviewLink } from "../lib/position-intent";
 import { localPositionsEnabled } from "../lib/position-chain";
-import { openingCollateral } from "../lib/position-protocol";
+import { openingCollateral, positionProtection } from "../lib/position-protocol";
 import { reviewDepth } from "../lib/review";
 import type { MarketDetail } from "../lib/types";
 import { cents, clock } from "./display";
@@ -42,6 +42,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const entry = exposure?.status === "ready" ? Math.round(exposure.average * 10_000) : null;
   const terms = side && detail.rules && entry !== null && entry > 0 && entry < 10_000
     ? openingCollateral(entry, side, contracts) : null;
+  const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts }) : null;
   const priceLoss = terms ? terms.trader - terms.closeFee + terms.protection : 0n;
   const traderShare = terms ? Number(terms.trader - terms.closeFee) / Number(priceLoss) : 0;
   const adverse = side === "up" ? "0¢" : "100¢";
@@ -81,8 +82,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
 
     <section className="perp-protection" aria-label="Protection estimate">
       <div className="perp-protection-head"><h3><ShieldCheck size={17} aria-hidden="true"/> Funded protection</h3><span>{localPositionsEnabled ? "Quote required" : "Test SOL estimate"}</span></div>
-      {terms ? <>
-        <p className="fine">Coverage for a move to {adverse} at close.</p>
+      {terms && risk ? <>
+        <p className="fine">Reserve kicks in at {side === "up" ? "≤" : "≥"} {cents(risk.firstCoveredMark / 10_000)} and covers the move to {adverse} at settlement.</p>
         <div className="perp-split" aria-hidden="true"><span style={{ width: `${traderShare * 100}%` }}/></div>
         <dl className="perp-deposits">
           <div><dt>Your margin for price loss</dt><dd>{testSol(terms.trader - terms.closeFee)}</dd></div>

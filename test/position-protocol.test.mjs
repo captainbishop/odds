@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { marketDigest, openingCollateral } from "../web/lib/position-protocol.ts";
+import * as positionProtocol from "../web/lib/position-protocol.ts";
+
+const { marketDigest, openingCollateral } = positionProtocol;
 
 test("long and short deposits fund the adverse boundary and reserve the close fee", () => {
   assert.deepEqual(openingCollateral(4000, "up", 10), { trader: 25000n, protection: 20000n, maker: 60000n, closeFee: 5000n });
@@ -16,4 +18,34 @@ test("a vault market digest commits to the venue, identifier, outcome and rules"
   for (const change of [{ venue: "Polymarket" }, { id: "KXFEDDECISION-FEB" }, { outcome: "No" }, { rulesVersion: "b".repeat(64) }]) {
     assert.notDeepEqual(key, await marketDigest({ ...market, ...change }));
   }
+});
+
+test("Sacramento's reserve starts below the loss its own price margin can cover", () => {
+  const position = { entry: 100, side: "up", contracts: 50 };
+  assert.deepEqual(positionProtocol.positionProtection(position), {
+    priceMargin: 2500n, reserve: 2500n, firstCoveredMark: 49, adverseMark: 0,
+  });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 50), { pnl: -2500n, reserveUsed: 0n });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 49), { pnl: -2550n, reserveUsed: 50n });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 0), { pnl: -5000n, reserveUsed: 2500n });
+});
+
+test("a short uses protection on rising prices and exact whole ticks", () => {
+  const position = { entry: 4001, side: "down", contracts: 3 };
+  assert.deepEqual(positionProtocol.positionProtection(position), {
+    priceMargin: 8998n, reserve: 8999n, firstCoveredMark: 7001, adverseMark: 10000,
+  });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 4000), { pnl: 3n, reserveUsed: 0n });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 7000), { pnl: -8997n, reserveUsed: 0n });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 7001), { pnl: -9000n, reserveUsed: 2n });
+  assert.deepEqual(positionProtocol.positionPriceResult(position, 10000), { pnl: -17997n, reserveUsed: 8999n });
+});
+
+test("only the chain clock can advance an open vault through settlement and refund", () => {
+  const expires = 1796231766;
+  assert.equal(positionProtocol.positionPhase(expires, null), "unknown");
+  assert.equal(positionProtocol.positionPhase(expires, expires - 1), "active");
+  assert.equal(positionProtocol.positionPhase(expires, expires), "settling");
+  assert.equal(positionProtocol.positionPhase(expires, expires + 59), "settling");
+  assert.equal(positionProtocol.positionPhase(expires, expires + 60), "refundable");
 });

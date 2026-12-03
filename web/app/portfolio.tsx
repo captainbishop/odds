@@ -8,7 +8,7 @@ import {
 } from "../lib/portfolio";
 import type { KalshiConnection, PortfolioPage, PortfolioRow, PortfolioView } from "../lib/portfolio";
 import type { MarketDetail, Venue } from "../lib/types";
-import { referenceMark } from "../lib/review";
+import { positionReference } from "../lib/review";
 import { cents, clock, count } from "./display";
 import type { Selection } from "./market-workspace";
 import { KalshiKeyImport, PolymarketOrderAccess } from "./venue-account-connect";
@@ -34,8 +34,8 @@ function openMarket(event: MouseEvent<HTMLAnchorElement>, selection: Selection, 
   onOpen(selection);
 }
 
-function OddsPositionItem({ position, view, now, onOpen, href }: MarketNavigation & {
-  position: LocalPosition; view: PortfolioView; now: number;
+function OddsPositionItem({ position, view, now, checkedAt, onOpen, href }: MarketNavigation & {
+  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null;
 }) {
   const { state, terms } = position;
   const selection = { venue: terms.venue, id: terms.id };
@@ -44,10 +44,8 @@ function OddsPositionItem({ position, view, now, onOpen, href }: MarketNavigatio
   </a></h3>;
   const url = view === "positions" && state === "open" ? "/api/market?" + new URLSearchParams(selection) : null;
   const result = useRemote<MarketDetail>(url, 12_000);
-  const detail = result.value;
-  const mark = !result.error && now && detail?.market.id === terms.id && detail.market.venue === terms.venue &&
-    detail.market.outcome === terms.outcome && detail.rulesVersion === terms.rulesVersion ? referenceMark(detail.book, now) : null;
-  if (view !== "activity") return <PositionReceipt position={position} mark={mark} market={market}/>;
+  const reference = positionReference(terms, result.error ? null : result.value, now);
+  if (view !== "activity") return <PositionReceipt position={position} reference={reference} checkedAt={checkedAt} market={market}/>;
 
   const event = state === "open" ? "Position opened" : state === "settled" ? "Position settled"
     : state === "refunded" ? "Margin refunded" : positionStatusLabels[state];
@@ -247,7 +245,8 @@ export function Portfolio({ wallet, setWallet, back, onOpen, href, ask, children
       </div>}
       <section className="portfolio-results" aria-label={tabs[view]}>
         {showOdds && positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh Odds position status.</p>}
-        {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now} onOpen={onOpen} href={href}/>)}
+        {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now}
+          checkedAt={positionReceipts.checks[position.signature]} onOpen={onOpen} href={href}/>)}
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}
         {loading && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
         {empty && <p className="empty">{view === "activity" ? "No activity yet." : view === "closed" ? "No closed positions yet." : "No open positions."}</p>}

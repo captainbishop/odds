@@ -8,6 +8,7 @@ import type { Venue } from "./types";
 const SYSTEM = "11111111111111111111111111111111" as Address;
 const SCALE = 10_000;
 const CLOSE_FEE = 5_000n;
+const REFUND_DELAY = 60;
 export const POSITION_SIZE = 246n;
 export const QUOTE_WINDOW = 30;
 
@@ -35,6 +36,30 @@ export function openingCollateral(entry: number, side: PositionRequest["side"], 
   const maxLoss = BigInt(adverseTicks) * BigInt(contracts);
   const protection = (maxLoss + 1n) / 2n;
   return { trader: maxLoss - protection + CLOSE_FEE, protection, maker: BigInt(SCALE - adverseTicks) * BigInt(contracts), closeFee: CLOSE_FEE };
+}
+
+type PriceTerms = Pick<PositionTerms, "entry" | "side" | "contracts">;
+
+export function positionProtection({ entry, side, contracts }: PriceTerms) {
+  const { trader, closeFee, protection } = openingCollateral(entry, side, contracts);
+  const priceMargin = trader - closeFee;
+  const firstCoveredMove = Number(priceMargin / BigInt(contracts)) + 1;
+  const adverseMark = side === "up" ? 0 : SCALE;
+  const firstCoveredMark = side === "up" ? entry - firstCoveredMove : entry + firstCoveredMove;
+  return { priceMargin, reserve: protection, firstCoveredMark, adverseMark };
+}
+
+export function positionPriceResult(terms: PriceTerms, mark: number) {
+  const { entry, side, contracts } = terms;
+  const { priceMargin } = positionProtection(terms);
+  const pnl = BigInt(side === "up" ? mark - entry : entry - mark) * BigInt(contracts);
+  return { pnl, reserveUsed: -pnl > priceMargin ? -pnl - priceMargin : 0n };
+}
+
+export function positionPhase(expires: number, chainTime: number | null) {
+  if (chainTime === null) return "unknown";
+  if (chainTime < expires) return "active";
+  return chainTime < expires + REFUND_DELAY ? "settling" : "refundable";
 }
 
 export async function marketDigest({ venue, id, outcome, rulesVersion }: PositionRequest) {

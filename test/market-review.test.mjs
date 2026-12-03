@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewDepth, findVolumeRush, referenceMark } from "../web/lib/review.ts";
+import { reviewDepth, findVolumeRush, referenceMark, positionReference } from "../web/lib/review.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
@@ -55,4 +55,12 @@ test("a rush uses a completed, contiguous hour and a twelve-hour venue baseline"
   assert.deepEqual(findVolumeRush(candles, now), { latest: 900, baseline: 200, ratio: 4.5, end });
   assert.equal(findVolumeRush(candles.filter((_, i) => i !== 5), now), null);
   assert.equal(findVolumeRush(candles, now + 2 * hour * 1000), null);
+});
+test("the final venue result is distinct from an old trade and requires the original contract terms", () => {
+  const terms = { venue: "Kalshi", id: "KXNBAGAME-26DEC02SACPHX-SAC", outcome: "Yes", rulesVersion: "original" };
+  const market = { ...terms, url: "https://kalshi.com/markets/kxnbagame/kxnbagame-26dec02sacphx", price: .01 };
+  const detail = { market, rulesVersion: "original", book: null, marketClosed: true };
+  assert.deepEqual(positionReference(terms, detail, 1), { kind: "closed" });
+  assert.deepEqual(positionReference(terms, { ...detail, venueResult: 0 }, 1), { kind: "resolved", price: 0, url: market.url });
+  assert.deepEqual(positionReference(terms, { ...detail, venueResult: 0, rulesVersion: "changed" }, 1), { kind: "changed" });
 });

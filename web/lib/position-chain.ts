@@ -2,7 +2,7 @@ import {
   assertIsFullySignedTransaction, createSignerFromKeyPair, getAddressEncoder, getBase64Decoder, getBase64EncodedWireTransaction,
   getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress, partiallySignTransaction,
 } from "@solana/kit";
-import { marketDigest, openingCollateral, openingTransaction, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
+import { marketDigest, openingCollateral, openingTransaction, positionPriceResult, POSITION_SIZE, QUOTE_WINDOW } from "./position-protocol";
 import type { PositionQuote, PositionRequest } from "./position-protocol";
 import { localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { readWallet } from "./wallet-store";
@@ -83,10 +83,10 @@ export async function signLocalPosition(quote: PositionQuote): Promise<LocalPosi
     wire: getBase64EncodedWireTransaction(signed), state: "pending" };
 }
 
-export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus> {
+export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus & { chainTime?: number | null }> {
   const { terms } = position;
   if (await verifiedGenesis() !== position.genesis) return { state: "old-network" };
-  const { value } = await rpc.getAccountInfo(position.vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
+  const { context, value } = await rpc.getAccountInfo(position.vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
   if (!value) {
     if (position.state !== "pending") throw new Error("The verified position vault is unavailable.");
     const status = await transferStatus(position);
@@ -107,15 +107,23 @@ export async function localPositionStatus(position: LocalPosition): Promise<Posi
   }
   const state = view.getUint8(0);
   const total = proposed.trader + proposed.maker + proposed.protection;
-  if (state === 1 && value.lamports >= total) return { state: "open" };
+  if (state === 1 && value.lamports >= total) {
+    const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions()).catch(() => null);
+    return { state: "open", chainTime: blockTime === null ? null : Number(blockTime) };
+  }
   if (state === 2 || state === 3) {
     const mark = view.getUint16(220, true);
     const traderPayout = view.getBigUint64(222, true);
     const makerPayout = view.getBigUint64(230, true);
     const protectionReturned = view.getBigUint64(238, true);
-    if (mark > 10_000 || protectionReturned > proposed.protection || traderPayout + makerPayout + protectionReturned !== total) {
+    if (mark > 10_000 || traderPayout + makerPayout + protectionReturned !== total) {
       throw new Error("The settlement amounts could not be verified.");
     }
+    const { pnl, reserveUsed } = positionPriceResult(terms, mark);
+    const valid = state === 2
+      ? traderPayout === proposed.trader - proposed.closeFee + pnl + reserveUsed && protectionReturned === proposed.protection - reserveUsed
+      : mark === terms.entry && traderPayout === proposed.trader && protectionReturned === proposed.protection;
+    if (!valid) throw new Error("The settlement does not match the funded terms.");
     return { state: state === 2 ? "settled" : "refunded", settlement: { mark, traderPayout, protectionReturned } };
   }
   throw new Error("The position state could not be verified.");

@@ -1,4 +1,5 @@
 import type { MarketDetail, Point } from "./types.ts";
+import type { PositionTerms } from "./position-protocol.ts";
 
 const round = (value: number) => Number(value.toFixed(6));
 
@@ -19,6 +20,29 @@ export function referenceMark(book: MarketDetail["book"], now: number) {
   if (!book || bid === undefined || ask === undefined || !Number.isFinite(bid) || !Number.isFinite(ask) ||
       bid < 0 || ask > 1 || bookStatus(book, now) !== "ready") return null;
   return Math.round((bid + ask) * 5_000) / 10_000;
+}
+
+export type PositionReference =
+  | { kind: "live"; price: number; at: string; url: string }
+  | { kind: "resolved"; price: 0 | 1; url: string }
+  | { kind: "closed" | "unavailable" | "stale" | "one-sided" | "crossed" | "changed" };
+
+export function positionReference(
+  terms: Pick<PositionTerms, "venue" | "id" | "outcome" | "rulesVersion">, detail: MarketDetail | null, now: number,
+): PositionReference {
+  if (!detail) return { kind: "unavailable" };
+  const { market, book } = detail;
+  if (market.venue !== terms.venue || market.id !== terms.id || market.outcome !== terms.outcome || terms.rulesVersion !== detail.rulesVersion) {
+    return { kind: "changed" };
+  }
+  if (detail.venueResult !== undefined) return { kind: "resolved", price: detail.venueResult, url: market.url };
+  if (detail.marketClosed) return { kind: "closed" };
+  if (!book || !now) return { kind: "unavailable" };
+  const quality = bookStatus(book, now);
+  if (quality !== "ready") return { kind: quality };
+  if (!book.bids.length || !book.asks.length) return { kind: "one-sided" };
+  const price = referenceMark(book, now);
+  return price === null ? { kind: "unavailable" } : { kind: "live", price, at: book.publishedAt ?? book.fetchedAt, url: market.url };
 }
 
 export function reviewDepth(book: MarketDetail["book"], side: "up" | "down", size: number, now: number) {
