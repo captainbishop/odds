@@ -4,7 +4,7 @@ Venue and event adapters retain provider identifiers, source timestamps and outc
 
 ## OrbitFlare Devnet RPC
 
-Set `ODDS_DEVNET_RPC_URL` to the OrbitFlare endpoint on the hosted position service. It uses that endpoint for position quotes, settlement and thesis checks, and the sponsored faucet. Verify the Devnet genesis hash and deployed program before enabling the public ticket. [Vercel setup](../web/README.md#public-devnet-preview-on-vercel) · [OrbitFlare documentation](https://docs.orbitflare.com/)
+Set `ODDS_DEVNET_RPC_URL` to the private OrbitFlare endpoint on the hosted position service. OrbitFlare handles position quotes, vault checks, settlement, thesis checks and the sponsored faucet. If the configured node reports that it has no transaction history, Odds looks up the public opening signature on Solana Devnet. Verify the Devnet genesis hash and deployed program before enabling the public ticket. [Vercel setup](../web/README.md#public-devnet-preview-on-vercel) · [OrbitFlare documentation](https://docs.orbitflare.com/)
 
 ## Qwen
 

@@ -9,14 +9,14 @@ import { PositionQuoteError } from "./position-server";
 import { verifyPositionVault } from "./position-vault.ts";
 import { isScenarioMarket } from "./scenario.ts";
 import { readPositionMarket } from "./scenario-market.ts";
-import { serverWalletRpc as rpc, verifiedServerGenesis } from "./server-wallet-chain.ts";
+import { readServerTransaction, serverWalletRpc as rpc, verifiedServerGenesis } from "./server-wallet-chain.ts";
 import { rpcOptions, walletScope } from "./wallet-chain.ts";
 
 export async function readCopyFill(reference: CopyReference, config: NonNullable<ReturnType<typeof localPositionConfig>>) {
   if (reference.network !== walletScope) throw new PositionQuoteError("This fill belongs to a different Solana network.");
   const [genesis, transaction, detail] = await Promise.all([
     verifiedServerGenesis(),
-    rpc.getTransaction(reference.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }).send(rpcOptions()),
+    readServerTransaction(reference.signature),
     readPositionMarket(reference.venue, reference.id),
   ]);
   const message = transaction?.transaction.message;

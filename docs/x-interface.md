@@ -77,4 +77,4 @@ The follower signs a separate Odds position with test SOL. Two-wallet signing wa
 
 ## Remaining surfaces
 
-Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces. The hosted Devnet preview still needs a [position service](../web/README.md#public-devnet-preview-on-vercel).
+Shared identities and conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces.

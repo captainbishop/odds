@@ -55,3 +55,22 @@ test("Vercel relays only a bounded, same-origin request and keeps service creden
   assert.deepEqual(await response.json(), { error: "Market is unavailable." });
   assert.equal(upstream.mock.calls.length, 1);
 });
+
+test("Devnet receipt lookup falls back only when the hosted RPC has no transaction history", async (context) => {
+  configured(context, { ODDS_DEVNET_RPC_URL: "https://rpc.example/" });
+  let failure = -32011;
+  const upstream = context.mock.method(globalThis, "fetch", async (url, options) => {
+    const { id, method, params } = JSON.parse(options.body);
+    assert.equal(method, "getTransaction");
+    assert.equal(params[1].commitment, "confirmed");
+    return Response.json({ jsonrpc: "2.0", id, ...(new URL(url).hostname === "rpc.example"
+      ? { error: { code: failure, message: "Unavailable" } } : { result: null }) });
+  });
+  const { readServerTransaction } = await import("../web/lib/server-wallet-chain.ts");
+  const signature = "5pWyvy8ZoKKVB3NgS5aPuxdyanb3qzYUCkJ6GhEW6X58WQexNzzrUQQsmCqBfCpT1HCAK1tkQRHS8JiS5wXKBpwy";
+  assert.equal(await readServerTransaction(signature), null);
+  assert.deepEqual(upstream.mock.calls.map(({ arguments: [url] }) => new URL(url).hostname), ["rpc.example", "api.devnet.solana.com"]);
+  failure = -32602;
+  await assert.rejects(() => readServerTransaction(signature));
+  assert.equal(upstream.mock.calls.length, 3);
+});

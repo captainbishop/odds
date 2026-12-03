@@ -1,5 +1,6 @@
-import { createSolanaRpc } from "@solana/kit";
-import { broadcastTransfer, localWallet, verifiedGenesis, walletRpc } from "./wallet-chain.ts";
+import { createSolanaRpc, isSolanaError, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_HISTORY_NOT_AVAILABLE } from "@solana/kit";
+import type { Signature } from "@solana/kit";
+import { broadcastTransfer, localWallet, rpcOptions, verifiedGenesis, walletRpc } from "./wallet-chain.ts";
 
 function positionRpc() {
   const value = process.env.ODDS_DEVNET_RPC_URL;
@@ -11,6 +12,17 @@ function positionRpc() {
 
 export const serverWalletRpc = positionRpc();
 export const verifiedServerGenesis = () => verifiedGenesis(serverWalletRpc);
+
+export async function readServerTransaction(signature: Signature) {
+  const options = { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" } as const;
+  try {
+    return await serverWalletRpc.getTransaction(signature, options).send(rpcOptions());
+  } catch (error) {
+    if (serverWalletRpc === walletRpc ||
+        !isSolanaError(error, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_HISTORY_NOT_AVAILABLE)) throw error;
+    return walletRpc.getTransaction(signature, options).send(rpcOptions());
+  }
+}
 
 export const serverBroadcastTransfer = (wire: Parameters<typeof broadcastTransfer>[0], signature: Parameters<typeof broadcastTransfer>[1]) =>
   broadcastTransfer(wire, signature, serverWalletRpc);

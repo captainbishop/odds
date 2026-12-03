@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="web/"><img src="https://img.shields.io/badge/Next.js-16-0f1419?style=flat-square&amp;logo=next.js" alt="Next.js 16"></a>
-  <a href="contracts/"><img src="https://img.shields.io/badge/Solana-Localnet-6247aa?style=flat-square&amp;logo=solana" alt="Solana contracts on Localnet"></a>
+  <a href="https://tryodds.vercel.app"><img src="https://img.shields.io/badge/Solana-Devnet%20demo-6247aa?style=flat-square&amp;logo=solana" alt="Odds demo on Solana Devnet"></a>
   <a href="web/app/"><img src="https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square" alt="TypeScript web app"></a>
   <a href="#what-each-integration-does"><img src="https://img.shields.io/badge/Market%20data-Kalshi%20%2B%20Polymarket-0b79b8?style=flat-square" alt="Live Kalshi and Polymarket data"></a>
   <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-Qwen-0b79b8?style=flat-square" alt="Odds Agent with Qwen"></a>
@@ -31,12 +31,14 @@ When news breaks, prediction-market traders have to work out which contract it a
 
 Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find a market or check its rules, then review a position using venue depth. Odds can surface a narrower trade when two deadline markets support it. After opening, a trader can watch their thesis, authorize a rule-bound exit, or use the position receipt to see what reached their wallet.
 
-**Odds positions use test SOL on a local Solana validator.** On a Kalshi or Polymarket contract, the same ticket can route a limit order using a connected account's balance. The venue reports orders and fills.
+**Odds positions use test SOL on Solana Devnet.** On a Kalshi or Polymarket contract, the same ticket can route a limit order using a connected account's balance. The venue reports orders and fills.
 
 ## Try the demo
 
+Open the [Odds preview](https://tryodds.vercel.app). Create a test wallet from **Wallet** and tap **+** to get starter SOL.
+
 1. Open **Home**, choose a headline and reply with `@Odds is there a market for this?`. Open a result to see the venue’s rules, chart and order book. Use **Agent** to ask about the market privately.
-2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. With Localnet configured, fund a test wallet and choose **Sign and open position**.
+2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. Choose **Sign and open position** when the terms match your trade.
 3. To try a window trade, review a long on a compatible later deadline. For example, try the June cutoff for US GPU compute futures. If the earlier market and paired depth qualify, **Open window ticket** carries your size across. Test a date in the new order review before signing. [Example source markets](https://polymarket.com/event/gpu-compute-futures-traded-in-the-us-by)
 4. Track the position on its trading page or in **Portfolio → Positions**. Close it or let it settle, then open **Portfolio → Closed** for the payout, realized P&L and wallet costs. [Interface walkthrough](docs/x-interface.md)
 
@@ -106,7 +108,7 @@ For a window trade, Odds verifies two cumulative markets with matching settlemen
 
 In **Portfolio → Closed**, the receipt separates price gain or loss, funded protection paid, the close fee, and Solana fees confirmed in the transaction history. It also distinguishes trading P&L from the full wallet change after rent. The program retains vault rent to keep the settlement receipt on-chain. Optional TP/SL and thesis approval accounts also hold rent. [Contract details](contracts/README.md)
 
-The price signer is trusted to submit venue marks and final outcomes. The contract checks authority, timing and payout bounds. The current test ships through Localnet, with live venue prices serving as references.
+The price signer is trusted to submit venue marks and final outcomes. The contract checks authority, timing and payout bounds. The hosted demo settles on Devnet using live venue prices as references.
 
 ## Run the web app
 
