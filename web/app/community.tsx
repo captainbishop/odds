@@ -193,7 +193,9 @@ export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarke
   return <>
     <strong>{answer.title}</strong>
     {answer.explanationEngine === "qwen" && <p className="fine">Evidence ordered with Qwen</p>}
-    {answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
+    {answer.storyAnalysis && answer.points.length === 1 ? <p className="agent-copy">{answer.points[0]}</p>
+      : answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
+    {answer.storyAnalysis === "qwen" && <p className="fine">{answer.storyAnalysisProvider === "groq" ? "Qwen 3.8 via Groq" : "Answered by Qwen"}</p>}
     {answer.briefs && answer.briefs.length > 0 && <ul className="agent-market-results">
       {answer.briefs.map(({ id, kind, market, observation, check, source, profile }) => <li key={id}>
         <small className="fine agent-market-rule">{signalLabels[kind]} · {market.venue}</small>

@@ -18,11 +18,13 @@ Open the app. The Home feed refreshes about every 45 seconds. Market detail and 
 
 - **Home.** Open a headline and reply `@Odds is there a market for this?` Follow a publisher to see it in your timeline. Post a take, a forecast or a self-reported bet.
 - **Markets.** Browse open events from Kalshi and Polymarket. Search the events and outcomes already loaded, or use **Load more markets** to keep browsing. Bookmark a contract to find it under **Watching**.
-- **Agent.** Open **Agent** from the navigation for a private chat. Use a result in chat to ask how it resolves or to draft a position. Odds uses venue search, published rules and order-book data. It can report observed price and volume changes. General news research and trade execution are outside its current scope.
+- **Agent.** Tag `@Odds` under a story for analysis of the publisher’s report, or open **Agent** for private chat. Use a market result in chat to ask how it resolves or to draft a position.
 
 Choose **Long** or **Short** to open trading with that side selected. Enter a contract size for an estimated entry from the venue’s order book. The ticket shows how trader margin and the protection deposit would cover the maximum price loss under the Localnet terms. It pauses the estimate when rules or fresh depth are unavailable.
 
 Posts, forecasts, bets, follows, bookmarks and chat history stay in this browser. A forecast or bet records the contract, outcome and version of the rules at the time of posting.
+
+Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds then calls Groq’s `qwen/qwen3.8-27b`. A local Qwen service can be configured with `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL`.
 
 ## In-app wallet
 

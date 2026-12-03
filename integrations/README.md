@@ -6,8 +6,8 @@ Venue and event adapters retain provider identifiers, source timestamps and outc
 
 Switch to the OrbitFlare Devnet endpoint when the protected position program is deployed to Devnet. Keep the licensed endpoint in server configuration. Verify the Devnet genesis hash and the deployed program, then run one wallet-signed opening and check the vault and settlement receipt through the configured endpoint. [OrbitFlare documentation](https://docs.orbitflare.com/)
 
-## Qwen evidence trial
+## Qwen
 
-Set `ODDS_QWEN_URL` to the server’s OpenAI-compatible chat completions endpoint. The default checkpoint label is `Qwen3-4B-Instruct-2507`. Set `ODDS_QWEN_MODEL` if the runtime uses an alias. `ODDS_QWEN_API_KEY` is optional and stays on the server.
+Set `GROQ_API_KEY` on the server to use `qwen/qwen3.8-27b`. For local previews, `ODDS_GROQ_API_KEY_FILE` can point to a private file outside the repository. Without a Groq key, Odds uses the local endpoint if `ODDS_QWEN_URL` is set. [Groq model documentation](https://console.groq.com/docs/model/qwen/qwen3.8-27b)
 
-Private headline and funded-protection explanations send a question category and verified public facts. Qwen orders those facts by ID. Odds renders the original evidence text and keeps trading decisions, account data and signing in the existing flows. The same evidence is available during model outages. [Qwen model card](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
+Story questions use the headline and publisher excerpt. Replies identify when Qwen generated the answer and link to the source. For funded-protection explanations, Qwen orders verified facts by relevance and Odds displays the original facts.

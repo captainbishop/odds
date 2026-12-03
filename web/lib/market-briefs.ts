@@ -115,7 +115,7 @@ const rankInstruction = "You edit an Odds prediction-market feed. Rank candidate
 async function rankBriefs(candidates: MarketBrief[], request: string, deadline: number) {
   if (!candidates.length) return { items: candidates, rankedByQwen: false };
   const cards = candidates.map(({ kind, market, observation }, index) => ({ n: index + 1, kind, market: market.title.slice(0, 95), observation: observation.slice(0, 160) }));
-  const result = await askQwen(rankInstruction, { request: request.slice(0, 250), cards }, Math.min(4500, deadline - Date.now()));
+  const result = (await askQwen(rankInstruction, { request: request.slice(0, 250), cards }, Math.min(4500, deadline - Date.now())))?.content;
   const valid = Array.isArray(result) && result.length > 0 && result.length <= 6 && new Set(result).size === result.length &&
     result.every((value) => Number.isInteger(value) && value >= 1 && value <= candidates.length);
   const ranked = valid ? result.map((n) => candidates[n - 1]) : [];

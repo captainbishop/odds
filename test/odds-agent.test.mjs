@@ -3,40 +3,68 @@ import assert from "node:assert/strict";
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../web/lib/odds-agent.ts";
 import { marketLookupPrompt, marketLookupQuery, rankMarkets, wantsMarketLookup } from "../web/lib/market-discovery.ts";
 import { validateDraft } from "../web/lib/community.ts";
-import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, interpretMarketLookup, protectionFacts } from "../web/lib/agent-explanation.ts";
-import { readStoryThesis, storyThesisReply, wantsStoryThesis } from "../web/lib/story-thesis.ts";
+import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, protectionFacts } from "../web/lib/agent-explanation.ts";
+import { askQwen } from "../web/lib/agent-model.ts";
+import { readStoryAnalysis, storyAnalysisReply } from "../web/lib/story-thesis.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
 
-test("a thesis under an ESPN headline uses the publisher excerpt and scopes absent venue results", async (t) => {
+test("a natural-language story question uses the model's take and retains the publisher source", async (t) => {
   const original = process.env.ODDS_QWEN_URL;
   process.env.ODDS_QWEN_URL = "http://127.0.0.1:3180/v1/chat/completions";
   t.after(() => { if (original === undefined) delete process.env.ODDS_QWEN_URL; else process.env.ODDS_QWEN_URL = original; });
-  const prompt = "@odds any thesis?";
+  const prompt = "@odds what's your take?";
   const story = { source: "ESPN", title: "Giants claim Miller off waivers", excerpt: "Pass rusher Von Miller was claimed off waivers by the Giants.",
     url: "https://www.espn.com/nfl/story/_/id/50667780/giants-claim-pass-rusher-von-miller-waivers" };
-  assert.ok(wantsStoryThesis(prompt));
-  let content = "Subject: Von Miller\nIf Miller earns passing-down snaps, the Giants could put more pressure on opposing quarterbacks.\nWatch his snap count and pressures.";
+  let content = "Analysis: The pickup gives the Giants another pass-rush option. The first thing I’d watch is whether Miller gets passing-down snaps.\nEvidence: " + story.excerpt;
   t.mock.method(globalThis, "fetch", async (_url, request) => {
     const payload = JSON.parse(request.body);
-    assert.match(payload.messages[1].content, /Question: any thesis\?/);
+    assert.match(payload.messages[1].content, /Question: what's your take\?/);
     assert.ok(payload.messages[1].content.includes(story.excerpt));
     return Response.json({ choices: [{ message: { content } }] });
   });
-  const thesis = await readStoryThesis(prompt, story, 7000);
-  assert.equal(thesis.subject, "Von Miller");
-  const response = storyThesisReply(story, thesis, { query: thesis.subject, matches: [], checked: ["Polymarket"], unavailable: ["Kalshi"], related: true });
+  const analysis = await readStoryAnalysis(prompt, story, 7000);
+  assert.equal(analysis.kind, "analysis");
+  const response = storyAnalysisReply(story, analysis);
   assert.equal(response.storyAnalysis, "qwen");
+  assert.equal(response.storyAnalysisProvider, "local");
   assert.match(response.points[0], /passing-down snaps/);
-  assert.match(response.points.at(-1), /unavailable on Kalshi/);
+  assert.equal(response.marketLookup, undefined);
   assert.equal(response.evidence[0].url, story.url);
 
-  content = "Subject: Kansas City Chiefs\nIf Miller joins the Chiefs, they could win 70%.\nWatch the odds.";
-  const rejected = await readStoryThesis(prompt, story, 7000);
-  assert.deepEqual(rejected, { subject: null, points: [] });
-  const fallback = storyThesisReply(story, rejected, null);
+  content = 'Analysis: Watch whether Miller gets passing-down snaps. Evidence: "' + story.excerpt + '"';
+  assert.equal((await readStoryAnalysis(prompt, story, 7000)).kind, "analysis");
+
+  content = "Analysis: Miller could start for Kansas City.\nEvidence: Miller signed with Kansas City.";
+  const rejected = await readStoryAnalysis(prompt, story, 7000);
+  assert.deepEqual(rejected, { kind: "unavailable" });
+  const fallback = storyAnalysisReply(story, rejected);
   assert.equal(fallback.storyAnalysis, "unavailable");
-  assert.ok(fallback.points[0].includes(story.excerpt));
+  assert.equal(fallback.storyAnalysisProvider, undefined);
+  assert.match(fallback.points[0], /couldn’t get an answer from Qwen/);
+
+  content = "Answer: " + story.excerpt;
+  const factual = await readStoryAnalysis(prompt, story, 7000);
+  assert.equal(factual.kind, "answer");
+  assert.equal(storyAnalysisReply(story, factual).points[0], story.excerpt);
+
+  content = "Unknown";
+  assert.deepEqual(await readStoryAnalysis(prompt, story, 7000), { kind: "insufficient" });
+});
+
+test("a configured Groq key routes Qwen calls to the hosted 3.8 model", async (t) => {
+  const before = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (before === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = before; });
+  t.mock.method(globalThis, "fetch", async (endpoint, request) => {
+    assert.equal(endpoint.href, "https://api.groq.com/openai/v1/chat/completions");
+    assert.equal(request.headers.Authorization, "Bearer test-key");
+    const payload = JSON.parse(request.body);
+    assert.equal(payload.model, "qwen/qwen3.8-27b");
+    assert.equal(payload.reasoning_effort, "none");
+    return Response.json({ choices: [{ message: { content: "OK" } }] });
+  });
+  assert.deepEqual(await askQwen("Reply OK.", "test", 5000), { content: "OK", provider: "groq" });
 });
 const market = {
   id: "KXTEST", venue: "Kalshi", title: "Will the event happen?", outcome: "Yes", price: 0.46,
@@ -153,11 +181,11 @@ test("natural-language discovery is limited to a grounded query and venue-return
   let content = "MARKET_SEARCH";
   t.mock.method(globalThis, "fetch", async () => Response.json({ choices: [{ message: { content } }] }));
   assert.equal(wantsMarketLookup("Is anyone pricing this yet?"), false);
-  assert.equal(await interpretMarketLookup("Is anyone pricing this yet?", headline, 5000), "Project Hail Mary");
-  content = "2027 Academy Awards";
-  assert.equal(await interpretMarketLookup("Is anyone pricing this yet?", headline, 5000), null);
-
   const story = { source: "Deadline", title: headline, url: "https://deadline.com/news" };
+  assert.deepEqual(await readStoryAnalysis("Is anyone pricing this yet?", story, 5000), { kind: "market_search" });
+  content = "2027 Academy Awards";
+  assert.deepEqual(await readStoryAnalysis("Is anyone pricing this yet?", story, 5000), { kind: "unavailable" });
+
   const awards = { ...market, id: "AWARDS", title: "Will Project Hail Mary win Best Picture at the 99th Academy Awards?" };
   const revenue = { ...market, id: "REVENUE", title: "Will Project Hail Mary be the top grossing movie of 2026?" };
   const reply = answerMarketLookup({ query: "Project Hail Mary", matches: [revenue, awards], checked: ["Kalshi"], unavailable: [], related: true }, story);

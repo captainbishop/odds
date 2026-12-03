@@ -18,7 +18,7 @@ Trading brings together the outcome-price chart, reference depth ladder and orde
 
 Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
 
-Reply `@Odds any thesis?` under a story for a conditional take based on its publisher’s headline and excerpt. Odds checks for open contracts on the subject and reports which venues it could search.
+Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
 For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private preview with the requested direction and size. Public execution and shared fills are pending.
 
