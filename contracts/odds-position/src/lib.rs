@@ -12,6 +12,7 @@ use solana_program::{
 };
 use solana_system_interface::{instruction as system, program::ID as SYSTEM_ID};
 
+mod resting_limit;
 mod thesis_exit;
 
 const SCALE: u16 = 10_000;
@@ -62,6 +63,10 @@ enum Order {
         yes_late: bool,
         observed: i64,
     },
+    PlaceLimit(resting_limit::LimitTerms),
+    FillLimit(resting_limit::LimitFill),
+    CancelLimit,
+    RefundExpiredLimit,
 }
 
 #[derive(BorshDeserialize)]
@@ -203,6 +208,19 @@ pub fn process_instruction(
     }
     if let Order::SetThesisExit { commitment } = order {
         return thesis_exit::update(program_id, accounts, now, commitment);
+    }
+    match order {
+        Order::PlaceLimit(terms) => return resting_limit::place(program_id, accounts, now, terms),
+        Order::FillLimit(fill) => return resting_limit::fill(program_id, accounts, now, fill),
+        Order::CancelLimit | Order::RefundExpiredLimit => {
+            return resting_limit::release(
+                program_id,
+                accounts,
+                now,
+                matches!(order, Order::RefundExpiredLimit),
+            );
+        }
+        _ => {}
     }
     let mut accounts = accounts.iter();
     let trader = next_account_info(&mut accounts)?;
@@ -444,7 +462,11 @@ pub fn process_instruction(
         Order::Open(_)
         | Order::OpenScenario(_)
         | Order::SetTriggers { .. }
-        | Order::SetThesisExit { .. } => return Err(ProgramError::InvalidInstructionData),
+        | Order::SetThesisExit { .. }
+        | Order::PlaceLimit(_)
+        | Order::FillLimit(_)
+        | Order::CancelLimit
+        | Order::RefundExpiredLimit => return Err(ProgramError::InvalidInstructionData),
     };
     let total = amounts
         .iter()

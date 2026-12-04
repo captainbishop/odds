@@ -32,6 +32,7 @@ The Rust program derives a vault from the trader and nonce. A protected position
 | Path | What authorizes it | What the worker or program checks |
 | --- | --- | --- |
 | Watch this entry | The trader saves a size, price limit and deadline | A fresh book must fill the entire size within the limit. The trader still reviews and signs the opening. |
+| Resting limit order | The trader signs a one-use entry and funds its escrow | The worker checks current rules and venue depth. The program checks price, expiry and the maker, protector and oracle signatures before opening the vault. |
 | Thesis alert | The trader saves the condition they want monitored | The watch worker checks new reporting against the thesis and market rules. Alerts include the quoted report and venue rule. |
 | Delegated thesis exit | The trader signs a revocable approval tied to a vault and thesis | The settlement worker matches the evidence and current approval. The program checks the original oracle, commitment and a fresh mark. |
 | TP/SL or timed settlement | The trader signs the trigger, or the protected term reaches maturity | The worker checks the trigger revision or maturity window and submits a fresh venue mark. |
@@ -48,6 +49,6 @@ Realized P&L after fees excludes rent held in the accounts. The wallet change in
 
 ## Current deployment
 
-Odds uses live public market data for references and test SOL for funded positions on a local validator. The browser keeps the Odds wallet signing key and social and chat state. The workers use a private signer file and SQLite path outside the repository. [Local setup](../README.md#run-the-web-app)
+Odds uses live public market data as its reference and test SOL for funded positions on Solana Devnet. The browser keeps the Odds wallet key. The hosted service keeps signed order jobs, settlement records and Odds profiles on its persistent volume. The local validator is available for development. [Deployment setup](../web/README.md#public-devnet-preview-on-vercel)
 
 The ticket also accepts a venue account. Polymarket wallet approval derives a browser session and signs the reviewed order before sending it directly to the CLOB. Kalshi requests are signed with a browser-held key and forwarded to the documented trade API. The relay checks the Kalshi ticker, market rules and price increments before submission. Orders draw on the connected account's funds. Each venue reports its orders and fills. [Polymarket client](../web/lib/polymarket-trade.ts) · [Kalshi relay](../web/app/api/portfolio/kalshi-trade/route.ts)

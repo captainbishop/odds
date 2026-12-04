@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localPositionConfig, readPositionSigners } from "../web/lib/local-position-config.ts";
+import { restingLimitsEnabled } from "../web/lib/position-network.ts";
 import { localWallet, rpcOptions } from "../web/lib/wallet-chain.ts";
 import { serverWalletRpc, verifiedServerGenesis } from "../web/lib/server-wallet-chain.ts";
 
@@ -91,3 +92,4 @@ process.once("SIGTERM", () => stop(0));
 start("Position API", ["node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", port]);
 start("Settlement worker", ["--disable-warning=ExperimentalWarning", "../scripts/settle-local-positions.mjs"]);
 start("Thesis worker", ["--disable-warning=ExperimentalWarning", "../scripts/watch-local-theses.mjs"]);
+if (restingLimitsEnabled) start("Resting limits worker", ["--disable-warning=ExperimentalWarning", "../scripts/watch-resting-limits.mjs"]);

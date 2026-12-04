@@ -9,8 +9,10 @@ import { openingCollateral, positionPhase, positionPriceResult, positionProtecti
 import type { PositionReference } from "../lib/review";
 import { formatSol, walletScope } from "../lib/wallet-chain";
 import { copyToken } from "../lib/copy-fill";
+import { restingLimitsEnabled } from "../lib/position-network";
+import { syncRestingLimits } from "../lib/resting-limit-chain";
 import { readLocalPositions } from "../lib/wallet-store";
-import type { LocalPosition, PositionState } from "../lib/wallet-store";
+import type { LocalPosition, PositionState, SavedRestingLimit } from "../lib/wallet-store";
 import { readPositionCosts, realizedPosition } from "../lib/position-accounting";
 import { cents, clock, count } from "./display";
 import { PositionExitControl } from "./position-exit";
@@ -31,6 +33,8 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
   const [records, setRecords] = useState<LocalPosition[]>([]);
   const [checks, setChecks] = useState<Partial<Record<string, number | null>>>({});
   const [statusError, setStatusError] = useState(false);
+  const [orders, setOrders] = useState<SavedRestingLimit[]>([]);
+  const [orderError, setOrderError] = useState(false);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!enabled) return;
@@ -40,6 +44,17 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
       let interval = 10_000;
       try {
         const signer = await localTrader();
+        if (restingLimitsEnabled) {
+          try {
+            const limits = signer ? await syncRestingLimits(signer.address) : { orders: [], failed: false };
+            if (!alive) return;
+            setOrders(limits.orders);
+            setOrderError(limits.failed);
+            if (limits.orders.some(order => order.status === "pending" || order.cancel)) interval = 2_500;
+          } catch {
+            if (alive) setOrderError(true);
+          }
+        }
         const saved = signer ? await readLocalPositions(signer.address) : [];
         if (!alive) return;
         setRecords(saved);
@@ -70,7 +85,7 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
     void load();
     return () => { alive = false; window.clearTimeout(timer); };
   }, [enabled, revision]);
-  return { records, setRecords, checks, statusError, loading: enabled && !loaded };
+  return { records, setRecords, orders, orderError, checks, statusError, loading: enabled && !loaded };
 }
 
 const markStatus = {

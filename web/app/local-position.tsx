@@ -17,11 +17,13 @@ import { cents } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
 import { ScenarioSuggestion } from "./scenario-suggestion";
+import { RestingLimitReview, RestingLimitRow } from "./resting-limit-order";
 
-export function LocalPosition({ detail, book, side, contracts, budget, canQuote, now, entryLimit, entryWatch, onWatchDraft, onPostTrade }: {
+export function LocalPosition({ detail, book, side, contracts, budget, canQuote, now, entryLimit, entryWatch, rests, onWatchDraft, onPostTrade }: {
   detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
   budget: bigint | null; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
   entryLimit?: number;
+  rests?: boolean;
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
   onPostTrade?: (link: string) => void;
 }) {
@@ -39,8 +41,8 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const { records, setRecords, checks, statusError } = usePositionReceipts(true, refresh);
-  const active = quote && quote.terms.venue === detail.market.venue && quote.terms.id === detail.market.id &&
+  const { records, setRecords, checks, statusError, orders, orderError } = usePositionReceipts(true, refresh);
+  const active = !rests && quote && quote.terms.venue === detail.market.venue && quote.terms.id === detail.market.id &&
     quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts ? quote : null;
   const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts, scenario);
   const withinBudget = budget === null || Boolean(amounts && amounts.trader <= budget);
@@ -51,6 +53,9 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
   const openPositions = positions.filter(({ state }) => state === "pending" || state === "open");
   const history = positions.filter(({ state }) => state !== "pending" && state !== "open");
+  const restingOrders = orders.filter(({ terms, status }) => terms.venue === detail.market.venue && terms.id === detail.market.id &&
+    terms.outcome === detail.market.outcome && (status === "pending" || status === "resting"));
+  const refreshReceipts = () => setRefresh(value => value + 1);
 
   useEffect(() => {
     if (submitted.current && positionsPanel.current && records.some(({ signature }) => signature === submitted.current)) {
@@ -111,9 +116,10 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
       onWatchDraft(size, watch);
       prepare(size, watch);
     }}/>}
-    <button className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending}>
+    {rests ? <RestingLimitReview detail={detail} side={side} contracts={contracts} limit={entryLimit ?? null} onChange={refreshReceipts}/>
+      : <button className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending}>
       {busy ? "Checking Solana…" : entryWatch ? "Review watched entry" : "Review order"}
-    </button>
+    </button>}
     {active && amounts && <PositionReviewDialog market={detail.market} mode={walletNetwork + " · test SOL"} busy={busy} close={dismiss}>
       {localScenariosEnabled && !scenario && detail.market.venue === "Polymarket" && detail.market.outcome === "Yes" &&
         !detail.marketClosed && active.terms.side === "up" &&
@@ -163,6 +169,11 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
       </div>
     </PositionReviewDialog>}
     {error && !active && <p role="status" className="perp-blocked">{error}</p>}
+    {(restingOrders.length > 0 || (rests && orderError)) && <section className="market-positions" aria-label="Your resting orders">
+      <h3>Your orders</h3>
+      {orderError && <p className="fine" role="status">Couldn’t refresh your limit orders.</p>}
+      {restingOrders.map(order => <RestingLimitRow order={order} onChange={refreshReceipts} key={order.order}/>)}
+    </section>}
     {(positions.length > 0 || statusError) && <section ref={positionsPanel} tabIndex={-1} className="market-positions" aria-labelledby={positionsHeading}>
       <h3 id={positionsHeading}>Your positions</h3>
       {statusError && <p role="status" className="fine">Couldn’t refresh position status.</p>}

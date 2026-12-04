@@ -20,7 +20,9 @@ Open the [local Odds app](http://localhost:3000). Home checks for new trader pos
 - **Markets.** Browse open events from Kalshi and Polymarket. A market opens a chart, bet options and a rolling panel of publisher headlines that you can pause. Bookmark a contract to find it under **Watching**.
 - **Agent.** Tag `@Odds` under a story for analysis of the publisher’s report, or open **Agent** for private chat. Use a market result in chat to ask how it resolves or to draft a position.
 
-Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** takes a fresh quote from visible venue depth. **Limit** keeps your maximum long price or minimum short price, checks every price level used for the quoted size, and becomes eligible for review when the book fits. Sign the resulting Odds quote to open the position. Review the full wallet debit, including fees and vault rent, before you confirm. **Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
+Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** uses a fresh quote from visible venue depth. With resting orders enabled, **Limit** locks enough test SOL for the worst price you signed and opens one Odds position when live depth covers your full size at that price or better. Review the wallet debit and expiry before signing. Cancel from the market ticket or Portfolio while the order is resting. If it expires, the worker returns the locked SOL. Deployments without the resting worker use a bounded quote the trader signs when the book fits.
+
+**Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
 
 Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds then calls Groq’s `qwen/qwen3.8-27b`. A local Qwen service can be configured with `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL`.
 
@@ -32,7 +34,7 @@ The demo wallet uses Solana Devnet by default. The sponsored faucet sends 0.01 t
 
 ## Odds profiles
 
-Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Use a passkey, Solflare or a compatible Solana wallet. Add Privy email codes by setting `PRIVY_APP_ID` on the web app and account service and `PRIVY_VERIFICATION_KEY` on the account service. Enable email login in the Privy dashboard and allow the Odds origin. Use **Accounts** to edit your public handle, add a sign-in method or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
+Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Use a passkey, Solflare or a compatible Solana wallet. For Privy email codes, enable Email in Privy, allow the Odds origin and set `PRIVY_APP_ID` on the web app and account service. The service verifies tokens with the app’s public signing keys from Privy. Set `PRIVY_VERIFICATION_KEY` only for a deployment that pins a specific public key. Use **Accounts** to edit your public handle, add a sign-in method or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
 
 The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 
@@ -54,16 +56,20 @@ Set `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` for the web app and settlement worke
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` after deploying scenario support. Run both Localnet workers for entry watches, delegated exits and automatic settlement of the two finalized source markets.
 
+For resting orders, deploy the program that supports limit escrow and set `NEXT_PUBLIC_ODDS_RESTING_LIMITS=1`. Run `node --env-file-if-exists=.env.local ../scripts/watch-resting-limits.mjs` from `web/` with the same program, signer file and settlement database used by the app.
+
 ## Public Devnet preview on Vercel
 
 The hackathon's Odds Position program is deployed on Devnet at `CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH`. Use three distinct, funded Devnet test accounts for the maker, protector and oracle. Keep their signing keys on the position service. The faucet uses a separate sponsor key. [Devnet program](https://explorer.solana.com/address/CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH?cluster=devnet)
 
-1. Deploy the repository root as a Docker service on Railway. Attach one persistent volume at `/data`, set `RAILWAY_RUN_UID=0`, and keep Serverless disabled. Startup creates `/data/odds` for SQLite and switches to the unprivileged Node user before launching the API and both workers. The [Railway configuration](../railway.toml) checks `/healthz` on deploy and uses one replica.
+1. Deploy the repository root as a Docker service on Railway. Attach one persistent volume at `/data`, set `RAILWAY_RUN_UID=0`, and keep Serverless disabled. Startup creates `/data/odds` for SQLite and switches to the unprivileged Node user before launching the API and workers. The [Railway configuration](../railway.toml) checks `/healthz` on deploy and uses one replica.
 2. Set `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` to the Devnet address above. Set `ODDS_POSITION_SIGNERS_JSON` to the private signer JSON. To enable the faucet, set `ODDS_FAUCET_KEYPAIR_JSON` to the sponsor JSON and `ODDS_FAUCET_ORIGIN` to the public Vercel HTTPS origin. The launcher writes the JSON to private temporary files outside the persistent volume. Other Docker hosts can mount the files directly and use `ODDS_LOCAL_POSITION_SIGNERS_FILE`, `ODDS_FAUCET_KEYPAIR_FILE` and an absolute `ODDS_LOCAL_SETTLEMENT_DB` path on a writable disk.
 3. On Railway, set `ODDS_DEVNET_RPC_URL` to the private OrbitFlare Devnet HTTPS endpoint, `ODDS_POSITION_ORIGIN` to the public Vercel HTTPS origin, and `ODDS_POSITION_SERVER_TOKEN` to a randomly generated secret of at least 32 characters. Configure the model provider for thesis analysis and generate a Railway HTTPS domain.
 4. Import the GitHub repository in Vercel with `web` as its project root and Node.js 24.x. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=devnet` and the same `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` address. Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1`, `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` and `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` to match the worker build. Use `ODDS_POSITION_SERVER_URL` for the Railway HTTPS origin. Set the same `ODDS_POSITION_ORIGIN` and `ODDS_POSITION_SERVER_TOKEN` on Vercel. Configure `GROQ_API_KEY` on Vercel for Odds Agent chat.
 
 Vercel forwards position and faucet requests to Railway. The browser keeps the trader's key and signs on Devnet. Railway uses OrbitFlare for RPC calls and keeps the SQLite state across restarts. Verify the faucet and copy signing from the public URL, then restart Railway before a test position matures and confirm settlement with the browser closed.
+
+After deploying limit escrow to Devnet, set `NEXT_PUBLIC_ODDS_RESTING_LIMITS=1` on Railway, then Vercel. Verify a fill against live depth and a cancellation on the public URL. The worker submits the fill and expiry refund transactions using the configured Devnet signers.
 
 ## Checks
 

@@ -24,7 +24,7 @@ For an attached market, Odds can report price history, quote the venue rules and
 
 ## Protected positions on Localnet
 
-**Odds → Review order** in the Devnet preview shows estimated test SOL terms. A preview built with `NEXT_PUBLIC_ODDS_LOCALNET_PREVIEW_URL` can also carry the market, side and size to a loopback Localnet instance. Choose the venue in the ticket to use a connected account.
+**Odds → Review order** shows the funded position and estimated wallet debit in test SOL. **Limit** can hold a signed order until there is enough live reference depth at its price. Choose the venue in the ticket to use a connected account.
 
 On Localnet, **Review order** shows the quoted entry, deposits, fees and term. **Sign and open position** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. Track it below the ticket or in **Portfolio → Positions**. With the settlement worker running, Odds searches for a fresh two-sided mark near maturity and submits the close without another wallet prompt. **Closed** shows the settlement mark and protection paid from the verified vault receipt.
 

@@ -114,7 +114,7 @@ function positionNonce(value: string) {
   return nonce;
 }
 
-export async function positionAddress(terms: PositionTerms) {
+export async function positionAddress(terms: Pick<PositionTerms, "program" | "trader" | "nonce">) {
   const nonce = new Uint8Array(8);
   new DataView(nonce.buffer).setBigUint64(0, positionNonce(terms.nonce), true);
   return positionVault(terms, nonce);

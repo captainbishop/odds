@@ -1,6 +1,7 @@
 import { getBase58Encoder } from "@solana/kit";
 import type { Signature } from "@solana/kit";
-import { openingCollateral, positionPriceResult } from "./position-protocol.ts";
+import { openingCollateral, positionPriceResult, SYSTEM } from "./position-protocol.ts";
+import { limitAddress } from "./resting-limit.ts";
 import { isScenarioMarket } from "./scenario.ts";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
 import type { LocalPosition } from "./wallet-store.ts";
@@ -28,8 +29,11 @@ function readPositionTransaction(tx: Awaited<ReturnType<typeof parsedTransaction
     instruction.accounts.includes(position.vault) ? encoder.encode(instruction.data)[0] : -1);
   const [opcode, second] = opcodes;
   if (opcode < 0 || (second !== undefined && !((opcode === 0 || opcode === 7) && second === 5))) return null;
+  const instruction = instructions[0];
+  const limitAccounts = (opcode === 9 || opcode === 10) && "data" in instruction ? instruction.accounts : null;
   return { opcode, ok: tx.meta.err === null,
-    fee: index === 0 ? tx.meta.fee : 0n, change: tx.meta.postBalances[index] - tx.meta.preBalances[index] };
+    fee: index === 0 ? tx.meta.fee : 0n, change: tx.meta.postBalances[index] - tx.meta.preBalances[index],
+    limitAccounts, payer: accountKeys[0]?.pubkey };
 }
 
 export async function readPositionCosts(position: LocalPosition) {
@@ -39,8 +43,22 @@ export async function readPositionCosts(position: LocalPosition) {
   const opened = transactions.findIndex(({ signature }) => signature === position.signature);
   if (opened < 0) return null;
   const opening = readPositionTransaction(await parsedTransaction(position.signature), position);
-  if (!opening?.ok || (opening.opcode !== 0 && opening.opcode !== 7)) return null;
-  const vaultRent = -opening.change - opening.fee - realized.deposit;
+  if (!opening?.ok) return null;
+  let change = opening.change, openingFees = opening.fee;
+  if (opening.opcode === 10) {
+    const { limitPlacementSignature, terms, vault } = position;
+    if (!limitPlacementSignature || !transactions.slice(opened + 1).some(({ signature }) => signature === limitPlacementSignature)) return null;
+    const [placed, order] = await Promise.all([parsedTransaction(limitPlacementSignature), limitAddress(terms)]);
+    const placement = readPositionTransaction(placed, position);
+    const expected = [terms.trader, terms.maker, terms.protector, terms.oracle, order, vault, SYSTEM];
+    const matches = (accounts: typeof opening.limitAccounts) => accounts?.length === expected.length &&
+      accounts.every((address, index) => address === expected[index]);
+    if (!placement?.ok || placement.opcode !== 9 || placement.payer !== terms.trader || opening.payer !== terms.oracle ||
+        !matches(placement.limitAccounts) || !matches(opening.limitAccounts)) return null;
+    change += placement.change;
+    openingFees += placement.fee;
+  } else if (opening.opcode !== 0 && opening.opcode !== 7) return null;
+  const vaultRent = -change - openingFees - realized.deposit;
   if (vaultRent < 0n) return null;
   let setupFees = 0n, exitFees = 0n, controlRent = 0n;
   let exit: Signature | undefined;
@@ -65,5 +83,5 @@ export async function readPositionCosts(position: LocalPosition) {
       }
     }
   }
-  return exit ? { networkFees: opening.fee + setupFees + exitFees, rent: vaultRent + controlRent, exit } : null;
+  return exit ? { networkFees: openingFees + setupFees + exitFees, rent: vaultRent + controlRent, exit } : null;
 }

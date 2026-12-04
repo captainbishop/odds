@@ -34,7 +34,7 @@ export function positionAccess(request: Request) {
 
 export const positionRoutes = [
   "/api/local-position", "/api/local-position/close", "/api/local-position/copy", "/api/local-position/triggers",
-  "/api/local-position/thesis", "/api/scenario-entry", "/api/wallet/faucet", "/api/account",
+  "/api/local-position/thesis", "/api/local-position/limit", "/api/scenario-entry", "/api/wallet/faucet", "/api/account",
 ] as const;
 type Route = typeof positionRoutes[number];
 const cache = { "Cache-Control": "private, no-store" };

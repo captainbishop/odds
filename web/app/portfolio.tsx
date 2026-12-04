@@ -17,6 +17,7 @@ import type { LocalPosition } from "../lib/wallet-store";
 import { localPositionsEnabled } from "../lib/position-chain";
 import { PositionReceipt, positionStatusLabels, usePositionReceipts } from "./position-receipt";
 import { LoadingMark } from "./loading-mark";
+import { RestingLimitRow } from "./resting-limit-order";
 import { useClock, useRemote } from "./use-odds";
 
 const venues = ["Polymarket", "Kalshi"] as const;
@@ -143,17 +144,19 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
   }
 
   const connected = venues.filter((venue) => venue === "Polymarket" ? Boolean(portfolioWallet) : connection === "connected" || connection === "key");
-  const sources: PortfolioSource[] = positionReceipts.records.length || filter === "Odds" ? ["Odds", ...connected] : connected;
+  const sources: PortfolioSource[] = positionReceipts.records.length || positionReceipts.orders.length || filter === "Odds" ? ["Odds", ...connected] : connected;
   const selected = connected.filter((venue) => filter === "All" || venue === filter);
   const showOdds = filter === "All" || filter === "Odds";
   const oddsRecords = showOdds ? positionReceipts.records.filter(({ state }) => view === "activity" ||
     (view === "positions" ? state === "open" || state === "pending" : state === "settled" || state === "refunded")) : [];
+  const orders = showOdds ? positionReceipts.orders.filter(({ status }) => view === "activity" ||
+    (view === "positions" && (status === "pending" || status === "resting"))) : [];
   const visible = selected.map((venue) => ({ venue, entry: entries[venue]?.key === key ? entries[venue] : undefined }));
   const items = visible.flatMap(({ entry }) => entry?.page?.rows ?? []);
   if (view !== "positions") items.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
   const loading = (showOdds && positionReceipts.loading) || visible.some(({ entry }) => !entry || (entry.busy && !entry.page));
   const failed = (showOdds && positionReceipts.statusError) || visible.some(({ entry }) => entry?.error);
-  const empty = !loading && !failed && !items.length && !oddsRecords.length;
+  const empty = !loading && !failed && !items.length && !oddsRecords.length && !orders.length;
   const marketLink = (venue: Venue) => (id: string) => {
     const selection = { venue, id };
     return <a className="outbound" href={href(selection)} onClick={(event) => openMarket(event, selection, onOpen)}>Open market</a>;
@@ -184,6 +187,12 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
       </div>}
       <section className="portfolio-results" aria-label={tabs[view]}>
         {showOdds && positionReceipts.statusError && <p className="fine" role="status">Couldn’t refresh Odds position status.</p>}
+        {showOdds && positionReceipts.orderError && <p className="fine" role="status">Couldn’t refresh your limit orders.</p>}
+        {orders.map(order => {
+          const selection = { venue: order.terms.venue, id: order.terms.id };
+          return <RestingLimitRow key={order.order} order={order} onChange={() => refresh(value => value + 1)}
+            title={<h3 className="position-title"><a href={href(selection)} onClick={event => openMarket(event, selection, onOpen)}>{order.title}</a></h3>}/>;
+        })}
         {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now}
           checkedAt={positionReceipts.checks[position.signature]} onChange={() => refresh((value) => value + 1)} onOpen={onOpen} href={href} onPostTrade={onPostTrade}/>)}
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}

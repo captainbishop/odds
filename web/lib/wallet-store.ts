@@ -1,5 +1,6 @@
 import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/kit";
 import type { PositionQuote, PositionTriggers, ThesisExitApproval, TriggerKind, PositionTerms } from "./position-protocol";
+import type { LimitReview, LimitStatus } from "./resting-limit";
 import type { KalshiKeyConnection } from "./venue-connection";
 import type { ScenarioResult } from "./types";
 import { walletScope } from "./wallet-chain.ts";
@@ -89,6 +90,7 @@ export type PendingPositionExit = PendingTransfer & { wire: Base64EncodedWireTra
 export type LocalPosition = PendingTransfer & Pick<PositionQuote, "vault"> & {
   terms: PositionTerms;
   title?: string;
+  limitPlacementSignature?: Signature;
   reviewUntil: number;
   thesisToken?: string;
   wire?: Base64EncodedWireTransaction;
@@ -102,6 +104,35 @@ const positionKey = (owner: string) => "positions:" + walletScope + ":" + owner;
 
 export async function readLocalPositions(owner: string) {
   return await storeValue<LocalPosition[]>(positionKey(owner)) ?? [];
+}
+
+export type SavedRestingLimit = Pick<LimitReview, "terms" | "order" | "vault" | "genesis" | "authorization"> & {
+  title: string;
+  status: LimitStatus["state"];
+  signature: Signature;
+  submission?: Base64EncodedWireTransaction;
+  cancel?: PendingTransfer;
+};
+
+const limitKey = (owner: string) => "limits:" + walletScope + ":" + owner;
+
+export async function readRestingLimits(owner: Address) {
+  return await storeValue<SavedRestingLimit[]>(limitKey(owner)) ?? [];
+}
+
+export async function saveRestingLimit(limit: SavedRestingLimit) {
+  await storeValue<SavedRestingLimit[]>(limitKey(limit.terms.trader), (orders = []) =>
+    orders.some(({ order }) => order === limit.order) ? orders : [limit, ...orders]);
+}
+
+export async function updateRestingLimit(limit: SavedRestingLimit, update: (order: SavedRestingLimit) => SavedRestingLimit) {
+  await storeValue<SavedRestingLimit[]>(limitKey(limit.terms.trader), (orders) =>
+    orders?.map((order) => order.order === limit.order ? update(order) : order));
+}
+
+export async function rememberLimitFill(position: LocalPosition) {
+  await storeValue<LocalPosition[]>(positionKey(position.terms.trader), (positions = []) =>
+    positions.some(({ vault }) => vault === position.vault) ? positions : [position, ...positions]);
 }
 
 export function positionThesisToken(position: LocalPosition, create = false) {

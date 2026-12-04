@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import * as positionProtocol from "../web/lib/position-protocol.ts";
-import { realizedPosition } from "../web/lib/position-accounting.ts";
+import { readPositionCosts, realizedPosition } from "../web/lib/position-accounting.ts";
+import { limitAddress } from "../web/lib/resting-limit.ts";
+import { DEVNET_GENESIS } from "../web/lib/wallet-chain.ts";
 
 const { marketDigest, openingCollateral } = positionProtocol;
 
@@ -105,4 +108,49 @@ test("closed receipts distinguish price loss, protection, the close fee and refu
     { deposit: 25_000n, pnl: 25_000n, reserveUsed: 0n, closeFee: 5_000n, result: 20_000n });
   assert.deepEqual(realizedPosition({ terms, state: "refunded", settlement: { mark: 4000, traderPayout: 25_000n } }),
     { deposit: 25_000n, pnl: 0n, reserveUsed: 0n, closeFee: 0n, result: 0n });
+});
+
+test("a closed resting fill uses the net wallet cash flow and excludes the oracle’s fill fee", async (context) => {
+  const { getBase58Decoder } = createRequire(new URL("../web/package.json", import.meta.url))("@solana/kit");
+  const encode = (bytes) => getBase58Decoder().decode(bytes);
+  const signature = (number) => encode(new Uint8Array(64).fill(number));
+  const [placement, fill, close] = [signature(7), signature(8), signature(9)];
+  const terms = { venue: "Kalshi", id: "KXFEDDECISION", outcome: "Yes", rulesVersion: "a".repeat(64),
+    program: "DtBbMPZ7gfmwBwXMAFy5yToebFrV6ZFyAPa9NHpnhfxr", trader: "So11111111111111111111111111111111111111112",
+    maker: "Vote111111111111111111111111111111111111111", protector: "Stake11111111111111111111111111111111111111",
+    oracle: "ComputeBudget111111111111111111111111111111", nonce: "42", entry: 4000, side: "up", contracts: 10,
+    observed: 1796231766, expires: 1796231826 };
+  const [order, vault] = await Promise.all([limitAddress(terms), positionProtocol.positionAddress(terms)]);
+  const { program, trader, maker, protector, oracle } = terms;
+  const accounts = [trader, maker, protector, oracle, order, vault, positionProtocol.SYSTEM];
+  const makeRow = (signature, feePayer, fee, change, data, instructionAccounts) => {
+    const keys = [...new Set([feePayer, ...instructionAccounts, program])];
+    const preBalances = keys.map(() => 99_000_000);
+    const postBalances = keys.map((key, index) => preBalances[index] + (key === trader ? change : 0));
+    return { slot: 42, meta: { err: null, fee, preBalances, postBalances }, transaction: { signatures: [signature], message: {
+      accountKeys: keys.map((pubkey, index) => ({ pubkey, signer: index === 0, writable: true, source: "transaction" })),
+      instructions: [{ accounts: instructionAccounts, data: encode(data), programId: program }],
+    } } };
+  };
+  const placeData = new Uint8Array(72);
+  placeData[0] = 9;
+  new DataView(placeData.buffer).setBigUint64(1, 42n, true);
+  const fillData = new Uint8Array(53);
+  fillData[0] = 10;
+  const rows = {
+    [placement]: makeRow(placement, trader, 5_000, -3_065_000, placeData, accounts),
+    [fill]: makeRow(fill, oracle, 15_000, 1_035_000, fillData, accounts),
+    [close]: makeRow(close, trader, 10_000, 35_000, Uint8Array.of(1), [trader, maker, protector, oracle, vault]),
+  };
+  context.mock.method(globalThis, "fetch", async (_input, options) => {
+    const { id, method, params } = JSON.parse(options.body);
+    const result = { getGenesisHash: DEVNET_GENESIS, getSignaturesForAddress: [close, fill, placement].map(signature => ({ signature })),
+      getTransaction: rows[params?.[0]] }[method];
+    assert.notEqual(result, undefined);
+    return Response.json({ jsonrpc: "2.0", id, result });
+  });
+  const position = { terms, vault, genesis: DEVNET_GENESIS, signature: fill, limitPlacementSignature: placement,
+    state: "settled", settlement: { mark: 6500, traderPayout: 45_000n } };
+  assert.deepEqual(await readPositionCosts(position), { networkFees: 15_000n, rent: 2_000_000n, exit: close });
+  assert.equal(await readPositionCosts({ ...position, limitPlacementSignature: close }), null);
 });
