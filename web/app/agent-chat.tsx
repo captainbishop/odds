@@ -8,6 +8,7 @@ import type { CopyDraft } from "../lib/copy-fill";
 import type { Market } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { OddsAnswer } from "./community";
+import { AgentThinking } from "./loading-mark";
 import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import type { useAgentChat } from "./use-agent-chat";
@@ -82,13 +83,11 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
         {turns?.map((turn) => <div className="chat-turn" key={turn.id}>
           <div className="chat-user"><p>{turn.text}</p>{turn.context.market && <small>{turn.context.market.venue} · {turn.context.market.title}</small>}</div>
           <div className="chat-answer">
+            {chat.pending.includes(turn.id) ? <AgentThinking/> : <>
             <img src="/odds-mark.svg" alt="" width={29} height={29}/>
             <div>
               <span className="chat-author">Odds Agent</span>
-              {turn.reply && turn.reply.kind !== "answer" && !turn.error && turn.routingEngine === "gemini" &&
-                <p className="fine">Interpreted by Gemini</p>}
-              {chat.pending.includes(turn.id) ? <p className="muted">Checking evidence…</p>
-                : turn.error ? <><p role="status">{turn.error}</p>
+              {turn.error ? <><p role="status">{turn.error}</p>
                   <button type="button" className="text-button" onClick={() => active && !busy && void chat.reply(active.id, turn)}>Retry reply</button></>
                 : turn.reply?.kind === "answer" ? <>
                   <OddsAnswer answer={turn.reply.value} useMarket={compact ? undefined : (next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
@@ -106,7 +105,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                 : turn.reply?.kind === "copy" ? <>
                   <p>{turn.reply.value.token ? "Verify the source fill, then size the order against today’s book."
                     : "Paste the trader’s Odds fill link to check the position and current price."}</p>
-                  {turn.reply.interpreted && turn.routingEngine !== "gemini" && <p className="fine">Odds Agent trade intent</p>}
+                  {turn.reply.interpreted && <p className="fine">Odds Agent trade intent</p>}
                   <button type="button" className="text-button" onClick={() => {
                     if (turn.reply?.kind === "copy") reviewCopy(turn.reply.value);
                   }}>{turn.reply.value.token ? "Verify and review fill" : "Paste a fill link"}</button>
@@ -114,6 +113,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                 : <><p>The reply was interrupted.</p>
                   <button type="button" className="text-button" onClick={() => active && void chat.reply(active.id, turn)}>Retry reply</button></>}
             </div>
+            </>}
           </div>
         </div>)}
       </div>

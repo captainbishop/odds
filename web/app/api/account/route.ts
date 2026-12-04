@@ -10,6 +10,7 @@ import { handleSearchPrefix, normalizeHandle, validHandle } from "../../../lib/a
 import { validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef, SocialInteraction } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
+import { agentClientTimeout } from "../../../lib/agent-timing.ts";
 import type { AgentReply } from "../../../lib/odds-agent.ts";
 import { parseCopyToken } from "../../../lib/copy-fill.ts";
 import { forwardPositionRequest, positionAccess } from "../../../lib/position-access.ts";
@@ -287,7 +288,7 @@ async function handle(request: Request) {
         body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
           sharedFill: Boolean(post.fill || parent?.fill || parseCopyToken(post.body) || parseCopyToken(parent?.body ?? "")),
           postContext: parent && { id: parent.id, body: parent.body } }),
-        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000) });
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(agentClientTimeout) });
       const reply = await response.json().catch(() => null) as AgentReply | null;
       if (!response.ok || !reply || typeof reply.title !== "string" || !Array.isArray(reply.points) || !Array.isArray(reply.evidence)) {
         return error("Odds Agent is unavailable. Try again.", 503);

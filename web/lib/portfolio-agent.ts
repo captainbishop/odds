@@ -1,4 +1,5 @@
 import type { AgentReply } from "./odds-agent";
+import { agentClientTimeout } from "./agent-timing.ts";
 import { fetchKalshiConnection, fetchPortfolio } from "./portfolio.ts";
 import type { PortfolioPage, PortfolioRow } from "./portfolio";
 import type { Story, Venue } from "./types";
@@ -42,7 +43,7 @@ export async function readOpenHoldings(wallet: string, signal: AbortSignal) {
 
 export async function compareHeadlineToPortfolio(wallet: string, story?: Headline, requestSignal?: AbortSignal): Promise<AgentReply> {
   if (!story) return { title: "Choose a headline", points: ["Open a headline to compare it with your venue holdings."], evidence: [] };
-  const deadline = AbortSignal.timeout(20_000);
+  const deadline = AbortSignal.timeout(agentClientTimeout);
   const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
   const { rows, checked, unavailable } = await readOpenHoldings(wallet, signal);
   if (!checked.length) return { title: unavailable.length ? "Portfolio unavailable" : "Connect a venue first",

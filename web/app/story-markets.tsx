@@ -8,6 +8,7 @@ import { findHeadlineMarkets, isHolding, readOpenHoldings } from "../lib/portfol
 import type { Story } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { LoadingMark } from "./loading-mark";
+import { agentClientTimeout } from "../lib/agent-timing";
 
 export function StoryMarkets({ story, wallet, openPosition, askPositions }: {
   story: Story; wallet: string; openPosition: (market: MarketMatch) => void; askPositions: () => void;
@@ -21,7 +22,7 @@ export function StoryMarkets({ story, wallet, openPosition, askPositions }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(agentClientTimeout)]);
     void findHeadlineMarkets({ url, title, source }, signal).then((answer) => {
       if (!controller.signal.aborted) setLookup(answer);
     }).catch(() => {

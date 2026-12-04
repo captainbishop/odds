@@ -33,7 +33,7 @@ test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", 
     { prompt: "@Odds prepare a trade", intentOnly: true }]) {
     const response = await ask(input);
     assert.equal(response.status, 503);
-    assert.match((await response.json()).error, /Qwen.*unavailable/i);
+    assert.match((await response.json()).error, /Odds Agent couldn’t finish/i);
   }
   assert.equal(upstream.mock.callCount(), 6);
 });
@@ -48,6 +48,7 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
   let groq = 429;
   let timedOut = false;
   let badEvidence = false;
+  let geminiStatus = 200;
   const question = "What does funded protection cover?";
   const answer = "Your margin absorbs the initial loss. The vault can cover further losses up to its funded reserve.";
   const geminiModel = "gemini-3.5-flash-lite";
@@ -66,6 +67,7 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
     assert.equal(url.href, "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent");
     assert.equal(init.headers["x-goog-api-key"], "test-gemini-key");
     assert.equal(request.generationConfig.responseMimeType, "application/json");
+    if (geminiStatus !== 200) return Response.json({}, { status: geminiStatus, headers: { "Retry-After": "45" } });
     const user = JSON.parse(request.contents[0].parts[0].text);
     let content;
     if (user.prompt) {
@@ -96,7 +98,20 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
   badEvidence = true;
   const invalid = await askProtection();
   assert.equal(invalid.status, 503);
-  assert.equal(invalid.headers.get("Retry-After"), "120");
+  assert.equal(invalid.headers.get("Retry-After"), null);
+  assert.match((await invalid.json()).error, /couldn’t finish/i);
+  badEvidence = false;
+  geminiStatus = 503;
+  const failedBackup = await askProtection();
+  assert.equal(failedBackup.status, 503);
+  assert.equal(failedBackup.headers.get("Retry-After"), null);
+  assert.match((await failedBackup.json()).error, /couldn’t finish/i);
+  geminiStatus = 429;
+  const throttledBackup = await askProtection();
+  assert.equal(throttledBackup.status, 503);
+  assert.equal(throttledBackup.headers.get("Retry-After"), "45");
+  assert.match((await throttledBackup.json()).error, /busy/i);
+  geminiStatus = 200;
   events.length = 0;
   groq = 401;
   assert.equal((await askProtection()).status, 503);

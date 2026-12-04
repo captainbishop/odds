@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 export type QwenProvider = "groq" | "local";
 type QwenReply = { content: unknown; provider: QwenProvider };
 type AgentModelReply = { content: unknown; provider: QwenProvider | "gemini" };
-type QwenAttempt = { reply: QwenReply | null; retryable?: true };
+type QwenAttempt = { reply: QwenReply | null; retryable?: true; retryAfter?: number | null };
 
 const minimumTimeout = 1200;
 
@@ -14,13 +14,13 @@ function modelReply(value: unknown, input: object | string) {
   } catch { return null; }
 }
 
-function reportQuota(response: Response, onQuota?: (seconds: number) => void) {
+function quotaDelay(response: Response) {
+  if (response.status !== 429) return undefined;
   const header = response.headers.get("retry-after");
-  if (response.status === 429 && header && /^\d{1,6}$/.test(header)) onQuota?.(Number(header));
+  return header && /^\d{1,6}$/.test(header) ? Number(header) : null;
 }
 
-async function queryQwen(system: string, input: object | string, timeout: number, maxTokens: number, jsonObject: boolean,
-  onQuota?: (seconds: number) => void): Promise<QwenAttempt> {
+async function queryQwen(system: string, input: object | string, timeout: number, maxTokens: number, jsonObject: boolean): Promise<QwenAttempt> {
   const unavailable = { reply: null };
   if (timeout < minimumTimeout) return unavailable;
   const keyFile = process.env.ODDS_GROQ_API_KEY_FILE;
@@ -43,9 +43,8 @@ async function queryQwen(system: string, input: object | string, timeout: number
     });
   } catch { return { reply: null, retryable: true }; }
   if (!response.ok) {
-    reportQuota(response, onQuota);
     return response.status === 408 || response.status === 429 || response.status >= 500
-      ? { reply: null, retryable: true } : unavailable;
+      ? { reply: null, retryable: true, retryAfter: quotaDelay(response) } : unavailable;
   }
   const data = await response.json().catch(() => null);
   const parsed = modelReply(data?.choices?.[0]?.message?.content, input);
@@ -57,15 +56,18 @@ export async function askQwen(system: string, input: object | string, timeout: n
 }
 
 export async function askAgentModel(system: string, input: object | string, timeout: number, maxTokens: number,
-  jsonObject = false, onQuota?: (seconds: number) => void): Promise<AgentModelReply | null> {
+  jsonObject = false, onQuota?: (seconds: number | null) => void): Promise<AgentModelReply | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   const started = Date.now();
   const canFailOver = Boolean(key) && timeout >= minimumTimeout * 2;
-  const qwenBudget = canFailOver ? Math.floor(timeout * 0.55) : timeout;
-  const qwen = await queryQwen(system, input, qwenBudget, maxTokens, jsonObject, onQuota);
+  const qwenBudget = canFailOver ? Math.min(4_000, Math.max(minimumTimeout, Math.floor(timeout / 3))) : timeout;
+  const qwen = await queryQwen(system, input, qwenBudget, maxTokens, jsonObject);
   if (qwen.reply) return qwen.reply;
   const remaining = timeout - (Date.now() - started);
-  if (!key || !qwen.retryable || remaining < minimumTimeout) return null;
+  if (!key || !qwen.retryable || remaining < minimumTimeout) {
+    if (qwen.retryAfter !== undefined) onQuota?.(qwen.retryAfter);
+    return null;
+  }
   try {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(remaining),
@@ -78,7 +80,8 @@ export async function askAgentModel(system: string, input: object | string, time
       }),
     });
     if (!response.ok) {
-      reportQuota(response, onQuota);
+      const delay = quotaDelay(response);
+      if (delay !== undefined) onQuota?.(delay);
       return null;
     }
     const candidate = (await response.json())?.candidates?.[0];

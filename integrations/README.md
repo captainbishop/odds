@@ -14,4 +14,4 @@ Qwen reads each Agent request before Odds retrieves the relevant facts. Story an
 
 ## Gemini fallback
 
-Set `GEMINI_API_KEY` on the web server to enable Gemini 3.5 Flash-Lite for Agent requests when an attempted Qwen call hits quota, times out or the upstream service fails. Odds labels Gemini replies and uses the same evidence and order-review checks. Automated thesis watches continue to use Qwen. [Gemini model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
+Set `GEMINI_API_KEY` on the web server to enable automatic Gemini 3.5 Flash-Lite fallback when an attempted Qwen call hits quota, times out or the upstream service fails. Both models use the same evidence and order-review checks. Automated thesis watches continue to use Qwen. [Gemini model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)

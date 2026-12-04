@@ -26,7 +26,7 @@ Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** u
 
 Qwen interprets each Agent request before Odds looks up evidence or prepares a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
 
-Set the optional server-side `GEMINI_API_KEY` in Vercel Production or `web/.env.local` to enable Gemini 3.5 Flash-Lite after a Qwen quota, timeout or upstream service failure. The Agent identifies which model answered and still requires verified evidence or a separate signed order review. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
+Set the optional server-side `GEMINI_API_KEY` in Vercel Production or `web/.env.local` to enable automatic Gemini 3.5 Flash-Lite fallback after a Qwen quota, timeout or upstream service failure. Both models use the same evidence and order-review checks. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
 
 ## In-app wallet
 

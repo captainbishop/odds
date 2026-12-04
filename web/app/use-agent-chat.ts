@@ -3,18 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MarketRef } from "../lib/community";
 import { isScenarioMarket } from "../lib/scenario";
-import type { AgentEngine, AgentReply } from "../lib/odds-agent";
+import type { AgentReply } from "../lib/odds-agent";
 import type { TradeContext } from "../lib/odds-agent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
 import { compareHeadlineToPortfolio } from "../lib/portfolio-agent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
+import { agentClientTimeout } from "../lib/agent-timing";
 
 type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source">; trade?: TradeContext };
 type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string } |
   { kind: "scenario"; value?: { id: string; title: string } } | { kind: "copy"; value: CopyDraft; interpreted?: true };
-type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string; routingEngine?: AgentEngine };
+type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
 const emptyHistory: Conversation[] = [];
 
@@ -87,7 +88,7 @@ export function useAgentChat(polyWallet: string, profileId?: string) {
   async function reply(chatId: string, turn: ChatTurn) {
     const requests = scope.current?.key === key ? scope.current?.requests : undefined;
     if (!requests || requests.signal.aborted) return;
-    function update(change: Pick<ChatTurn, "reply" | "error" | "routingEngine">) {
+    function update(change: Pick<ChatTurn, "reply" | "error">) {
       setHistory((items) => items.map((item) => item.id === chatId
         ? { ...item, turns: item.turns.map((entry) => entry.id === turn.id ? { ...entry, ...change } : entry) } : item));
     }
@@ -121,7 +122,7 @@ export function useAgentChat(polyWallet: string, profileId?: string) {
           history: related.slice(0, 3).reverse().map(({ text, reply }) => ({ question: text,
             answer: reply?.kind === "answer" ? (reply.value.answer ?? reply.value.points.join(" ")).slice(0, 630) : undefined })),
         }),
-        signal: AbortSignal.any([requests.signal, AbortSignal.timeout(20_000)]),
+        signal: AbortSignal.any([requests.signal, AbortSignal.timeout(agentClientTimeout)]),
       });
       const payload = await response.json();
       if (requests.signal.aborted) return;
@@ -129,13 +130,11 @@ export function useAgentChat(polyWallet: string, profileId?: string) {
         update({ error: typeof payload?.error === "string" ? payload.error : "Odds couldn’t answer right now." });
         return;
       }
-      const { tradeIntent, clientAction, routingEngine } = payload as AgentReply;
-      update({ routingEngine });
+      const { tradeIntent, clientAction } = payload as AgentReply;
       if (clientAction === "portfolio") {
         const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story, requests.signal);
         if (currentPortfolio === portfolioRevision.current && !requests.signal.aborted) {
-          setPortfolioReplies((items) => ({ ...items, [turn.id]: { ...answer,
-            routingEngine: answer.routingEngine === "gemini" ? "gemini" : routingEngine } }));
+          setPortfolioReplies((items) => ({ ...items, [turn.id]: answer }));
         }
         return;
       }

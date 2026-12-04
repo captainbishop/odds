@@ -46,7 +46,7 @@ const system = [
 ].join(" ");
 
 export async function interpretAgentRequest(prompt: string, context: IntentContext, timeout: number,
-  onQuota?: (seconds: number) => void): Promise<AgentRouting | null> {
+  onQuota?: (seconds: number | null) => void): Promise<AgentRouting | null> {
   const modelInput = { ...context, prompt: modelQuestion(prompt),
     headline: context.headline && modelQuestion(context.headline),
     postText: context.postText && modelQuestion(context.postText),

@@ -10,6 +10,7 @@ import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 import type { AgentTradeIntent } from "../lib/agent-trade-intent";
 import type { AgentReply } from "../lib/odds-agent";
+import { agentRoutingTimeout } from "../lib/agent-timing";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Draft, MarketRef, Post, PostContext, PostType, TradeShare } from "../lib/community";
 import type { Market, MarketDetail } from "../lib/types";
@@ -19,6 +20,7 @@ import { useRemote } from "./use-odds";
 import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import { PublisherAvatar } from "./publisher-avatar";
+import { AgentThinking } from "./loading-mark";
 
 export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef; trade?: TradeShare };
 
@@ -78,7 +80,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
         const response = await fetch("/api/agent", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prompt: draft.body, market, intentOnly: true, sharedFill: Boolean(fill) }),
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.timeout(agentRoutingTimeout + 3_000),
         });
         const result: { error?: string; intent: AgentTradeIntent | null } = await response.json();
         if (!response.ok) { setError(result.error ?? "Odds couldn’t check this request. Try again."); return; }
@@ -238,12 +240,9 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, openThre
 export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarket?: (market: MarketRef) => void }) {
   return <>
     <strong>{answer.title}</strong>
-    {answer.explanationEngine && answer.answer && <p className="fine">Answered by {answer.explanationEngine === "gemini" ? "Gemini" : "Qwen"}</p>}
-    {!answer.answer && answer.routingEngine === "gemini" && <p className="fine">Interpreted by Gemini</p>}
     {answer.answer && <p className="agent-copy">{answer.answer}</p>}
     {answer.storyAnalysis && answer.points.length === 1 ? <p className="agent-copy">{answer.points[0]}</p>
       : answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
-    {answer.storyAnalysis === "qwen" && <p className="fine">{answer.storyAnalysisProvider === "groq" ? "Qwen 3.8 via Groq" : "Answered by Qwen"}</p>}
     {answer.briefs && answer.briefs.length > 0 && <ul className="agent-market-results">
       {answer.briefs.map(({ id, kind, market, observation, check, source, profile }) => <li key={id}>
         <small className="fine agent-market-rule">{signalLabels[kind]} · {market.venue}</small>
@@ -274,12 +273,13 @@ export function AgentThreadReply({ post, asking, retry }: {
 }) {
   const canRetryThesis = post.agent?.storyAnalysis === "unavailable" || post.agent?.title === "What I can check";
   const canRetrySearch = !post.agent?.storyAnalysis && (post.agent?.markets || wantsMarketLookup(post.body));
+  if (asking) return <aside className="agent-reply" aria-label="Odds Agent reply"><AgentThinking/></aside>;
   return <aside className="agent-reply" aria-label="Odds Agent reply">
     <div className="post-meta"><Radio size={16}/><strong>Odds Agent</strong></div>
-    {asking ? <p className="fine" role="status">Checking the available evidence…</p> : post.agent ? <OddsAnswer answer={post.agent}/>
+    {post.agent ? <OddsAnswer answer={post.agent}/>
       : retry ? <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>
       : <p className="fine">Answer pending</p>}
-    {retry && post.agent && !asking && (canRetryThesis || canRetrySearch) &&
+    {retry && post.agent && (canRetryThesis || canRetrySearch) &&
       <button className="text-button agent-continue" type="button" onClick={retry}>{canRetryThesis ? "Ask Odds again" : "Search markets again"}</button>}
   </aside>;
 }

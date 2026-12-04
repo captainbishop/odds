@@ -300,6 +300,14 @@ h1, h2, h3, p, figure { margin: 0; }
 .loading-mark { display: grid; place-items: center; min-height: max(220px, calc(100dvh - 245px)); pointer-events: none; }
 .loading-mark:not(.loading-mark-compact) > img { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); }
 .loading-mark-compact { min-height: 86px; }
+.agent-thinking { display: inline-flex; }
+@media (prefers-reduced-motion: no-preference) {
+  .agent-thinking > img { animation: agent-pulse 1.4s ease-in-out infinite; }
+  @keyframes agent-pulse {
+    0%, 100% { opacity: .55; transform: scale(.94); }
+    50% { opacity: 1; transform: scale(1.04); }
+  }
+}
 .story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
 .story-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding-inline: 0; }
 .story-reactions { display: flex; margin-inline-start: auto; color: var(--muted); }

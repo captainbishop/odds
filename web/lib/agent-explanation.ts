@@ -64,13 +64,13 @@ const answerInstruction = [
 ].join(" ");
 
 export async function composeAgentAnswer(reply: AgentReply, question: string, factTexts: string[], history: AgentConversationTurn[],
-  remainingMs: number, decision?: DecisionStance, onQuota?: (seconds: number) => void): Promise<AgentReply | null> {
+  remainingMs: number, decision?: DecisionStance, onQuota?: (seconds: number | null) => void): Promise<AgentReply | null> {
   const facts = factTexts.filter(Boolean).slice(0, 14).map((text, index) => ({ id: index + 1, text: modelQuestion(text.slice(0, 620)) }));
   const conversation = history.map(({ question, answer }) => ({
     question: modelQuestion(question), answer: answer ? modelQuestion(answer) : undefined,
   }));
   const result = await askAgentModel(answerInstruction, { question: modelQuestion(question), conversation, facts, decision },
-    Math.min(remainingMs, 9_500), 240, true, onQuota);
+    Math.min(remainingMs, 11_000), 240, true, onQuota);
   const response = result?.content as { answer?: unknown; factIds?: unknown; stance?: unknown } | undefined;
   const answer = typeof response?.answer === "string" ? response.answer.trim() : "";
   const ids = response?.factIds;

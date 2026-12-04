@@ -11,6 +11,7 @@ import { readMarketBriefs } from "../../../lib/market-briefs.ts";
 import { diverseBriefs, signalLabels } from "../../../lib/types.ts";
 import { interpretAgentRequest, modelQuestion } from "../../../lib/agent-trade-intent.ts";
 import type { AgentConversationTurn } from "../../../lib/agent-trade-intent.ts";
+import { agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-timing.ts";
 
 function conversation(value: unknown): AgentConversationTurn[] {
   if (!Array.isArray(value)) return [];
@@ -28,7 +29,7 @@ const capabilities = [
 ];
 
 export async function POST(request: Request) {
-  const deadline = Date.now() + 17_000;
+  const deadline = Date.now() + agentRequestTimeout;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
     story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown;
     sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
@@ -64,12 +65,12 @@ export async function POST(request: Request) {
   } : undefined;
 
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
-  let retryAfter: number | undefined;
-  const onQuota = (seconds: number) => { retryAfter = Math.min(retryAfter ?? seconds, seconds); };
+  let retryAfter: number | null | undefined;
+  const onQuota = (seconds: number | null) => { retryAfter = seconds; };
   const unavailable = () => {
-    if (retryAfter !== undefined) headers["Retry-After"] = String(retryAfter);
-    const error = retryAfter !== undefined ? "Odds Agent has reached its model usage limit. Try again shortly."
-      : "Qwen is temporarily unavailable. Try again.";
+    if (typeof retryAfter === "number") headers["Retry-After"] = String(retryAfter);
+    const error = retryAfter !== undefined ? "Odds Agent is busy. Try again shortly."
+      : "Odds Agent couldn’t finish that reply. Try again.";
     return Response.json({ error }, { status: 503, headers });
   };
   const postLink = postContext && { label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) };
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
     sharedFill: input?.sharedFill === true, headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
-  }, 5_000, onQuota);
+  }, Math.min(agentRoutingTimeout, deadline - Date.now()), onQuota);
   const routingEngine = route?.provider === "gemini" ? "gemini" : "qwen";
   headers["X-Odds-Trade-Intent"] = route ? routingEngine : "unavailable";
   if (!route) return unavailable();
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
     if (!query || !marketWords(query).length) return explain({ title: "Market search", points: [], evidence: [] },
       ["No exact subject was supplied for this requested market search. The user can name an event or attach its headline."]);
     const lookup = answerMarketLookup(await discoverMarkets(query, story?.title ?? ""), story);
-    const reply = story ? await compareStoryMarkets(lookup, story, deadline - Date.now() - 3500) : lookup;
+    const reply = story ? await compareStoryMarkets(lookup, story, deadline - Date.now() - 7_000) : lookup;
     reply.marketLookup = { query, interpretedBy: routingEngine };
     if (postLink) reply.evidence.push(postLink);
     const facts = [...reply.points, ...(reply.markets ?? []).slice(0, 5).map(market => market.venue + " lists an open contract: " + market.title +

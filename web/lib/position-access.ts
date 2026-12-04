@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { localWallet } from "./wallet-chain.ts";
 import { accountCookies, isAccountSetCookie } from "./account-cookies.ts";
+import { agentClientTimeout } from "./agent-timing.ts";
 
 function httpsOrigin(value: string | undefined) {
   try {
@@ -79,7 +80,8 @@ export async function forwardPositionRequest(request: Request, route: Route, max
       if (Buffer.byteLength(body) > maxBody) return new Response(null, { status: 413, headers: cache });
       headers.set("Content-Type", "application/json");
     }
-    const result = await fetch(url, { method: request.method, body, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(account ? 24_000 : 14_000) });
+    const result = await fetch(url, { method: request.method, body, headers, cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(account && body ? agentClientTimeout + 4_000 : account ? 24_000 : 14_000) });
     const responseHeaders = new Headers(cache);
     for (const header of ["Content-Type", "Retry-After"]) {
       const value = result.headers.get(header);
