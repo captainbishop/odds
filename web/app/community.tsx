@@ -11,7 +11,7 @@ import type { CopyDraft } from "../lib/copy-fill";
 import type { AgentTradeIntent } from "../lib/agent-trade-intent";
 import type { AgentReply } from "../lib/odds-agent";
 import type { PositionDraft } from "../lib/position-intent";
-import type { Draft, MarketRef, Post, PostContext, PostType } from "../lib/community";
+import type { Draft, MarketRef, Post, PostContext, PostType, TradeShare } from "../lib/community";
 import type { Market, MarketDetail } from "../lib/types";
 import { marketKey, signalLabels } from "../lib/types";
 import { cents, clock, relativeTime } from "./display";
@@ -20,7 +20,7 @@ import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import { PublisherAvatar } from "./publisher-avatar";
 
-export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef };
+export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef; trade?: TradeShare };
 
 const types: PostType[] = ["Post", "Forecast", "Bet"];
 const tagOdds = (body: string) => mentionsOdds(body) ? body : (body.trimEnd() ? body.trimEnd() + " " : "") + "@Odds ";
@@ -48,7 +48,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
     ? "/api/market?" + new URLSearchParams({ venue: market.venue, id: market.id })
     : null, 60_000);
   const rulesVersion = detail.error ? undefined : detail.value?.rulesVersion;
-  const tagged = type === "Post" && mentionsOdds(body);
+  const tagged = !request.trade && type === "Post" && mentionsOdds(body);
 
   useEffect(() => { panel.current?.showModal(); (postText.current ?? panel.current?.querySelector("h2"))?.focus(); }, []);
   async function publish(event: FormEvent<HTMLFormElement>) {
@@ -65,7 +65,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
       probability: probability === "" ? undefined : Number(probability),
     } : undefined;
     const draft: Draft = {
-      type, body: body.trim(), market: market && marketRef(market), attachment,
+      type, body: body.trim(), market: market && marketRef(market), attachment, fill: request.trade?.fill,
     };
     const problem = validateDraft(draft);
     if (problem) { setError(problem); return; }
@@ -109,19 +109,21 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
   return <dialog ref={panel} onClose={close} aria-labelledby="compose-title">
     <form className="compose-form" onSubmit={publish}>
       <header className="compose-head">
-        <h2 id="compose-title" tabIndex={-1}>{type === "Bet" ? "Place a bet" : "Write a post"}</h2>
+        <h2 id="compose-title" tabIndex={-1}>{request.trade ? "Share a trade" : type === "Bet" ? "Place a bet" : "Write a post"}</h2>
         <button type="button" className="icon-button" aria-label="Close composer" onClick={() => panel.current?.close()}><X size={20}/></button>
       </header>
       {author && type !== "Bet" && <p className="fine">Public post · @{author}</p>}
-      <div className="compose-types" aria-label="Post type">
+      {!request.trade && <div className="compose-types" aria-label="Post type">
         {types.map((item) => <button type="button" key={item} aria-pressed={type === item} onClick={() => { setType(item); setError(null); }}>{item}</button>)}
-      </div>
+      </div>}
       {type !== "Bet" && <label className="compose-label">{type !== "Post" && <span>Thesis (optional)</span>}
         <textarea ref={postText} autoComplete="off" name="body" aria-label={type === "Post" ? "Post text" : undefined}
-          value={body} maxLength={500} rows={3} placeholder={type === "Post" ? "What’s happening?" : undefined}
+          value={body} maxLength={500} rows={3} placeholder={request.trade ? "Add a note (optional)" : type === "Post" ? "What’s happening?" : undefined}
           onChange={(event) => { setBody(event.target.value); setError(null); }}/>
       </label>}
-      {(market || type !== "Post" || choices.size > 0) && <MarketPicker
+      {request.trade ? <div className="post-market community-market">
+        <span><small>Odds fill · {request.trade.market.venue}</small><strong>{request.trade.market.title}</strong></span>
+      </div> : (market || type !== "Post" || choices.size > 0) && <MarketPicker
         label={type === "Post" ? undefined : "Market"} placeholder={type === "Post" ? "Attach a market" : undefined}
         markets={[...choices.values()]} value={market}
         onChange={(next) => { setMarket(next && marketRef(next)); setError(null); }}/>}
@@ -135,14 +137,14 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
       {market && type === "Forecast" && !rulesVersion && <p className="fine" role="status">{detail.error ? "Venue rules unavailable." : "Checking venue rules…"}</p>}
       {error && <p className="compose-error" role="alert">{error}</p>}
       <div className="compose-foot">
-        {type === "Post" && <button type="button" className="text-button" aria-label="Tag @Odds" title="Tag @Odds" onClick={() => {
+        {!request.trade && type === "Post" && <button type="button" className="text-button" aria-label="Tag @Odds" title="Tag @Odds" onClick={() => {
           const next = tagOdds(body);
           if (next.length <= 500) setBody(next);
           else setError("Leave room for @Odds.");
           postText.current?.focus();
         }}>@Odds</button>}
         <button className="primary-button" type="submit" disabled={checking}>{checking ? "Checking…" : tagged ? "Ask Odds"
-          : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Continue to trade" : "Post"}</button>
+          : request.trade ? "Post trade" : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Continue to trade" : "Post"}</button>
       </div>
     </form>
   </dialog>;
@@ -197,31 +199,34 @@ export function ReplyComposer({ context, editor, submit, author }: {
   </form>;
 }
 
-export function PostRow({ post, author, now, liked, toggleLike, thread, askOdds, openMarket, openAuthor, saved, toggleSave, children }: {
+export function PostRow({ post, author, now, liked, toggleLike, thread, openThread, askOdds, openMarket, openAuthor, saved, toggleSave, children }: {
   post: Post; author?: string; now: number; liked: boolean; toggleLike: () => void; thread: () => void;
-  askOdds?: () => void; openMarket: (market: MarketRef) => void; openAuthor?: () => void;
+  openThread?: () => void; askOdds?: () => void; openMarket: (market: MarketRef) => void; openAuthor?: () => void;
   saved?: boolean; toggleSave?: () => void; children?: ReactNode;
 }) {
   const attachment = post.attachment;
   const market = post.type === "Post" && (post.story || post.replyTo) ? undefined : post.market;
-  return <article className="timeline-row community-post">
+  const body = post.body.replace(/https?:\/\/[^\s]+#fill=oddsfill1\.[^\s]+/g, "").trim();
+  return <article className="timeline-row community-post" aria-label={author ? `Post by @${author}` : "Post"}>
     {openAuthor ? <button type="button" className="avatar-button" aria-label={`Open @${author} profile`} onClick={openAuthor}><Avatar name={author}/></button> : <Avatar name={author}/>}
     <div className="post-body">
       <div className="post-meta">
         {openAuthor ? <button type="button" className="identity-link" onClick={openAuthor}>@{author}</button> : <strong>{author ? "@" + author : "You"}</strong>}
-        <span>·</span><time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>
+        <span>·</span>{openThread ? <button type="button" className="identity-link" aria-label="Open post conversation" onClick={openThread}>
+          <time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>
+        </button> : <time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>}
         {post.type === "Bet" && <span className="post-label">Self-reported bet</span>}
         {post.type === "Forecast" && <span className="post-label">Forecast</span>}
       </div>
-      {post.body && <p className="post-text">{post.body.replace(/https?:\/\/[^\s]+#fill=oddsfill1\.[^\s]+/g, "").trim()}</p>}
+      {body && <p className="post-text">{body}</p>}
       {market && <button className="post-market community-market" onClick={() => openMarket(market)}>
-        <span><small>{market.venue} · {market.outcome}</small><strong>{market.title}</strong></span>
+        <span><small>{post.fill ? "Odds fill · " : ""}{market.venue} · {market.outcome}</small><strong>{market.title}</strong></span>
         {attachment?.probability !== undefined && <span className="post-market-price">{attachment.probability}%</span>}
         {attachment?.entry !== undefined && <span className="post-market-price">{attachment.side === "yes" ? "For" : "Against"} · {cents(attachment.entry / 100)}</span>}
       </button>}
       <div className="row-actions">
-        <button className="icon-button social-count" aria-label="Reply" title="Reply" onClick={thread}><MessageCircle size={18}/>{Boolean(post.replies) && <span>{post.replies}</span>}</button>
-        <button className="icon-button social-count" aria-label={liked ? "Unlike post" : "Like post"} title={liked ? "Unlike post" : "Like post"} aria-pressed={liked} onClick={toggleLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/>{Boolean(post.likes) && <span>{post.likes}</span>}</button>
+        <button className="icon-button social-count" aria-label={post.replies ? `Reply · ${post.replies} ${post.replies === 1 ? "reply" : "replies"}` : "Reply"} title="Reply" onClick={thread}><MessageCircle size={18}/>{Boolean(post.replies) && <span>{post.replies}</span>}</button>
+        <button className="icon-button social-count" aria-label={`${liked ? "Unlike post" : "Like post"}${post.likes ? ` · ${post.likes} ${post.likes === 1 ? "like" : "likes"}` : ""}`} title={liked ? "Unlike post" : "Like post"} aria-pressed={liked} onClick={toggleLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/>{Boolean(post.likes) && <span>{post.likes}</span>}</button>
         {toggleSave && <button className="icon-button" aria-label={saved ? "Remove post bookmark" : "Bookmark post"} aria-pressed={saved} onClick={toggleSave}><Bookmark size={18} fill={saved ? "currentColor" : "none"}/></button>}
         {askOdds && <button className="text-button thread-ask" type="button" onClick={askOdds}><Radio size={16}/> Ask Odds</button>}
       </div>
@@ -233,7 +238,8 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, askOdds,
 export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarket?: (market: MarketRef) => void }) {
   return <>
     <strong>{answer.title}</strong>
-    {answer.explanationEngine === "qwen" && answer.answer && <p className="fine">Answered by Qwen</p>}
+    {answer.explanationEngine && answer.answer && <p className="fine">Answered by {answer.explanationEngine === "gemini" ? "Gemini" : "Qwen"}</p>}
+    {!answer.answer && answer.routingEngine === "gemini" && <p className="fine">Interpreted by Gemini</p>}
     {answer.answer && <p className="agent-copy">{answer.answer}</p>}
     {answer.storyAnalysis && answer.points.length === 1 ? <p className="agent-copy">{answer.points[0]}</p>
       : answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}

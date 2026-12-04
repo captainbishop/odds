@@ -1,5 +1,7 @@
 "use client";
 
+import type { TradeShare } from "../lib/community";
+
 import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
@@ -35,7 +37,7 @@ function openMarket(event: MouseEvent<HTMLAnchorElement>, selection: Selection, 
 }
 
 function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, href, onPostTrade }: MarketNavigation & {
-  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null; onChange: () => void; onPostTrade: (link: string) => void;
+  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null; onChange: () => void; onPostTrade: (trade: TradeShare) => void;
 }) {
   const { state, terms } = position;
   const selection = { venue: terms.venue, id: terms.id };
@@ -75,7 +77,7 @@ function PortfolioItem({ row, onOpen, href, ask }: { row: PortfolioRow; onOpen: 
 export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPostTrade, children }: {
   wallet: string; openAccounts: () => void; back: () => void;
   onOpen: (selection: Selection) => void; href: (selection: Selection) => string;
-  ask: (market: { venue: Venue; id: string; title: string; outcome: string }) => void; onPostTrade: (link: string) => void; children?: ReactNode;
+  ask: (market: { venue: Venue; id: string; title: string; outcome: string }) => void; onPostTrade: (trade: TradeShare) => void; children?: ReactNode;
 }) {
   const [view, setView] = useState<PortfolioView>("positions");
   const [filter, setFilter] = useState<PortfolioSource | "All">("All");

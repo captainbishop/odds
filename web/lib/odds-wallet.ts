@@ -47,7 +47,11 @@ export async function signWithConnectedOddsWallet(owner: Address, transaction: T
     account, chain, transaction: Uint8Array.from(getTransactionEncoder().encode(transaction)),
   });
   if (!result || !matchingAccount(wallet.accounts, owner)) throw new Error("Your wallet account changed. Review the transaction again.");
-  const returned = getTransactionDecoder().decode(result.signedTransaction);
+  return verifyWalletSignature(owner, transaction, result.signedTransaction);
+}
+
+export async function verifyWalletSignature(owner: Address, transaction: Transaction, signedTransaction: Uint8Array) {
+  const returned = getTransactionDecoder().decode(signedTransaction);
   const signature = returned.signatures[owner];
   if (!signature || transaction.messageBytes.length !== returned.messageBytes.length ||
       !transaction.messageBytes.every((byte, index) => byte === returned.messageBytes[index]) ||

@@ -35,3 +35,20 @@ export async function verifyPrivyAccessToken(accessToken: string, { appId, key }
     return null;
   }
 }
+
+export async function privyOwnsWallet(accessToken: string, appId: string, subject: string, address: string, origin: string) {
+  try {
+    // Privy uses this read-only endpoint for user.refreshUser().
+    const response = await fetch("https://auth.privy.io/api/v1/users/me", {
+      headers: { Authorization: "Bearer " + accessToken, "privy-app-id": appId, Origin: origin },
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) return false;
+    const { user } = await response.json();
+    if (typeof user?.id !== "string" || appId + ":" + user.id !== subject || !Array.isArray(user.linked_accounts)) return false;
+    return user.linked_accounts.some((account: Record<string, unknown> | null) => account?.type === "wallet" && account.chain_type === "solana" &&
+      account.wallet_client_type === "privy" && account.connector_type === "embedded" && account.address === address);
+  } catch {
+    return false;
+  }
+}

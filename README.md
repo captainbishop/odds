@@ -35,7 +35,7 @@ Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find 
 
 ## Try the demo
 
-Browse markets and news on the [Odds preview](https://tryodds.vercel.app). Sign in when you’re ready to follow a trader, post or trade. New profiles choose a public handle. To try protected trades, use your connected Solana wallet on Devnet and tap **+** in **Wallet** for starter SOL.
+Browse markets and news on the [Odds preview](https://tryodds.vercel.app). **Log in / Sign up** opens over the landing page. New profiles choose a public handle. Email and Google sign-ins set up a Solana wallet. To try protected trades, open **Wallet** and tap **+** for 0.05 test SOL on Devnet.
 
 1. Open **Home**, choose a headline and reply with `@Odds is there a market for this?`. Open a result to see the venue’s rules, chart and order book. Use **Agent** to ask about the market privately.
 2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. Choose **Sign and open position** when the terms match your trade.
@@ -64,7 +64,7 @@ The funded reserve covers the part of a protected position’s adverse price mov
 | Wallet and portfolio | Trade with the Solana wallet you connected to Odds, request test SOL, and see Odds receipts alongside connected venue positions, orders and fills. |
 | Venue orders | Connect a Polymarket signer or a Kalshi trading key. Review the outcome, size, limit and venue balance, then place an order or cancel its unfilled quantity. [Connection requirements](docs/x-interface.md#trading-with-a-venue-account) |
 
-Odds stores public profiles and posts on the account service. Private chat history is saved in the current browser under your profile. Odds sends recent turns to Qwen when you ask a follow-up. Choose **Odds** in the ticket for protected positions and window trades.
+Odds stores public posts, replies and reactions on the account service. Private chat history stays in the current browser under your profile. Odds sends recent turns to Qwen, or to the configured Gemini fallback when Qwen is unavailable. Choose **Odds** in the ticket for protected positions and window trades.
 
 ## Architecture
 
@@ -88,7 +88,7 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 | --- | --- | --- |
 | Web | Next.js 16, React, TypeScript and CSS | [web/app/](web/app/) |
 | Wallet and settlement | Solana Kit, Rust position program and Anza local validator | [web/lib/wallet-chain.ts](web/lib/wallet-chain.ts) · [contracts/](contracts/) |
-| Agent | Qwen through Groq or an OpenAI-compatible local endpoint | [web/lib/agent-model.ts](web/lib/agent-model.ts) |
+| Agent | Qwen through Groq or a local endpoint, with optional Gemini failover | [web/lib/agent-model.ts](web/lib/agent-model.ts) |
 | Background work | Node.js and SQLite | [scripts/](scripts/) · [web/lib/settlement-registry.ts](web/lib/settlement-registry.ts) |
 
 ## What each integration does

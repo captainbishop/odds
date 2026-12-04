@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
-import type { Draft, Post } from "./community.ts";
+import type { Draft, Engagement, Post, SocialInteraction } from "./community.ts";
 import type { AgentReply } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
 import type { AccountState, OddsProfile } from "./account-model.ts";
@@ -46,6 +46,9 @@ export class AccountStore {
       CREATE TABLE IF NOT EXISTS post_likes (
         post TEXT NOT NULL REFERENCES posts(id), account TEXT NOT NULL REFERENCES profiles(id), PRIMARY KEY (post, account)
       );
+      CREATE TABLE IF NOT EXISTS story_likes (
+        story TEXT NOT NULL, account TEXT NOT NULL REFERENCES profiles(id), PRIMARY KEY (story, account)
+      );
       CREATE TABLE IF NOT EXISTS post_answers (
         post TEXT PRIMARY KEY REFERENCES posts(id), reply TEXT NOT NULL
       );
@@ -79,13 +82,15 @@ export class AccountStore {
   }
 
   startSession(method: Method, key: string, token: string, now: number, options: {
-    current: string | null; registration?: string; credential?: WebAuthnCredential; previousCounter?: number; replace?: string;
+    current: string | null; registration?: string; credential?: WebAuthnCredential; previousCounter?: number; replace?: string; privyWallet?: string;
   }) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       if (options.current && (!options.replace || this.session(options.replace, Date.now()) !== options.current)) return null;
       const existing = this.credential(method, key);
       if (existing && options.current && existing.account !== options.current) return null;
+      const privyWallet = method === "privy" ? options.privyWallet : undefined;
+      if (privyWallet && existing?.data && existing.data !== privyWallet) return null;
       if (method === "passkey" && existing && options.previousCounter === undefined) return null;
       let id = existing?.account ?? options.current;
       if (!id) {
@@ -100,8 +105,10 @@ export class AccountStore {
           if (this.passkey(key)?.credential.counter !== options.previousCounter) return null;
           this.db.prepare("UPDATE credentials SET data = ? WHERE method = ? AND key = ?").run(data, method, key);
         } else this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, ?)").run(method, key, id, data);
-      } else if (!existing) this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, NULL)").run(method, key, id);
-      const wallet = method === "solana" ? key : options.replace && options.current ? this.sessionWallet(options.current, options.replace) : null;
+      } else if (!existing) this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, ?)").run(method, key, id, privyWallet ?? null);
+      else if (privyWallet && !existing.data) this.db.prepare("UPDATE credentials SET data = ? WHERE method = 'privy' AND key = ?").run(privyWallet, key);
+      const wallet = method === "solana" ? key : method === "privy" ? privyWallet ?? existing?.data :
+        options.replace && options.current ? this.sessionWallet(options.current, options.replace)?.address : null;
       if (options.replace) this.endSession(options.replace);
       this.db.prepare("DELETE FROM account_sessions WHERE expires <= ?").run(now);
       this.db.prepare("INSERT INTO account_sessions VALUES (?, ?, ?)").run(hash(token), id, now + sessionSeconds * 1000);
@@ -156,6 +163,27 @@ export class AccountStore {
     else this.db.prepare("DELETE FROM post_likes WHERE post = ? AND account = ?").run(id, account);
   }
 
+  likeStory(story: string, account: string, wanted: boolean) {
+    if (wanted) this.db.prepare("INSERT OR IGNORE INTO story_likes VALUES (?, ?)").run(story, account);
+    else this.db.prepare("DELETE FROM story_likes WHERE story = ? AND account = ?").run(story, account);
+  }
+
+  storyEngagement(stories: string[], viewer: string | null): Engagement[] {
+    const read = this.db.prepare(`SELECT
+      (SELECT count(*) FROM story_likes WHERE story = ?) AS likes,
+      EXISTS(SELECT 1 FROM story_likes WHERE story = ? AND account = ?) AS liked,
+      (SELECT count(*) FROM posts WHERE json_extract(draft, '$.story.url') = ? AND json_extract(draft, '$.replyTo') IS NULL) AS replies`);
+    return stories.map((key) => {
+      const row = read.get(key, key, viewer, key)!;
+      return { key, likes: Number(row.likes), replies: Number(row.replies), liked: Boolean(row.liked) };
+    });
+  }
+
+  postInteraction(id: string, viewer: string): SocialInteraction | undefined {
+    const post = this.posts("p.id = ?", [id], viewer, 1)[0];
+    return post && { kind: "post", key: id, likes: post.likes ?? 0, replies: post.replies ?? 0, liked: Boolean(post.liked) };
+  }
+
   answer(id: string, reply: AgentReply) {
     this.db.prepare("INSERT INTO post_answers VALUES (?, ?) ON CONFLICT(post) DO UPDATE SET reply = excluded.reply").run(id, JSON.stringify(reply));
   }
@@ -167,11 +195,13 @@ export class AccountStore {
   }
 
   private sessionWallet(account: string, token?: string) {
-    const row = this.db.prepare(`SELECT c.key FROM credentials c
-      LEFT JOIN session_wallets w ON w.token = ? AND w.wallet = c.key
-      WHERE c.account = ? AND c.method = 'solana'
-      ORDER BY w.wallet IS NULL, c.rowid DESC LIMIT 1`).get(token ? hash(token) : null, account);
-    return typeof row?.key === "string" ? row.key : undefined;
+    const row = this.db.prepare(`WITH wallets(address, provider, recent) AS (
+      SELECT key, 'external', rowid FROM credentials WHERE account = ? AND method = 'solana'
+      UNION ALL
+      SELECT data, 'privy', rowid FROM credentials WHERE account = ? AND method = 'privy' AND data IS NOT NULL
+    ) SELECT address, provider FROM wallets LEFT JOIN session_wallets w ON w.token = ? AND w.wallet = address
+      ORDER BY w.wallet IS NULL, provider = 'privy', recent DESC LIMIT 1`).get(account, account, token ? hash(token) : null);
+    return typeof row?.address === "string" ? { address: row.address, privy: row.provider === "privy" } : undefined;
   }
 
   needsHandle(account: string) {
@@ -185,7 +215,8 @@ export class AccountStore {
     if (profile.handle.startsWith(pendingHandlePrefix)) return { ...emptyAccount, onboarding: { id: profile.id } };
     const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
     const wallet = this.sessionWallet(profile.id, token);
-    return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)), ...(wallet ? { wallet } : {}) };
+    return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)),
+      ...(wallet ? { wallet: wallet.address, ...(wallet.privy ? { walletProvider: "privy" as const } : {}) } : {}) };
   }
 
   setHandle(account: string, handle: string, onboarding: boolean) {

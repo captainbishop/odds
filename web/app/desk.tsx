@@ -10,7 +10,7 @@ import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "../lib/types";
 import { diverseBriefs, marketKey, signalLabels } from "../lib/types";
 import { marketRef } from "../lib/community";
-import type { Draft, MarketRef, Post } from "../lib/community";
+import type { Draft, Engagement, MarketRef, Post, SocialInteraction, TradeShare } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { previewContracts } from "../lib/position-intent";
 import { parseCopyToken } from "../lib/copy-fill";
@@ -57,7 +57,6 @@ const themes = ["System", "Light", "Dark"] as const;
 const homeTabs = ["For you", "Following", "Traders", "News"] as const;
 const mobileNav: View[] = ["Home", "Explore", "Markets", "Agent", "Portfolio"];
 const categories = ["All", "World", "Politics", "Sports", "Crypto", "Entertainment", "Economics", "Business", "Culture", "Science", "Weather"];
-const noFollows: string[] = [];
 const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
 const noMarkets: Market[] = [];
@@ -65,6 +64,8 @@ const noSavedPosts: string[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
 type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean; publisher?: string; story?: string; post?: string; user?: string };
+type SocialFeed = { posts: Post[]; viewer: string | null };
+type UpdatedInteraction = { viewer: string; received: number; value: SocialInteraction };
 
 function readLocation(search: string): Location {
   const params = new URLSearchParams(search);
@@ -107,12 +108,13 @@ function SearchForm({ submit, initial = "" }: { submit: (value: string) => void;
   </form>;
 }
 
-type StoryInteractions = { liked: boolean; saved: boolean; followed: boolean;
+type StoryInteractions = { liked: boolean; likes: number; replies: number; saved: boolean; followed: boolean;
   onLike: () => void; onSave: () => void; onFollow: () => void; profile: () => void };
 
-function StoryActions({ source, liked, saved, followed, onLike, onSave, onFollow }: Omit<StoryInteractions, "profile"> & { source: string }) {
+function StoryActions({ source, liked, likes, saved, followed, onLike, onSave, onFollow }: Omit<StoryInteractions, "profile" | "replies"> & { source: string }) {
   return <>
-    <button className="icon-button" aria-label={liked ? "Unlike headline" : "Like headline"} title={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={onLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/></button>
+    <button className="icon-button social-count" aria-label={`${liked ? "Unlike headline" : "Like headline"}${likes ? ` · ${likes} ${likes === 1 ? "like" : "likes"}` : ""}`}
+      title={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={onLike}><Heart size={18} fill={liked ? "currentColor" : "none"}/>{likes > 0 && <span>{likes}</span>}</button>
     <button className="icon-button" aria-label={saved ? "Remove bookmark" : "Bookmark story"} title={saved ? "Remove bookmark" : "Bookmark story"} aria-pressed={saved} onClick={onSave}>{saved ? <BookmarkCheck size={18}/> : <Bookmark size={18}/>}</button>
     <button className="icon-button" aria-label={(followed ? "Unfollow " : "Follow ") + source} title={(followed ? "Unfollow " : "Follow ") + source} aria-pressed={followed} onClick={onFollow}>{followed ? <UserCheck size={18}/> : <UserPlus size={18}/>}</button>
   </>;
@@ -134,7 +136,8 @@ function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractio
         event.preventDefault(); thread();
       }}>{story.title}</a>
       <div className="row-actions">
-        <button className="icon-button" aria-label="View headline conversation" title="View conversation" onClick={thread}><MessageCircle size={18}/></button>
+        <button className="icon-button social-count" aria-label={interactions.replies ? `View headline conversation · ${interactions.replies} ${interactions.replies === 1 ? "reply" : "replies"}` : "View headline conversation"}
+          title="View conversation" onClick={thread}><MessageCircle size={18}/>{interactions.replies > 0 && <span>{interactions.replies}</span>}</button>
         <StoryActions source={story.source} {...interactions}/>
         <span>{story.category}</span>
       </div>
@@ -169,7 +172,7 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
       </div>}
     </>}
     <div className="story-actions">
-      <button className="text-button" type="button" onClick={reply}><MessageCircle size={18}/> Reply</button>
+      <button className="text-button" type="button" onClick={reply}><MessageCircle size={18}/> Reply{interactions.replies > 0 && <span>{interactions.replies}</span>}</button>
       <button className="text-button" type="button" onClick={ask}><Radio size={18}/> Ask Odds</button>
       <div className="story-reactions"><StoryActions source={story.source} {...interactions}/></div>
     </div>
@@ -246,11 +249,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [theme, setTheme] = useLocal("odds.appearance", "System");
   const [bookmarks, setBookmarks] = useLocal("odds.bookmarks", noBookmarks);
   const [savedPosts, setSavedPosts] = useLocal("odds.bookmarked-posts", noSavedPosts);
-  const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const account = useOddsAccount(initialAccount);
   const [authOpen, setAuthOpen] = useState(initialAuthOpen || Boolean(initialAccount.onboarding));
   const [accountNote, setAccountNote] = useState("");
   const [socialRevision, refreshSocial] = useState(0);
+  const [socialUpdates, setSocialUpdates] = useState<UpdatedInteraction[]>([]);
+  const pendingLikes = useRef(new Set<string>());
   const [visiblePosts, setVisiblePosts] = useState<Post[] | null>(null);
   const [visibleNews, setVisibleNews] = useState<Story[] | null>(null);
   const previousProfile = useRef<string | undefined>(undefined);
@@ -301,11 +305,20 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
   const { view, market, publisher, story: storyId, post: postId, user } = location;
-  const timeline = useRemote<{ posts: Post[] }>(account.ready ? "/api/account?timeline=1" : null, 30_000, socialRevision);
-  const discussionFeed = useRemote<{ posts: Post[] }>(postId || storyId
+  const timeline = useRemote<SocialFeed>(account.ready ? "/api/account?timeline=1" : null, 30_000, socialRevision);
+  const discussionFeed = useRemote<SocialFeed>(postId || storyId
     ? "/api/account?" + new URLSearchParams({ timeline: "1", ...(postId ? { thread: postId } : { story: storyId! }) }) : null, 20_000, socialRevision);
-  const publicProfile = useRemote<{ handle: string; posts: Post[] }>(
+  const publicProfile = useRemote<SocialFeed & { handle: string }>(
     view === "Profile" && user && validHandle(user) ? "/api/account?handle=" + encodeURIComponent(user) : null, null, socialRevision);
+  const storyQuery = new URLSearchParams({ storyStats: "1" });
+  const overviewStories = view === "Bookmarks" ? bookmarks : publisher ? (headlines.value?.stories ?? []).filter(({ source }) => source === publisher)
+    : view === "Home" ? visibleNews ?? headlines.value?.stories ?? [] : headlines.value?.stories ?? [];
+  for (const url of [...new Set([...(storyId ? [storyId] : []), ...overviewStories.slice(0, 60).map(({ url }) => url)])]) {
+    const entry = new URLSearchParams({ story: url }).toString();
+    if (url.length <= 2048 && (storyQuery.toString().length + entry.length < 6500 || !storyQuery.has("story"))) storyQuery.append("story", url);
+  }
+  const storyStats = useRemote<{ stories: Engagement[]; viewer: string | null }>(
+    account.ready && storyQuery.has("story") ? "/api/account?" + storyQuery : null, 30_000, socialRevision);
   const briefs = useRemote<{ items: MarketBrief[] }>(view === "Home" || view === "Explore" ? "/api/briefs" : null, 60_000, marketRevision);
   const directory = useMarketDirectory(view === "Markets", marketFilters.venue);
 
@@ -401,10 +414,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     socialOrigin.current = { location, scroll: window.scrollY };
     navigate({ view, market: null, publisher, story: story.url });
   }
-  function openPost(post: Post, mention = false) {
+  function openPost(post: Post, mention = false, focusReply = true) {
     if (mention && !requireAccount()) return;
-    if (postId === post.id) { replyEditor.current?.focus(mention); return; }
-    replyTarget.current = { id: post.id, mention };
+    if (postId === post.id) { if (focusReply) replyEditor.current?.focus(mention); return; }
+    if (focusReply) replyTarget.current = { id: post.id, mention };
     socialOrigin.current = { location, scroll: window.scrollY };
     navigate({ view, market: null, publisher, post: post.id });
   }
@@ -414,15 +427,20 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     navigate(previous?.location ?? { view: view === "Profile" && !discussion ? "Home" : view, market: null, publisher }, true);
     if (previous) requestAnimationFrame(() => window.scrollTo(0, previous.scroll));
   }
-  function toggleLike(id: string) {
-    if (!requireAccount()) return;
-    setLikes((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
+  function updateSocial(result?: AccountState) {
+    if (result?.interaction && result.profile) {
+      const update = { viewer: result.profile.id, received: Date.now(), value: result.interaction };
+      setSocialUpdates((items) => [update, ...items.filter(({ viewer, value }) =>
+        viewer === update.viewer && (value.key !== update.value.key || value.kind !== update.value.kind))].slice(0, 120));
+    }
+    refreshSocial((value) => value + 1);
   }
-  function likePost(post: Post) {
-    if (!requireAccount()) return;
+  function setLike(kind: "post" | "story", key: string, wanted: boolean) {
+    if (!requireAccount() || pendingLikes.current.has(key)) return;
+    pendingLikes.current.add(key);
     setAccountNote("");
-    void account.update({ action: "like", id: post.id, wanted: !post.liked })
-      .then(() => refreshSocial((value) => value + 1)).catch((error) => setAccountNote(error.message));
+    void account.update(kind === "post" ? { action: "like", id: key, wanted } : { action: "like-story", story: key, wanted })
+      .then(updateSocial).catch((error) => setAccountNote(error.message)).finally(() => pendingLikes.current.delete(key));
   }
   function toggleFollow(source: string) {
     if (!requireAccount()) return;
@@ -441,8 +459,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     else privateChat.start({ market: marketRef(item), trade });
     setShowTradeChat(true);
   }
-  function postTrade(link: string) {
-    compose({ type: "Post", prompt: "My Odds fill\n" + link });
+  function postTrade(trade: TradeShare) {
+    compose({ type: "Post", market: trade.market, trade });
   }
   function moreSignals() {
     if (!requireAccount()) return;
@@ -469,8 +487,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   async function publish(draft: Draft) {
     if (!requireAccount()) throw new Error("Sign in to continue.");
     const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    await account.update({ action: "publish", id: post.id, draft });
-    refreshSocial((value) => value + 1);
+    updateSocial(await account.update({ action: "publish", id: post.id, draft }));
     if (mentionsOdds(post.body)) void ask(post);
     if (!draft.story && !draft.replyTo && (view !== "Home" || market)) {
       navigate({ view: "Home", market: null });
@@ -508,8 +525,29 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
   const allStories = headlines.value?.stories ?? [];
   const latestPosts = timeline.value?.posts ?? noPosts;
-  const postsById = new Map([...visiblePosts ?? [], ...ownPosts, ...latestPosts, ...publicProfile.value?.posts ?? [],
-    ...discussionFeed.value?.posts ?? []].map((post) => [post.id, post]));
+  const postUpdates = new Map(socialUpdates.filter(({ viewer, value }) => viewer === profileId && value.kind === "post")
+    .map((update) => [update.value.key, update]));
+  const postsById = new Map([...visiblePosts?.map((post) => ({ ...post, liked: false })) ?? [], ...ownPosts].map((post) => [post.id, post]));
+  const postReceived = new Map<string, number>();
+  for (const source of [timeline, publicProfile, discussionFeed].sort((a, b) => (a.received ?? 0) - (b.received ?? 0))) {
+    for (const post of source.value?.posts ?? []) {
+      postsById.set(post.id, { ...post, liked: Boolean(profileId && source.value?.viewer === profileId && post.liked) });
+      postReceived.set(post.id, source.received ?? 0);
+    }
+  }
+  for (const [id, { received, value }] of postUpdates) {
+    const post = postsById.get(id);
+    if (post && received >= (postReceived.get(id) ?? 0)) {
+      postsById.set(id, { ...post, likes: value.likes, liked: value.liked, replies: value.replies });
+    }
+  }
+  const storiesByUrl = new Map((storyStats.value?.stories ?? [])
+    .map(({ liked, ...stats }) => [stats.key, { ...stats, liked: Boolean(profileId && storyStats.value?.viewer === profileId && liked) }]));
+  for (const { viewer, received, value } of socialUpdates) {
+    if (viewer === profileId && value.kind === "story" && (!storiesByUrl.has(value.key) || received >= (storyStats.received ?? 0))) {
+      storiesByUrl.set(value.key, value);
+    }
+  }
   const timelinePosts = [...new Set([...ownPosts.filter((post) => !post.replyTo && !post.story), ...visiblePosts ?? []].map(({ id }) => id))]
     .map((id) => postsById.get(id)!).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const stableStories = visibleNews ?? allStories;
@@ -548,28 +586,33 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const leadBrief = briefItems[0];
   const lead = view === "Home" && tab === "For you" ? leadBrief?.market ?? discoveries[0] : null;
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
-  const storyInteractions = (story: Story): StoryInteractions => ({
-    liked: likes.includes(story.url), saved: bookmarks.some(({ url }) => url === story.url), followed: following.includes(story.source),
-    profile: () => openProfile(story.source), onLike: () => toggleLike(story.url), onFollow: () => toggleFollow(story.source),
-    onSave: () => { if (requireAccount()) setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items]); },
-  });
+  const storyInteractions = (story: Story): StoryInteractions => {
+    const key = URL.parse(story.url)?.href ?? story.url;
+    const { liked = false, likes = 0, replies = 0 } = storiesByUrl.get(key) ?? {};
+    return { liked, likes, replies, saved: bookmarks.some(({ url }) => url === story.url), followed: following.includes(story.source),
+      profile: () => openProfile(story.source), onLike: () => setLike("story", key, !liked), onFollow: () => toggleFollow(story.source),
+      onSave: () => { if (requireAccount()) setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items]); },
+    };
+  };
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={headlines.received ?? Date.parse(story.publishedAt)}
     {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
-  const postRow = (post: Post) => {
-    const copied = parseCopyToken(post.body);
+  const postRow = (entry: Post) => {
+    const post = postsById.get(entry.id) ?? entry;
+    const copied = post.fill ?? parseCopyToken(post.body)?.token;
     const action = post.agent?.tradeIntent;
-    const parentFill = action?.kind === "copy" && parseCopyToken(postsById.get(post.replyTo ?? "")?.body ?? "");
+    const parent = action?.kind === "copy" ? postsById.get(post.replyTo ?? "") : undefined;
+    const parentFill = parent?.fill ?? parseCopyToken(parent?.body ?? "")?.token;
     const mine = !post.author || post.author === account.profile?.handle;
     const bookmarked = savedPosts.includes(post.id);
     return <PostRow key={post.id} post={post} author={post.author} now={Math.max(headlines.received ?? 0, timeline.received ?? 0, Date.parse(post.createdAt))}
-    liked={post.author ? Boolean(account.profile && post.liked) : likes.includes(post.id)} toggleLike={() => likePost(post)} openMarket={open}
+    liked={Boolean(profileId && post.liked)} toggleLike={() => setLike("post", post.id, !post.liked)} openMarket={open}
     openAuthor={post.author ? () => openProfile("@" + post.author) : undefined}
     saved={bookmarked} toggleSave={() => { if (requireAccount()) setSavedPosts((ids) => ids.includes(post.id) ? ids.filter((id) => id !== post.id) : [post.id, ...ids]); }}
-    thread={() => openPost(post)} askOdds={() => openPost(post, true)}>
+    thread={() => openPost(post)} openThread={() => openPost(post, false, false)} askOdds={() => openPost(post, true)}>
     {action?.kind === "copy" ? <button type="button" className="text-button" onClick={() => reviewCopy({
-      token: copied?.token ?? (parentFill || null)?.token ?? "", budget: action.budget, drift: action.drift,
+      token: copied ?? parentFill ?? "", budget: action.budget, drift: action.drift,
     })}>Review verified fill</button> : copied && <button type="button" className="text-button"
-      onClick={() => reviewCopy({ token: copied.token })}>Copy trade</button>}
+      onClick={() => reviewCopy({ token: copied })}>Copy trade</button>}
     {action?.kind === "draft" && post.market && <button type="button" className="text-button" onClick={() => {
       if (post.market) reviewPosition({ market: post.market, side: action.side, contracts: action.contracts });
     }}>Review position</button>}
@@ -583,7 +626,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
 
   const gatedView = !account.profile && !discussion &&
     (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Profile" && !user && !publisher);
-  return <OddsWalletProvider profile={profileId} linked={account.wallet}>
+  return <OddsWalletProvider profile={profileId} linked={account.wallet} walletProvider={account.walletProvider} privyAppId={privyAppId}>
     <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">

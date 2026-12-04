@@ -7,9 +7,9 @@ import {
 } from "@solana/kit";
 import type { Address } from "@solana/kit";
 import { getAllocateWithSeedInstruction, getCreateAccountWithSeedInstruction, getTransferSolInstruction, SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
-import { DEVNET_GENESIS, localWallet, rpcOptions, verifiedGenesis, walletRpc } from "./wallet-chain";
+import { DEVNET_GENESIS, localWallet, rpcOptions, verifiedGenesis, walletRpc } from "./wallet-chain.ts";
 
-const grantAmount = 10_000_000n;
+const grantAmount = 50_000_000n;
 const feeReserve = 10_000n;
 
 export function faucetConfigured() {

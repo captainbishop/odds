@@ -3,6 +3,9 @@ import type { AgentReply } from "./odds-agent.ts";
 
 export type PostType = "Post" | "Forecast" | "Bet";
 export type MarketRef = Pick<Market, "venue" | "id" | "title" | "outcome">;
+export type TradeShare = { fill: string; market: MarketRef };
+export type Engagement = { key: string; likes: number; replies: number; liked: boolean };
+export type SocialInteraction = Engagement & { kind: "post" | "story" };
 export type PostContext = { story?: Story; replyTo?: string; market?: MarketRef };
 export type Attachment = {
   market: MarketRef;
@@ -11,7 +14,7 @@ export type Attachment = {
   side?: "yes" | "no";
   entry?: number;
 };
-export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment };
+export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment; fill?: string };
 export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply;
   author?: string; liked?: boolean; likes?: number; replies?: number };
 
@@ -19,7 +22,7 @@ export const marketRef = ({ venue, id, title, outcome }: MarketRef): MarketRef =
 
 export function validateDraft(draft: Draft) {
   if (draft.body.trim().length > 500) return "Keep the post within 500 characters.";
-  if (draft.type === "Post") return draft.body.trim() ? null : "Write something to post.";
+  if (draft.type === "Post") return draft.body.trim() || draft.fill ? null : "Write something to post.";
   const attachment = draft.attachment;
   if (!attachment?.market || !attachment.rulesVersion) return "Select a market with available resolution rules.";
   if (draft.type === "Forecast") {

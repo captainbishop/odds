@@ -1,7 +1,8 @@
-import type { Post } from "./community.ts";
+import type { Post, SocialInteraction } from "./community.ts";
 
 export type OddsProfile = { id: string; handle: string };
-export type AccountState = { profile: OddsProfile | null; posts: Post[]; following: string[]; wallet?: string; onboarding?: { id: string } };
+export type AccountState = { profile: OddsProfile | null; posts: Post[]; following: string[]; wallet?: string; walletProvider?: "privy";
+  onboarding?: { id: string }; interaction?: SocialInteraction };
 
 export const emptyAccount: AccountState = { profile: null, posts: [], following: [] };
 export const normalizeHandle = (value: string) => value.trim().replace(/^@/, "").toLowerCase();

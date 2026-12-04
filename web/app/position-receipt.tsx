@@ -9,6 +9,7 @@ import { openingCollateral, positionPhase, positionPriceResult, positionProtecti
 import type { PositionReference } from "../lib/review";
 import { formatSol, walletScope } from "../lib/wallet-chain";
 import { copyToken } from "../lib/copy-fill";
+import type { TradeShare } from "../lib/community";
 import { restingLimitsEnabled } from "../lib/position-network";
 import { syncRestingLimits } from "../lib/resting-limit-chain";
 import { readLocalPositions } from "../lib/wallet-store";
@@ -109,7 +110,7 @@ const markStatus = {
 
 export function PositionReceipt({ position, reference, checkedAt, market, onChange, onPostTrade, children }: {
   position: LocalPosition; reference?: PositionReference; checkedAt?: number | null; market?: ReactNode;
-  onChange?: () => void; onPostTrade?: (link: string) => void; children?: ReactNode;
+  onChange?: () => void; onPostTrade?: (trade: TradeShare) => void; children?: ReactNode;
 }) {
   const { terms, settlement, state } = position;
   const realized = realizedPosition(position);
@@ -138,9 +139,13 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const referenceStatus = reference && reference.kind !== "live" && reference.kind !== "resolved" ? markStatus[reference.kind] : "Unavailable";
   const remaining = checkedAt == null ? null : Math.max(0, terms.expires - checkedAt);
 
+  function tradeShare(): TradeShare {
+    return { fill: copyToken({ network: walletScope, venue: terms.venue, id: terms.id, signature: position.signature }),
+      market: { venue: terms.venue, id: terms.id, title: (position.title ?? terms.id).slice(0, 250), outcome: terms.outcome.slice(0, 120) } };
+  }
   function fillLink() {
     const url = new URL("/?view=agent", window.location.origin);
-    url.hash = "fill=" + copyToken({ network: walletScope, venue: terms.venue, id: terms.id, signature: position.signature });
+    url.hash = "fill=" + tradeShare().fill;
     return url.href;
   }
   async function shareFill() {
@@ -252,7 +257,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     {!scenario && state === "open" && phase === "active" && !position.close && !position.refund &&
       <div className="copy-fill-share">
         <button className="text-button" type="button" onClick={() => { void shareFill(); }}>Share verified fill</button>
-        {onPostTrade && <button className="text-button" type="button" onClick={() => onPostTrade(fillLink())}>Post trade</button>}
+        {onPostTrade && <button className="text-button" type="button" onClick={() => onPostTrade(tradeShare())}>Post trade</button>}
         {share === "Link copied" ? <span className="fine" role="status">{share}</span>
           : share && <input aria-label="Verified fill link" readOnly value={share} onFocus={(event) => event.target.select()}/>}
       </div>}

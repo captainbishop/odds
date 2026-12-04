@@ -1,12 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { formatSol, parseSol, walletScope } from "../web/lib/wallet-chain.ts";
 import { connectedOddsWallet, signWithConnectedOddsWallet, supportsOddsTransactions } from "../web/lib/odds-wallet.ts";
+import { faucetClaimed, grantTestSol } from "../web/lib/wallet-faucet.ts";
 
 const require = createRequire(new URL("../web/package.json", import.meta.url));
 const { appendTransactionMessageInstruction, blockhash, compileTransaction, createTransactionMessage, generateKeyPairSigner,
-  getAddressEncoder, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction,
+  getAddressDecoder, getAddressEncoder, getCompiledTransactionMessageDecoder, getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction,
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash } = require("@solana/kit");
 const { getTransferSolInstruction } = require("@solana-program/system");
 
@@ -22,6 +27,56 @@ test("invalid, negative, zero and fractional lamport amounts cannot be reviewed"
   for (const value of ["", "0", "-1", "1e-9", "4,5", "0.0000000001", "10000000000"]) {
     assert.equal(parseSol(value), null, value);
   }
+});
+
+test("the sponsored faucet signs a 0.05 test SOL grant once per wallet", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-faucet-test-"));
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const publicBytes = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
+  const sponsor = getAddressDecoder().decode(publicBytes);
+  const owner = (await generateKeyPairSigner()).address;
+  const keypair = join(directory, "faucet.json");
+  writeFileSync(keypair, JSON.stringify([...privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32), ...publicBytes]));
+  const previous = { ODDS_FAUCET_KEYPAIR_FILE: process.env.ODDS_FAUCET_KEYPAIR_FILE, ODDS_DEVNET_RPC_URL: process.env.ODDS_DEVNET_RPC_URL };
+  process.env.ODDS_FAUCET_KEYPAIR_FILE = keypair;
+  process.env.ODDS_DEVNET_RPC_URL = "https://rpc.odds.example";
+  context.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+  let sent = 0;
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    const { id, method, params } = JSON.parse(options.body);
+    const index = { slot: 1 };
+    let result;
+    if (method === "getGenesisHash") result = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+    else if (method === "getBalance") result = { context: index, value: 100_000_000 };
+    else if (method === "getMinimumBalanceForRentExemption") result = 329_600;
+    else if (method === "getLatestBlockhash") result = { context: index,
+      value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 } };
+    else if (method === "getAccountInfo") result = { context: index, value: sent ?
+      { owner: sponsor, lamports: 329_600, executable: false, rentEpoch: 1, space: 0, data: ["", "base64"] } : null };
+    else if (method === "sendTransaction") {
+      const transaction = getTransactionDecoder().decode(Buffer.from(params[0], "base64"));
+      const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
+      assert.equal(message.instructions.length, 2);
+      const transfer = message.instructions[1];
+      const data = new DataView(transfer.data.buffer, transfer.data.byteOffset, transfer.data.byteLength);
+      assert.equal(data.getUint32(0, true), 2);
+      assert.equal(data.getBigUint64(4, true), 50_000_000n);
+      assert.deepEqual([...transfer.accountIndices].map(position => message.staticAccounts[position]), [sponsor, owner]);
+      result = getSignatureFromTransaction(transaction);
+      sent++;
+    } else assert.fail(method);
+    return Response.json({ jsonrpc: "2.0", id, result });
+  });
+  assert.deepEqual(await grantTestSol(owner), { claimed: false });
+  assert.equal(await faucetClaimed(owner), true);
+  assert.deepEqual(await grantTestSol(owner), { claimed: true });
+  assert.equal(sent, 1);
 });
 
 test("a linked Wallet Standard account signs only the reviewed transaction on the configured network", async () => {

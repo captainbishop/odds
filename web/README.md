@@ -24,13 +24,15 @@ Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** u
 
 **Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
 
-Qwen interprets each Agent request before Odds looks up the relevant evidence or prepares a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
+Qwen interprets each Agent request before Odds looks up evidence or prepares a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
+
+Set the optional server-side `GEMINI_API_KEY` in Vercel Production or `web/.env.local` to enable Gemini 3.5 Flash-Lite after a Qwen quota, timeout or upstream service failure. The Agent identifies which model answered and still requires verified evidence or a separate signed order review. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
 
 ## In-app wallet
 
 Open **Wallet** from the navigation to send or receive test SOL and check confirmed activity. The transfer review shows the recipient, amount and estimated fee before you sign. Tap **+** next to the balance to request starter SOL. The sponsored faucet icon disappears when Odds finds the wallet’s grant receipt.
 
-Odds uses the compatible Solana wallet you signed in with or linked in **Accounts**. Select Devnet in your wallet and approve transactions there. The sponsored faucet sends 0.01 test SOL to the selected address. The official faucet is available when the sponsor faucet is disabled. The optional demo wallet keeps its signing key in this browser. Clearing site data removes access to the demo wallet.
+Email and Google sign-in create a Privy Solana wallet and restore it on repeat sign-ins. You can also use the wallet you signed in with or linked in **Accounts**. Approve trades and transfers on Devnet. The sponsored faucet sends 0.05 test SOL to an address that has yet to claim. The official faucet is available when the sponsor faucet is disabled. The optional demo wallet keeps its signing key in this browser. Clearing site data removes access to the demo wallet.
 
 ## Odds profiles
 
@@ -40,7 +42,7 @@ For Privy email codes, enable Email in Privy, allow the Odds origin and set `PRI
 
 The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 
-Set `ODDS_FAUCET_KEYPAIR_FILE` to an external Solana keypair file for a dedicated, funded test wallet. On Devnet, set `ODDS_FAUCET_ORIGIN` to the app’s exact HTTPS origin, or its HTTP loopback origin for local development. `ODDS_DEVNET_RPC_URL` optionally supplies the server’s Devnet RPC, including OrbitFlare. The faucet grants 0.01 test SOL once per wallet at that sponsor address. Its spend is limited to the dedicated wallet balance.
+Set `ODDS_FAUCET_KEYPAIR_FILE` to an external Solana keypair file for a dedicated, funded test wallet. On Devnet, set `ODDS_FAUCET_ORIGIN` to the app’s exact HTTPS origin, or its HTTP loopback origin for local development. `ODDS_DEVNET_RPC_URL` optionally supplies the server’s Devnet RPC, including OrbitFlare. The faucet grants 0.05 test SOL once per wallet at that sponsor address. Earlier grants count toward this limit. The public sponsor pays for grants and their network fees. The trader’s wallet pays for its trades.
 
 For a local run, start a Solana test validator at `127.0.0.1:8896` using `solana-test-validator --bind-address 127.0.0.1 --rpc-port 8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` before starting or building the web app, then request test SOL from **Receive**. Localnet and Devnet wallets are stored separately.
 

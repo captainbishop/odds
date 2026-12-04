@@ -33,10 +33,11 @@ export function WalletPanel(props: WalletProps) {
 }
 
 function WalletDetails({ close, openAccounts }: WalletProps) {
-  const { read, linked, browser, usingBrowser, useBrowser, rememberBrowser } = useOddsWallet();
+  const { read, linked, browser, usingBrowser, embedded, useBrowser, rememberBrowser } = useOddsWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef(false);
   const activeLinked = linked && !usingBrowser;
+  const extensionLinked = activeLinked && !embedded;
   const [screen, setScreen] = useState<Screen>("overview");
   const [signer, setSigner] = useState<OddsWallet | null>(null);
   const [wallets, setWallets] = useState<ReturnType<ReturnType<typeof getWallets>["get"]>>([]);
@@ -57,7 +58,7 @@ function WalletDetails({ close, openAccounts }: WalletProps) {
   const [review, setReview] = useState<TransferReview | null>(null);
   const receiving = screen === "receive";
   const pendingScope = activeLinked ? walletScope + ":" + linked : walletScope;
-  const connected = signer && activeLinked ? connectedOddsWallet(signer.address, wallets) : null;
+  const connected = signer && extensionLinked ? connectedOddsWallet(signer.address, wallets) : null;
   const pollGrant = receiving && funding && !funding.handoff && !grantConfirmed && (!localWallet || funding.received === null);
   const faucetStatus = useRemote<{ configured: boolean; claimed?: boolean | null }>(signer
     ? "/api/wallet/faucet?" + new URLSearchParams({ owner: signer.address }) : null, pollGrant ? 4_000 : null, revision);
@@ -88,7 +89,7 @@ function WalletDetails({ close, openAccounts }: WalletProps) {
   }, [read]);
 
   useEffect(() => {
-    if (!activeLinked) return;
+    if (!extensionLinked) return;
     const registry = getWallets();
     let releases: (() => void)[] = [];
     function sync() {
@@ -104,7 +105,7 @@ function WalletDetails({ close, openAccounts }: WalletProps) {
     const offUnregister = registry.on("unregister", sync);
     sync();
     return () => { offRegister(); offUnregister(); releases.forEach(release => release()); };
-  }, [activeLinked]);
+  }, [extensionLinked]);
 
   useEffect(() => {
     if (!signer) return;
@@ -310,9 +311,9 @@ function WalletDetails({ close, openAccounts }: WalletProps) {
             {rpcFailed && <p className="fine">Solana is unreachable. Refresh to try again.</p>}
             {!rpcFailed && snapshot && balance === null && <p className="fine">Balance currently unavailable.</p>}
             <button type="button" className="wallet-address-line" onClick={() => copy(signer.address, "Address")} title={signer.address}>{shortAddress(signer.address)}<Copy size={14}/></button>
-            {activeLinked && !connected && <button className="text-button" type="button" disabled={busy}
+            {extensionLinked && !connected && <button className="text-button" type="button" disabled={busy}
               onClick={() => setShowReconnect(value => !value)}>Reconnect wallet</button>}
-            {activeLinked && showReconnect && !connected && <div className="account-wallets">
+            {extensionLinked && showReconnect && !connected && <div className="account-wallets">
               {wallets.length ? wallets.map(wallet => <button key={wallet.name} className="account-wallet-choice" type="button" disabled={busy}
                 onClick={() => void run(async () => {
                   await reconnectOddsWallet(wallet, signer.address);

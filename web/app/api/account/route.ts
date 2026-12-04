@@ -8,12 +8,12 @@ import { AccountStore, accountToken, challengeSeconds, sessionSeconds } from "..
 import type { Challenge } from "../../../lib/account-store.ts";
 import { normalizeHandle, validHandle } from "../../../lib/account-model.ts";
 import { validateDraft } from "../../../lib/community.ts";
-import type { Draft, MarketRef } from "../../../lib/community.ts";
+import type { Draft, MarketRef, SocialInteraction } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
 import type { AgentReply } from "../../../lib/odds-agent.ts";
 import { parseCopyToken } from "../../../lib/copy-fill.ts";
 import { forwardPositionRequest, positionAccess } from "../../../lib/position-access.ts";
-import { privyVerification, verifyPrivyAccessToken } from "../../../lib/privy-auth.ts";
+import { privyOwnsWallet, privyVerification, verifyPrivyAccessToken } from "../../../lib/privy-auth.ts";
 
 export const runtime = "nodejs";
 const path = "/api/account";
@@ -59,6 +59,11 @@ function market(value: unknown): MarketRef | undefined {
   if (id && /^[a-zA-Z0-9_.:-]+$/.test(id) && title && outcome) return { venue: raw.venue, id, title, outcome };
 }
 
+function storyLink(value: unknown) {
+  const url = URL.parse(text(value, 2048));
+  return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : null;
+}
+
 function postDraft(value: unknown): Draft | null {
   const input = value as Input | null;
   if (!input || (input.type !== "Post" && input.type !== "Forecast" && input.type !== "Bet")) return null;
@@ -71,11 +76,17 @@ function postDraft(value: unknown): Draft | null {
   }
   if (input.story) {
     const raw = input.story as Input;
-    const url = URL.parse(text(raw.url, 2048)), title = text(raw.title, 350), source = text(raw.source, 80);
+    const url = storyLink(raw.url), title = text(raw.title, 350), source = text(raw.source, 80);
     const publishedAt = text(raw.publishedAt, 80);
-    if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password ||
-        !title || !source || !Number.isFinite(Date.parse(publishedAt))) return null;
-    draft.story = { url: url.href, title, source, publishedAt, category: text(raw.category, 80) };
+    if (!url || !title || !source || !Number.isFinite(Date.parse(publishedAt))) return null;
+    draft.story = { url, title, source, publishedAt, category: text(raw.category, 80) };
+  }
+  if (input.fill !== undefined) {
+    const fill = text(input.fill, 280);
+    const proof = parseCopyToken(fill);
+    if (input.type !== "Post" || draft.replyTo || draft.story || !proof || proof.token !== fill ||
+        proof.reference.id !== draft.market?.id || proof.reference.venue !== draft.market.venue) return null;
+    draft.fill = fill;
   }
   if (input.attachment && input.type !== "Post") {
     const raw = input.attachment as Input;
@@ -116,12 +127,17 @@ async function handle(request: Request) {
       const handle = params.get("handle");
       if (handle !== null) {
         const value = validHandle(handle) ? store.publicProfile(handle, current) : null;
-        return value ? json(value) : error("Profile not found.", 404);
+        return value ? json({ ...value, viewer: current }) : error("Profile not found.", 404);
+      }
+      if (params.get("storyStats") === "1") {
+        const stories = params.getAll("story");
+        if (!stories.length || stories.length > 64 || stories.some((value) => !storyLink(value))) return error("Choose valid headlines.");
+        return json({ stories: store.storyEngagement([...new Set(stories.map((value) => storyLink(value)!))], current), viewer: current });
       }
       if (params.get("timeline") === "1") {
         const thread = params.get("thread"), story = params.get("story");
         if (thread !== null && !postId.test(thread) || story !== null && (story.length > 2048 || !URL.canParse(story))) return error("Thread not found.", 404);
-        return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined) });
+        return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined), viewer: current });
       }
       return json(store.state(current, session));
     }
@@ -155,8 +171,13 @@ async function handle(request: Request) {
       const accessToken = text(input.accessToken, 8_192);
       const subject = accessToken ? await verifyPrivyAccessToken(accessToken, verification) : null;
       if (!subject) return error("The email session expired or could not be verified. Confirm your code again.", 401);
+      const privyWallet = input.wallet;
+      if (privyWallet !== undefined && (typeof privyWallet !== "string" || !isAddress(privyWallet) ||
+          !await privyOwnsWallet(accessToken, verification.appId, subject, privyWallet, expectedOrigin))) {
+        return error("Odds couldn’t verify this Solana wallet. Retry wallet setup.", 409);
+      }
       const key = accountToken();
-      const id = store.startSession("privy", subject, key, now, { current, registration: randomUUID(), replace: session });
+      const id = store.startSession("privy", subject, key, now, { current, registration: randomUUID(), replace: session, privyWallet });
       if (nonce) store.takeChallenge(nonce, now);
       return id ? complete(id, key) : error("Email sign-in did not finish. Try again.", 409);
     }
@@ -217,6 +238,7 @@ async function handle(request: Request) {
     }
 
     if (!current) return error("Sign in to your Odds profile.", 401);
+    let interaction: SocialInteraction | undefined;
     if (input.action === "handle" || input.action === "finish-onboarding") {
       const handle = normalizeHandle(text(input.handle, 21));
       if (!validHandle(handle)) return error("Use 3–20 characters, starting with a letter. Letters, numbers and underscores are allowed.");
@@ -239,10 +261,18 @@ async function handle(request: Request) {
       }
       const post = { ...draft, id, createdAt: new Date(now).toISOString() };
       if (!store.publish(current, post)) return error("That post was already saved.", 409);
+      if (draft.replyTo) interaction = store.postInteraction(draft.replyTo, current);
+      else if (draft.story) interaction = { kind: "story", ...store.storyEngagement([draft.story.url], current)[0] };
     } else if (input.action === "like") {
       const id = text(input.id, 36);
       if (!postId.test(id) || typeof input.wanted !== "boolean" || !store.hasPost(id)) return error("Post unavailable.", 404);
       store.like(id, current, input.wanted);
+      interaction = store.postInteraction(id, current);
+    } else if (input.action === "like-story") {
+      const story = storyLink(input.story);
+      if (!story || typeof input.wanted !== "boolean") return error("Choose a headline.");
+      store.likeStory(story, current, input.wanted);
+      interaction = { kind: "story", ...store.storyEngagement([story], current)[0] };
     } else if (input.action === "ask") {
       const id = text(input.id, 36);
       const post = postId.test(id) ? store.ownPost(id, current) : null;
@@ -250,7 +280,7 @@ async function handle(request: Request) {
       const parent = post.replyTo ? store.findPost(post.replyTo) : null;
       const response = await fetch(new URL("/api/agent", config.origin), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
-          sharedFill: Boolean(parseCopyToken(post.body) ?? parseCopyToken(parent?.body ?? "")),
+          sharedFill: Boolean(post.fill || parent?.fill || parseCopyToken(post.body) || parseCopyToken(parent?.body ?? "")),
           postContext: parent && { id: parent.id, body: parent.body } }),
         cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000) });
       const reply = await response.json().catch(() => null) as AgentReply | null;
@@ -259,7 +289,7 @@ async function handle(request: Request) {
       }
       store.answer(id, reply);
     } else return error("Choose an Odds account action.");
-    return json(store.state(current, session));
+    return json({ ...store.state(current, session), ...(interaction ? { interaction } : {}) });
   } finally { store.close(); }
 }
 

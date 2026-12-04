@@ -1,5 +1,7 @@
 "use client";
 
+import type { TradeShare } from "../lib/community";
+
 import { ArrowDownRight, ArrowUpRight, ChevronDown, Radio, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
 import type { PositionDraft } from "../lib/position-intent";
@@ -45,7 +47,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   outcomeLabel?: string;
   refreshBook: () => void;
   ask?: (side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number) => void;
-  onPostTrade?: (link: string) => void;
+  onPostTrade?: (trade: TradeShare) => void;
   signedIn: boolean;
   requireAccount: () => boolean;
 }) {

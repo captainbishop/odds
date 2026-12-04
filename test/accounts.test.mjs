@@ -147,6 +147,49 @@ test("Privy email sign-in verifies application and issuer, then uses an Odds ses
   assert.notEqual((await signedIn(await finish(different))).onboarding.id, profile.id);
 });
 
+test("email sign-in binds and restores the Solana wallet reported by Privy", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-privy-wallet-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const appId = "odds-privy-wallet-test", subject = "did:privy:wallet-owner";
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin,
+    ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "", PRIVY_APP_ID: appId,
+    PRIVY_VERIFICATION_KEY: publicKey.export({ type: "spki", format: "pem" }) });
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const claim = encode({ alg: "ES256" }) + "." + encode({ iss: "privy.io", aud: appId, sub: subject, iat: now, exp: now + 600, sid: "test-session" });
+  const accessToken = claim + "." + sign("sha256", Buffer.from(claim), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+  const original = wallet().address, wrong = wallet().address;
+  let activeSubject = subject;
+  let linkedAddress = original;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), "https://auth.privy.io/api/v1/users/me");
+    assert.equal(new Headers(options.headers).get("authorization"), "Bearer " + accessToken);
+    assert.equal(new Headers(options.headers).get("privy-app-id"), appId);
+    return Response.json({ user: { id: activeSubject, linked_accounts: [
+      { type: "wallet", chain_type: "solana", wallet_client_type: "privy", connector_type: "embedded", address: linkedAddress },
+    ] } });
+  });
+  const login = (address) => POST(request({ action: "privy-finish", accessToken, wallet: address }));
+  const prior = await chooseHandle(await signedIn(await login(undefined)), "wallet_reader");
+  assert.equal(prior.wallet, undefined);
+  assert.equal((await login(wrong)).status, 409);
+  activeSubject = "did:privy:somebody-else";
+  assert.equal((await login(original)).status, 409);
+  activeSubject = subject;
+  const state = await signedIn(await login(original));
+  assert.deepEqual(state.profile, prior.profile);
+  assert.equal(state.wallet, original);
+  assert.equal(state.walletProvider, "privy");
+  const restored = await (await GET(request(undefined, state.cookie))).json();
+  assert.equal(restored.wallet, original);
+  assert.equal(restored.walletProvider, "privy");
+  linkedAddress = wrong;
+  assert.equal((await login(wrong)).status, 409);
+  linkedAddress = original;
+  assert.equal((await signedIn(await login(original))).wallet, original);
+});
+
 test("Privy email sign-in can use the configured app’s public key set without an app secret", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-privy-jwks-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -212,6 +255,49 @@ test("wallet sign-in is single use, stable across sessions and isolates profile 
   assert.equal(publiclyVisible.posts[0].body, "Live market note");
   assert.equal(publiclyVisible.posts[0].agent, undefined);
   assert.equal(publiclyVisible.following, undefined);
+});
+
+test("headline interactions are visible publicly and returning viewers see their own reaction", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-headline-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const viewer = await chooseHandle(await signIn(wallet()), "headline_reader");
+  const story = { url: "https://example.org/news/game", title: "News headline", source: "Publisher",
+    publishedAt: "2026-12-04T12:00:00Z", category: "Sports" };
+  const setLike = (wanted, cookie = viewer.cookie) => POST(request({ action: "like-story", story: story.url, wanted }, cookie));
+  assert.equal((await setLike(true, "")).status, 401);
+  assert.equal((await setLike(true)).status, 200);
+  assert.equal((await setLike(true)).status, 200);
+  const id = randomUUID();
+  assert.equal((await POST(request({ action: "publish", id, draft: { type: "Post", body: "Checking the lineup", story } }, viewer.cookie))).status, 200);
+  const query = "?" + new URLSearchParams({ storyStats: "1", story: story.url });
+  for (const [cookie, liked] of [["", false], [viewer.cookie, true]]) {
+    const result = await GET(request(undefined, cookie, origin, query));
+    assert.equal(result.status, 200);
+    assert.deepEqual((await result.json()).stories, [{ key: story.url, likes: 1, replies: 1, liked }]);
+  }
+  const thread = "?" + new URLSearchParams({ timeline: "1", story: story.url });
+  assert.equal((await (await GET(request(undefined, "", origin, thread))).json()).posts[0].id, id);
+  assert.equal((await setLike(false)).status, 200);
+  assert.deepEqual((await (await GET(request(undefined, "", origin, query))).json()).stories,
+    [{ key: story.url, likes: 0, replies: 1, liked: false }]);
+});
+
+test("a trade post retains its fill when its caption is edited and binds it to the selected market", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-share-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const owner = await chooseHandle(await signIn(wallet()), "position_poster");
+  const market = { venue: "Kalshi", id: "KXBTCD-26DEC0317-T49099.99", title: "Will BTC be above its threshold?", outcome: "Yes" };
+  const fill = "oddsfill1.d.k." + market.id + ".5pWyvy8ZoKKVB3NgS5aPuxdyanb3qzYUCkJ6GhEW6X58WQexNzzrUQQsmCqBfCpT1HCAK1tkQRHS8JiS5wXKBpwy";
+  const publish = (draft) => POST(request({ action: "publish", id: randomUUID(), draft }, owner.cookie));
+  const trade = { type: "Post", body: "New caption", market, fill };
+  assert.equal((await publish({ ...trade, market: { ...market, id: "DIFFERENT" } })).status, 400);
+  assert.equal((await publish(trade)).status, 200);
+  const { posts } = await (await GET(request(undefined, "", origin, "?timeline=1"))).json();
+  assert.equal(posts[0].fill, fill);
+  assert.equal(posts[0].body, "New caption");
+  assert.deepEqual(posts[0].market, market);
 });
 
 test("traders can discover, like and reply to another trader's post", async (context) => {
@@ -287,6 +373,11 @@ test("the account relay passes profile cookies alone and protects position reque
   const post = randomUUID();
   await forwardPositionRequest(request(undefined, supplied, origin, "?timeline=1&thread=" + post + "&unexpected=1"), "/api/account");
   assert.deepEqual([...upstream.mock.calls[1].arguments[0].searchParams], [["timeline", "1"], ["thread", post]]);
+  const stories = ["https://example.org/news/first", "https://example.org/news/second"];
+  const query = new URLSearchParams([["storyStats", "1"], ...stories.map((story) => ["story", story])]);
+  await forwardPositionRequest(request(undefined, supplied, origin, "?" + query), "/api/account");
+  assert.deepEqual(upstream.mock.calls[2].arguments[0].searchParams.getAll("story"), stories);
+  assert.equal(upstream.mock.calls[2].arguments[0].searchParams.get("storyStats"), "1");
   const position = await forwardPositionRequest(request({ action: "review" }, supplied), "/api/local-position");
   assert.deepEqual(position.headers.getSetCookie(), []);
 });

@@ -50,7 +50,7 @@ The window combines the earlier NO and later YES shares. The reference price sub
 
 ## Wallet
 
-Wallet opens from navigation and stays inside the desk. Odds uses the Solana wallet linked to your profile. Approve trades and transfers in that wallet on Devnet. Tap **+** beside the balance to request 0.01 starter test SOL for the selected address. The icon disappears once the faucet grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
+Wallet opens inside the desk. Email and Google sign-in provision a Privy Solana wallet and restore it when you sign in again. You can also connect an existing wallet. Tap **+** beside the balance to request 0.05 test SOL on Devnet for an address that has yet to claim. The icon disappears once the grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
 
 ## Portfolio
 
@@ -73,8 +73,10 @@ The trade journey was checked against venue response fixtures. Funded live-accou
 
 Use **Share verified fill** on an open Odds position. Open the link in another browser or ask the Agent in your own words to follow the shared position. Qwen reads the margin budget and price tolerance you specify. Odds verifies the opening transaction, rules and vault, then sizes the copy against live venue depth. The source size and remaining term cap the copy. Review your entry, protection threshold and total wallet cost before signing.
 
+Use **Post trade** to share the fill in the timeline with an optional caption. It keeps the receipt attached when you edit the caption. Other readers can open the conversation or use **Copy trade** to check the original fill and review their own order. Like and reply counts update on trader posts and publisher headlines.
+
 The follower signs a separate Odds position with test SOL. Two-wallet signing was verified on Devnet using live Kalshi reference prices. [Copy transaction](https://explorer.solana.com/tx/3znXJuNY8XeR5YzQiGYinAWRvYd8xNuxrTPQ7Dd8nttxm9WXT3pZJRZ9csHvVocoWXBiYzmSsNPmuYJVrSsCy8H4?cluster=devnet)
 
 ## Remaining surfaces
 
-Shared conversations, reposts, public trader records, lists, push notifications, private messages, media attachments, and live coverage are planned surfaces.
+Reposts, lists, push notifications, private messages, and media attachments are planned surfaces.

@@ -1,5 +1,7 @@
 "use client";
 
+import type { TradeShare } from "../lib/community";
+
 import { useEffect, useId, useRef, useState } from "react";
 import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
 import { openingCollateral } from "../lib/position-protocol";
@@ -26,7 +28,7 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   entryLimit?: number;
   rests?: boolean;
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
-  onPostTrade?: (link: string) => void;
+  onPostTrade?: (trade: TradeShare) => void;
 }) {
   const { read } = useOddsWallet();
   const scenario = isScenarioMarket(detail.market);
