@@ -17,7 +17,7 @@ Open the [local Odds app](http://localhost:3000). Home checks for new trader pos
 ## Try it
 
 - **Home.** Follow traders and publishers, reply `@Odds is there a market for this?` under a headline, or write a post or forecast. Select **Bet** in the composer to open a trade ticket. Share the fill from your confirmed position receipt.
-- **Markets.** Browse open events from Kalshi and Polymarket. A market opens a chart, bet options and a rolling panel of publisher headlines that you can pause. Bookmark a contract to find it under **Watching**.
+- **Markets.** Browse open events from Kalshi and Polymarket. A market opens a chart, bet options and a slowly scrolling feed of publisher headlines. Select a headline to read the story in Odds. Bookmark a contract to find it under **Watching**.
 - **Agent.** Tag `@Odds` under a story for analysis of the publisher’s report, or open **Agent** for private chat. Use a market result in chat to ask how it resolves or to draft a position.
 
 Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** uses a fresh quote from visible venue depth. With resting orders enabled, **Limit** locks enough test SOL for the worst price you signed and opens one Odds position when live depth covers your full size at that price or better. Review the wallet debit and expiry before signing. Cancel from the market ticket or Portfolio while the order is resting. If it expires, the worker returns the locked SOL. Deployments without the resting worker use a bounded quote the trader signs when the book fits.

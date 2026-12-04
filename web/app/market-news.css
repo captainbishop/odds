@@ -21,16 +21,26 @@
   font-size: 13px;
 }
 .market-news-heading h2 svg { color: var(--link); flex: none; }
-.market-news-controls { display: flex; flex: none; }
-.market-news-controls .icon-button { color: var(--muted); width: 36px; height: 36px; }
-.market-news-stage { display: grid; min-height: 73px; }
-.market-news-story {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  min-width: 0;
-  padding: 1px 14px 13px;
+.market-news-stage {
   border-radius: 0 0 14px 14px;
+  min-block-size: 4.75rem;
+}
+.market-news-stage[data-loop] {
+  block-size: 6rem;
+  overflow: clip;
+}
+.market-news-list {
+  display: grid;
+}
+.market-news-repeat { display: none; }
+.market-news-story {
+  cursor: pointer;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  block-size: 4.75rem;
+  min-width: 0;
+  padding: 5px 14px 9px;
   text-align: start;
 }
 .market-news-story:focus-visible { outline-offset: -3px; }
@@ -47,11 +57,22 @@
 }
 .market-news-empty { padding: 5px 14px 15px; }
 @media (hover: hover) { .market-news-story:hover .market-news-title { color: var(--link); } }
-@media (pointer: coarse) { .market-news-controls .icon-button { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: no-preference) {
-  .market-news-story { animation: market-headline-in 230ms ease-out both; }
-  @keyframes market-headline-in {
-    from { opacity: 0; transform: translateY(9px); }
-    to { opacity: 1; transform: translateY(0); }
+  .market-news-stage[data-loop] .market-news-track {
+    animation-name: market-headlines-scroll;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
   }
+  .market-news-repeat { display: grid; }
+  .market-news-track[data-idle], .market-news-stage:active .market-news-track { animation-play-state: paused; }
+  @media (hover: hover) {
+    .market-news-stage:hover .market-news-track { animation-play-state: paused; }
+  }
+  .market-news-stage[data-loop]:has(:focus-visible) { overflow-y: auto; }
+  .market-news-stage:has(:focus-visible) .market-news-track { animation-name: none; }
+  .market-news-stage:has(:focus-visible) .market-news-repeat { display: none; }
+  @keyframes market-headlines-scroll { to { transform: translateY(-50%); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-news-stage[data-loop] { overflow-y: auto; }
 }
