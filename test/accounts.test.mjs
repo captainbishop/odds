@@ -60,10 +60,58 @@ async function signing(signer) {
 async function signIn(signer) {
   const attempt = await signing(signer);
   const response = await POST(request(attempt.final, attempt.nonce));
+  return { ...attempt, ...await signedIn(response) };
+}
+
+async function signedIn(response) {
   assert.equal(response.status, 200);
   const session = response.headers.getSetCookie().find((value) => value.startsWith("__Host-odds-profile-session="));
-  return { ...attempt, cookie: session.split(";", 1)[0], profile: (await response.json()).profile };
+  assert.match(session, /; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
+  return { cookie: session.split(";", 1)[0], ...await response.json() };
 }
+
+async function chooseHandle(session, handle) {
+  assert.equal(session.profile, null);
+  assert.ok(session.onboarding?.id);
+  const response = await POST(request({ action: "finish-onboarding", handle, expectedProfile: session.onboarding.id }, session.cookie));
+  assert.equal(response.status, 200);
+  const state = await response.json();
+  assert.equal(state.profile.id, session.onboarding.id);
+  assert.equal(state.onboarding, undefined);
+  return { ...session, ...state, onboarding: undefined };
+}
+
+test("first sign-in keeps a profile private until its unique handle is set", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-onboarding-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const trader = wallet();
+  const state = await signIn(trader);
+  const { cookie } = state;
+  assert.equal(state.profile, null);
+  assert.equal(state.wallet, undefined);
+  assert.ok(state.onboarding.id);
+  assert.deepEqual((await (await GET(request(undefined, cookie))).json()).onboarding, state.onboarding);
+  assert.equal((await GET(request(undefined, cookie, origin, "?timeline=1"))).status, 200);
+  assert.equal((await POST(request({ action: "follow", source: "BBC", following: true }, cookie))).status, 409);
+  assert.equal((await POST(request({ action: "handle", handle: "market_reader" }, cookie))).status, 409);
+  assert.equal((await POST(request({ action: "finish-onboarding", handle: "official" }, cookie))).status, 400);
+  assert.equal((await POST(request({ action: "finish-onboarding", handle: "market_reader", expectedProfile: randomUUID() }, cookie))).status, 409);
+  assert.equal((await GET(request(undefined, "", origin, "?handle=market_reader"))).status, 404);
+
+  const saved = await chooseHandle(state, "@Market_Reader");
+  assert.deepEqual(saved.profile, { id: state.onboarding.id, handle: "market_reader" });
+  assert.equal(saved.wallet, trader.address);
+  assert.equal((await GET(request(undefined, "", origin, "?handle=market_reader"))).status, 200);
+  assert.equal((await POST(request({ action: "finish-onboarding", handle: "different_name", expectedProfile: state.onboarding.id }, cookie))).status, 409);
+  assert.equal((await POST(request({ action: "finish-onboarding", handle: "market_reader", expectedProfile: state.onboarding.id }, cookie))).status, 200);
+  const other = await signIn(wallet());
+  assert.equal((await POST(request({ action: "finish-onboarding", handle: "MARKET_READER" }, other.cookie))).status, 409);
+  assert.equal((await (await GET(request(undefined, other.cookie))).json()).profile, null);
+  const again = await signIn(trader);
+  assert.deepEqual(again.profile, saved.profile);
+  assert.equal(again.onboarding, undefined);
+});
 
 test("Privy email sign-in verifies application and issuer, then uses an Odds session", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-privy-test-"));
@@ -90,17 +138,13 @@ test("Privy email sign-in verifies application and issuer, then uses an Odds ses
     assert.equal(rejected.status, 401);
     assert.equal(rejected.headers.getSetCookie().length, 0);
   }
-  const signed = await finish(jwt());
-  assert.equal(signed.status, 200);
-  const session = signed.headers.getSetCookie().find((value) => value.startsWith("__Host-odds-profile-session="));
-  assert.match(session, /; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
-  const cookie = session.split(";", 1)[0];
-  const { profile } = await signed.json();
+  const signed = await signedIn(await finish(jwt()));
+  const { cookie, profile } = await chooseHandle(signed, "email_trader");
   assert.deepEqual((await (await GET(request(undefined, cookie))).json()).profile, profile);
   assert.deepEqual((await (await finish(jwt())).json()).profile, profile);
   const different = jwt({ sub: "did:privy:verified-user-2" });
   assert.equal((await finish(different, cookie)).status, 409);
-  assert.notEqual((await (await finish(different)).json()).profile.id, profile.id);
+  assert.notEqual((await signedIn(await finish(different))).onboarding.id, profile.id);
 });
 
 test("Privy email sign-in can use the configured app’s public key set without an app secret", async (context) => {
@@ -128,11 +172,11 @@ test("Privy email sign-in can use the configured app’s public key set without 
     return value + "." + sign("sha256", Buffer.from(value), { key: key.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
   }
   const login = (key, audience) => POST(request({ action: "privy-finish", accessToken: token(key, audience) }));
-  const signed = await login(keys[1], appId);
-  assert.equal(signed.status, 200);
-  const again = await login(keys[0], appId);
-  assert.equal(again.status, 200);
-  assert.equal((await signed.json()).profile.id, (await again.json()).profile.id);
+  const signed = await signedIn(await login(keys[1], appId));
+  const { profile } = await chooseHandle(signed, "jwt_trader");
+  const again = await signedIn(await login(keys[0], appId));
+  assert.deepEqual(again.profile, profile);
+  assert.equal(again.onboarding, undefined);
   assert.equal((await login(keys[1], "other-app")).status, 401);
   assert.equal(readKeys.mock.calls.length, 1);
 });
@@ -145,8 +189,8 @@ test("wallet sign-in is single use, stable across sessions and isolates profile 
   assert.equal((await POST(request({ action: "solana-start", address: trader.address }, "", "https://other.example"))).status, 403);
   const proof = await signing(trader);
   assert.equal((await POST(request(proof.final))).status, 401);
-  const owner = await signIn(trader);
-  const second = await signIn(other);
+  const owner = await chooseHandle(await signIn(trader), "first_trader");
+  const second = await chooseHandle(await signIn(other), "second_trader");
   assert.notEqual(owner.profile.id, second.profile.id);
   assert.equal((await POST(request(owner.final, owner.nonce))).status, 401);
   assert.equal((await POST(request({ action: "handle", handle: "first_trader" }, owner.cookie))).status, 200);
@@ -174,7 +218,8 @@ test("traders can discover, like and reply to another trader's post", async (con
   const directory = mkdtempSync(join(tmpdir(), "odds-timeline-test-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
-  const owner = await signIn(wallet()), reader = await signIn(wallet());
+  const owner = await chooseHandle(await signIn(wallet()), "trade_writer");
+  const reader = await chooseHandle(await signIn(wallet()), "trade_reader");
   const root = randomUUID(), reply = randomUUID();
   const market = { venue: "Kalshi", id: "FIXTURE-RATE", title: "Will rates fall?", outcome: "Yes" };
   const thesis = "Watching the December meeting";
@@ -186,7 +231,6 @@ test("traders can discover, like and reply to another trader's post", async (con
     assert.equal(input.prompt, question);
     assert.deepEqual(input.market, market);
     assert.deepEqual(input.postContext, { id: root, body: thesis });
-    assert.equal(input.routeTrade, true);
     return Response.json(answer);
   });
   const mutate = (input, account) => POST(request(input, account?.cookie));

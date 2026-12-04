@@ -1,7 +1,7 @@
 "use client";
 
-import { createSignerFromKeyPair } from "@solana/kit";
-import type { KeyPairSigner } from "@solana/kit";
+import type { Address } from "@solana/kit";
+import { getWallets } from "@wallet-standard/app";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronRight, Copy, ExternalLink, Plus, RefreshCw, Wallet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -10,11 +10,14 @@ import {
   requestFaucetGrant, signTransfer, transferStatus, walletNetwork, walletScope,
 } from "../lib/wallet-chain";
 import type { TransferReview, WalletSnapshot } from "../lib/wallet-chain";
-import { createWallet, readPending, readWallet, releaseTransfer, reserveTransfer } from "../lib/wallet-store";
+import { browserOddsWallet, connectedOddsWallet, reconnectOddsWallet, supportsOddsTransactions } from "../lib/odds-wallet";
+import type { OddsWallet } from "../lib/odds-wallet";
+import { createWallet, readPending, releaseTransfer, reserveTransfer } from "../lib/wallet-store";
 import type { PendingTransfer } from "../lib/wallet-store";
 import { clock } from "./display";
 import { LoadingMark } from "./loading-mark";
 import { useRemote } from "./use-odds";
+import { useOddsWallet } from "./use-odds-wallet";
 
 type Screen = "overview" | "receive" | "send" | "review";
 type Funding = { baseline: bigint | null; received: bigint | null; handoff: boolean };
@@ -22,11 +25,22 @@ const headings: Record<Screen, string> = { overview: "Wallet", receive: "Receive
 
 const shortAddress = (value: string) => value.slice(0, 8) + "…" + value.slice(-6);
 
-export function WalletPanel({ close }: { close: () => void }) {
+type WalletProps = { close: () => void; openAccounts: () => void };
+
+export function WalletPanel(props: WalletProps) {
+  const { selection } = useOddsWallet();
+  return <WalletDetails key={selection} {...props}/>;
+}
+
+function WalletDetails({ close, openAccounts }: WalletProps) {
+  const { read, linked, browser, usingBrowser, useBrowser, rememberBrowser } = useOddsWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef(false);
+  const activeLinked = linked && !usingBrowser;
   const [screen, setScreen] = useState<Screen>("overview");
-  const [signer, setSigner] = useState<KeyPairSigner | null>(null);
+  const [signer, setSigner] = useState<OddsWallet | null>(null);
+  const [wallets, setWallets] = useState<ReturnType<ReturnType<typeof getWallets>["get"]>>([]);
+  const [showReconnect, setShowReconnect] = useState(false);
   const [loading, setLoading] = useState(true);
   const [storageFailed, setStorageFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,6 +56,8 @@ export function WalletPanel({ close }: { close: () => void }) {
   const [amount, setAmount] = useState("");
   const [review, setReview] = useState<TransferReview | null>(null);
   const receiving = screen === "receive";
+  const pendingScope = activeLinked ? walletScope + ":" + linked : walletScope;
+  const connected = signer && activeLinked ? connectedOddsWallet(signer.address, wallets) : null;
   const pollGrant = receiving && funding && !funding.handoff && !grantConfirmed && (!localWallet || funding.received === null);
   const faucetStatus = useRemote<{ configured: boolean; claimed?: boolean | null }>(signer
     ? "/api/wallet/faucet?" + new URLSearchParams({ owner: signer.address }) : null, pollGrant ? 4_000 : null, revision);
@@ -54,11 +70,13 @@ export function WalletPanel({ close }: { close: () => void }) {
 
   useEffect(() => {
     dialog.current?.showModal();
+  }, []);
+
+  useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const keys = await readWallet(walletScope);
-        const wallet = keys ? await createSignerFromKeyPair(keys) : null;
+        const wallet = await read();
         if (active) setSigner(wallet);
       } catch {
         if (active) setStorageFailed(true);
@@ -67,7 +85,26 @@ export function WalletPanel({ close }: { close: () => void }) {
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [read]);
+
+  useEffect(() => {
+    if (!activeLinked) return;
+    const registry = getWallets();
+    let releases: (() => void)[] = [];
+    function sync() {
+      releases.forEach(release => release());
+      const available = registry.get().filter(supportsOddsTransactions);
+      releases = available.flatMap(wallet => {
+        const events = wallet.features["standard:events"] as { on?: (event: "change", handler: () => void) => () => void } | undefined;
+        return events?.on ? [events.on("change", () => setWallets([...available]))] : [];
+      });
+      setWallets(available);
+    }
+    const offRegister = registry.on("register", sync);
+    const offUnregister = registry.on("unregister", sync);
+    sync();
+    return () => { offRegister(); offUnregister(); releases.forEach(release => release()); };
+  }, [activeLinked]);
 
   useEffect(() => {
     if (!signer) return;
@@ -80,7 +117,7 @@ export function WalletPanel({ close }: { close: () => void }) {
       checking = true;
       window.clearTimeout(timer);
       let nextPoll = receiving && document.visibilityState === "visible" ? 5_000 : 20_000;
-      const [network, record] = await Promise.allSettled([readWalletSnapshot(owner), readPending(walletScope)]);
+      const [network, record] = await Promise.allSettled([readWalletSnapshot(owner), readPending(pendingScope)]);
       if (!active) return;
       setSnapshot(network.status === "fulfilled" ? network.value : null);
       setRpcFailed(network.status === "rejected");
@@ -100,7 +137,7 @@ export function WalletPanel({ close }: { close: () => void }) {
           try {
             const status = await transferStatus(transfer);
             if (status !== "pending") {
-              await releaseTransfer(walletScope, transfer.signature);
+              await releaseTransfer(pendingScope, transfer.signature);
               if (active) {
                 setPending((current) => current?.signature === transfer.signature ? null : current);
                 setFeedback(status === "confirmed" ? "Transfer confirmed."
@@ -129,7 +166,7 @@ export function WalletPanel({ close }: { close: () => void }) {
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [signer, revision, receiving]);
+  }, [signer, revision, receiving, pendingScope]);
 
   async function run(task: () => Promise<void>, fallback: string) {
     if (action.current) return;
@@ -157,7 +194,9 @@ export function WalletPanel({ close }: { close: () => void }) {
   function makeWallet() {
     void run(async () => {
       if (!window.isSecureContext || !window.crypto?.subtle) throw new Error("Open Odds on HTTPS or localhost to create a wallet.");
-      setSigner(await createSignerFromKeyPair(await createWallet(walletScope)));
+      await createWallet(walletScope);
+      setSigner(await browserOddsWallet());
+      rememberBrowser();
     }, "This browser couldn’t create or save the wallet.");
   }
 
@@ -178,7 +217,7 @@ export function WalletPanel({ close }: { close: () => void }) {
     setFeedback("");
   }
 
-  function requestTestSol(owner: KeyPairSigner["address"]) {
+  function requestTestSol(owner: Address) {
     void run(async () => {
       const baseline = snapshot?.balance ?? (await readWalletSnapshot(owner).catch(() => null))?.balance ?? null;
       startFunding(false, baseline);
@@ -203,8 +242,8 @@ export function WalletPanel({ close }: { close: () => void }) {
     event.preventDefault();
     if (!signer || pending) return;
     void run(async () => {
-      if (await readPending(walletScope)) throw new Error("Wait for the previous transfer to resolve.");
-      const prepared = await prepareTransfer(signer, recipient.trim(), amount);
+      if (await readPending(pendingScope)) throw new Error("Wait for the previous transfer to resolve.");
+      const prepared = await prepareTransfer(signer.address, recipient.trim(), amount);
       setReview(prepared);
       setScreen("review");
     }, "Couldn’t prepare a transfer. Check the network and try again.");
@@ -213,9 +252,11 @@ export function WalletPanel({ close }: { close: () => void }) {
   function send() {
     if (!review || !signer || signer.address !== review.owner || pending) return;
     void run(async () => {
-      const signed = await signTransfer(review);
+      const wallet = await read();
+      if (!wallet) throw new Error("Reconnect your wallet to approve this transfer.");
+      const signed = await signTransfer(review, wallet);
       const record = { signature: signed.signature, genesis: review.genesis, lastValidBlockHeight: review.lastValidBlockHeight };
-      if (!await reserveTransfer(walletScope, record)) throw new Error("Another transfer is still pending.");
+      if (!await reserveTransfer(pendingScope, record)) throw new Error("Another transfer is still pending.");
       setPending(record);
       setReview(null);
       setScreen("overview");
@@ -249,9 +290,10 @@ export function WalletPanel({ close }: { close: () => void }) {
       {loading ? <LoadingMark label="Opening wallet" compact/> : storageFailed ? <p className="wallet-alert" role="alert">Wallet storage is unavailable in this browser.</p>
         : !signer ? <section className="wallet-create">
           <span className="wallet-symbol"><Wallet size={22}/></span>
-          <h3>Create a test wallet</h3>
-          <p className="muted">Send and receive test SOL inside Odds. Access lives in this browser and clears with site data.</p>
-          <button type="button" className="primary-button" disabled={busy} onClick={makeWallet}>{busy ? "Creating…" : "Create test wallet"}</button>
+          <h3>Connect a Solana wallet</h3>
+          <p className="muted">Use your wallet to trade with test SOL on {walletNetwork}.</p>
+          <button type="button" className="primary-button" disabled={busy} onClick={openAccounts}>Connect wallet</button>
+          <button type="button" className="text-button" disabled={busy} onClick={makeWallet}>{busy ? "Creating…" : "Create demo wallet"}</button>
         </section>
         : screen === "overview" ? <>
           <section className="wallet-balance">
@@ -268,12 +310,25 @@ export function WalletPanel({ close }: { close: () => void }) {
             {rpcFailed && <p className="fine">Solana is unreachable. Refresh to try again.</p>}
             {!rpcFailed && snapshot && balance === null && <p className="fine">Balance currently unavailable.</p>}
             <button type="button" className="wallet-address-line" onClick={() => copy(signer.address, "Address")} title={signer.address}>{shortAddress(signer.address)}<Copy size={14}/></button>
+            {activeLinked && !connected && <button className="text-button" type="button" disabled={busy}
+              onClick={() => setShowReconnect(value => !value)}>Reconnect wallet</button>}
+            {activeLinked && showReconnect && !connected && <div className="account-wallets">
+              {wallets.length ? wallets.map(wallet => <button key={wallet.name} className="account-wallet-choice" type="button" disabled={busy}
+                onClick={() => void run(async () => {
+                  await reconnectOddsWallet(wallet, signer.address);
+                  setWallets([...getWallets().get().filter(supportsOddsTransactions)]);
+                  setShowReconnect(false);
+                }, "Couldn’t reconnect this wallet.")}>{wallet.name}</button>)
+                : <p className="fine">Open a wallet that supports {walletNetwork} in this browser.</p>}
+            </div>}
           </section>
           <div className="wallet-actions">
             <button type="button" onClick={() => open("receive")}><ArrowDownLeft size={18}/> Receive</button>
             <button type="button" disabled={Boolean(pending)} onClick={() => open("send")}><ArrowUpRight size={18}/> Send</button>
           </div>
           {pending && <p className="wallet-status fine" role="status">Transfer awaiting confirmation · {shortAddress(pending.signature)}</p>}
+          {linked && browser && <button className="text-button" type="button" disabled={busy} onClick={() => useBrowser(!usingBrowser)}>
+            {usingBrowser ? "Use linked wallet" : "Use existing demo wallet"}</button>}
           <section className="wallet-activity">
             <h3>Activity</h3>
             {snapshot?.activity?.length ? <ul>{snapshot.activity.map((entry) => {

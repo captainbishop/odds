@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useOddsWallet } from "./use-odds-wallet";
 import { preparePositionClose, preparePositionRefund, resendPositionExit, submitPositionClose, submitPositionRefund } from "../lib/position-chain";
 import type { PositionCloseReview, PositionRefundReview } from "../lib/position-chain";
 import { formatSol } from "../lib/wallet-chain";
@@ -19,6 +20,7 @@ export function PositionExitControl({ position, kind, onChange, closeLabel = "Cl
   position: LocalPosition; kind: PositionExit; onChange: () => void; closeLabel?: string;
 }) {
   const active = useRef(false);
+  const { read } = useOddsWallet();
   const [review, setReview] = useState<ExitReview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -39,7 +41,7 @@ export function PositionExitControl({ position, kind, onChange, closeLabel = "Cl
   }
 
   async function prepare() {
-    setReview(kind === "close" ? { kind, details: await preparePositionClose(position) } : { kind, details: await preparePositionRefund(position) });
+    setReview(kind === "close" ? { kind, details: await preparePositionClose(position, read) } : { kind, details: await preparePositionRefund(position, read) });
   }
 
   const pending = position.close || position.refund;
@@ -77,7 +79,7 @@ export function PositionExitControl({ position, kind, onChange, closeLabel = "Cl
         {expired && !pending ? <button className="primary-button" type="button" disabled={busy} onClick={() => run(prepare)}>
           {busy ? "Refreshing…" : "Refresh quote"}
         </button> : <button className="primary-button" type="button" disabled={busy || !review.details.canPayFee || Boolean(pending)}
-          onClick={() => run(() => review.kind === "close" ? submitPositionClose(position, review.details) : submitPositionRefund(position, review.details), true, true)}>
+          onClick={() => run(() => review.kind === "close" ? submitPositionClose(position, review.details, read) : submitPositionRefund(position, review.details, read), true, true)}>
           {busy ? "Submitting…" : review.kind === "close" ? "Confirm close" : "Confirm refund"}
         </button>}
       </div>

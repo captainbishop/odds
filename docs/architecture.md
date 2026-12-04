@@ -49,6 +49,6 @@ Realized P&L after fees excludes rent held in the accounts. The wallet change in
 
 ## Current deployment
 
-Odds uses live public market data as its reference and test SOL for funded positions on Solana Devnet. The browser keeps the Odds wallet key. The hosted service keeps signed order jobs, settlement records and Odds profiles on its persistent volume. The local validator is available for development. [Deployment setup](../web/README.md#public-devnet-preview-on-vercel)
+Odds uses live public market data as its reference and test SOL for funded positions on Solana Devnet. A connected wallet keeps its own key and approves the reviewed transaction. The hosted service keeps signed order jobs, settlement records and Odds profiles on its persistent volume. The local validator is available for development. [Deployment setup](../web/README.md#public-devnet-preview-on-vercel)
 
 The ticket also accepts a venue account. Polymarket wallet approval derives a browser session and signs the reviewed order before sending it directly to the CLOB. Kalshi requests are signed with a browser-held key and forwarded to the documented trade API. The relay checks the Kalshi ticker, market rules and price increments before submission. Orders draw on the connected account's funds. Each venue reports its orders and fills. [Polymarket client](../web/lib/polymarket-trade.ts) · [Kalshi relay](../web/app/api/portfolio/kalshi-trade/route.ts)

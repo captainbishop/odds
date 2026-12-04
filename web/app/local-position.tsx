@@ -16,6 +16,7 @@ import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
 import { cents } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
+import { useOddsWallet } from "./use-odds-wallet";
 import { ScenarioSuggestion } from "./scenario-suggestion";
 import { RestingLimitReview, RestingLimitRow } from "./resting-limit-order";
 
@@ -27,6 +28,7 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
   onPostTrade?: (link: string) => void;
 }) {
+  const { read } = useOddsWallet();
   const scenario = isScenarioMarket(detail.market);
   const officialReleaseWatch = detail.scenario?.officialReleaseWatch === true;
   const action = useRef(false);
@@ -77,8 +79,8 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
     const { rulesVersion, market } = detail;
     if (!side || (!watch && !canQuote) || !rulesVersion || pending) return;
     run(async () => {
-      const signer = await localTrader();
-      if (!signer) throw new Error("Create a test wallet from Wallet to continue.");
+      const signer = await localTrader(read);
+      if (!signer) throw new Error("Open Wallet to connect a Solana wallet.");
       const next = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
         trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch, entryLimit });
       if (!watch && budget !== null && openingCollateral(next.terms.entry, side, amount, scenario).trader > budget) {
@@ -99,7 +101,7 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   function open() {
     if (!active || !seconds || !matchesApproval || pending || !withinBudget) return;
     run(async () => {
-      const position = await signLocalPosition(active);
+      const position = await signLocalPosition(active, read);
       if (!await reserveLocalPosition({ ...position, title: detail.market.title })) throw new Error("A position is already pending in this wallet.");
       submitted.current = position.signature;
       setRecords(await readLocalPositions(position.terms.trader));

@@ -4,7 +4,7 @@ import type { WebAuthnCredential } from "@simplewebauthn/server";
 import type { Draft, Post } from "./community.ts";
 import type { AgentReply } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
-import type { OddsProfile } from "./account-model.ts";
+import type { AccountState, OddsProfile } from "./account-model.ts";
 
 type Method = "solana" | "passkey" | "privy";
 export type Challenge = { method: Exclude<Method, "privy"> | "register"; value: string; account: string | null; registration?: string; address?: string };
@@ -14,6 +14,7 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 export const accountToken = () => randomBytes(32).toString("base64url");
 export const challengeSeconds = 300;
 export const sessionSeconds = 30 * 24 * 60 * 60;
+const pendingHandlePrefix = "_pending_";
 
 export class AccountStore {
   private db: DatabaseSync;
@@ -31,6 +32,9 @@ export class AccountStore {
       );
       CREATE TABLE IF NOT EXISTS account_sessions (
         token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES profiles(id), expires INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS session_wallets (
+        token TEXT PRIMARY KEY REFERENCES account_sessions(token) ON DELETE CASCADE, wallet TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS challenges (token TEXT PRIMARY KEY, payload TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS posts (
@@ -87,11 +91,7 @@ export class AccountStore {
       if (!id) {
         if (!options.registration) return null;
         id = options.registration;
-        let created = false;
-        while (!created) {
-          const handle = "odds_" + randomBytes(5).toString("hex");
-          created = this.db.prepare("INSERT INTO profiles VALUES (?, ?) ON CONFLICT(handle) DO NOTHING").run(id, handle).changes === 1;
-        }
+        this.db.prepare("INSERT INTO profiles VALUES (?, ?)").run(id, pendingHandlePrefix + id);
       }
       if (options.credential) {
         const { publicKey, ...details } = options.credential;
@@ -101,9 +101,11 @@ export class AccountStore {
           this.db.prepare("UPDATE credentials SET data = ? WHERE method = ? AND key = ?").run(data, method, key);
         } else this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, ?)").run(method, key, id, data);
       } else if (!existing) this.db.prepare("INSERT INTO credentials VALUES (?, ?, ?, NULL)").run(method, key, id);
+      const wallet = method === "solana" ? key : options.replace && options.current ? this.sessionWallet(options.current, options.replace) : null;
       if (options.replace) this.endSession(options.replace);
       this.db.prepare("DELETE FROM account_sessions WHERE expires <= ?").run(now);
       this.db.prepare("INSERT INTO account_sessions VALUES (?, ?, ?)").run(hash(token), id, now + sessionSeconds * 1000);
+      if (wallet) this.db.prepare("INSERT INTO session_wallets VALUES (?, ?)").run(hash(token), wallet);
       this.db.exec("COMMIT");
       return id;
     } finally {
@@ -160,20 +162,37 @@ export class AccountStore {
 
   publicProfile(handle: string, viewer: string | null = null) {
     const profile = this.db.prepare("SELECT id, handle FROM profiles WHERE handle = ?").get(handle) as OddsProfile | undefined;
-    return profile ? { handle: profile.handle,
+    return profile && !profile.handle.startsWith(pendingHandlePrefix) ? { handle: profile.handle,
       posts: this.posts("p.account = ? AND json_extract(p.draft, '$.replyTo') IS NULL AND json_extract(p.draft, '$.story') IS NULL", [profile.id], viewer) } : null;
   }
 
-  state(account: string | null) {
-    const profile = account && this.db.prepare("SELECT id, handle FROM profiles WHERE id = ?").get(account) as OddsProfile | undefined;
-    if (!profile) return emptyAccount;
-    const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
-    return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)) };
+  private sessionWallet(account: string, token?: string) {
+    const row = this.db.prepare(`SELECT c.key FROM credentials c
+      LEFT JOIN session_wallets w ON w.token = ? AND w.wallet = c.key
+      WHERE c.account = ? AND c.method = 'solana'
+      ORDER BY w.wallet IS NULL, c.rowid DESC LIMIT 1`).get(token ? hash(token) : null, account);
+    return typeof row?.key === "string" ? row.key : undefined;
   }
 
-  setHandle(account: string, handle: string) {
+  needsHandle(account: string) {
+    const profile = this.db.prepare("SELECT handle FROM profiles WHERE id = ?").get(account);
+    return typeof profile?.handle === "string" && profile.handle.startsWith(pendingHandlePrefix);
+  }
+
+  state(account: string | null, token?: string): AccountState {
+    const profile = account && this.db.prepare("SELECT id, handle FROM profiles WHERE id = ?").get(account) as OddsProfile | undefined;
+    if (!profile) return emptyAccount;
+    if (profile.handle.startsWith(pendingHandlePrefix)) return { ...emptyAccount, onboarding: { id: profile.id } };
+    const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
+    const wallet = this.sessionWallet(profile.id, token);
+    return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)), ...(wallet ? { wallet } : {}) };
+  }
+
+  setHandle(account: string, handle: string, onboarding: boolean) {
     return this.db.prepare(`UPDATE profiles SET handle = ? WHERE id = ?
-      AND NOT EXISTS (SELECT 1 FROM profiles WHERE handle = ? AND id != ?)`).run(handle, account, handle, account).changes > 0;
+      AND (? = 0 OR substr(handle, 1, ?) = ? OR handle = ?)
+      AND NOT EXISTS (SELECT 1 FROM profiles WHERE handle = ? AND id != ?)`)
+      .run(handle, account, Number(onboarding), pendingHandlePrefix.length, pendingHandlePrefix, handle, handle, account).changes > 0;
   }
 
   publish(account: string, post: Post) {

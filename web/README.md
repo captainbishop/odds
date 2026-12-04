@@ -24,17 +24,19 @@ Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** u
 
 **Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
 
-Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds then calls Groq’s `qwen/qwen3.8-27b`. A local Qwen service can be configured with `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL`.
+Qwen interprets each Agent request before Odds looks up the relevant evidence or prepares a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
 
 ## In-app wallet
 
 Open **Wallet** from the navigation to send or receive test SOL and check confirmed activity. The transfer review shows the recipient, amount and estimated fee before you sign. Tap **+** next to the balance to request starter SOL. The sponsored faucet icon disappears when Odds finds the wallet’s grant receipt.
 
-The demo wallet uses Solana Devnet by default. The sponsored faucet sends 0.01 test SOL inside Odds. The official faucet is available on Devnet when the sponsor faucet is disabled. The wallet signing key stays in this browser. Clearing site data removes access to the demo wallet.
+Odds uses the compatible Solana wallet you signed in with or linked in **Accounts**. Select Devnet in your wallet and approve transactions there. The sponsored faucet sends 0.01 test SOL to the selected address. The official faucet is available when the sponsor faucet is disabled. The optional demo wallet keeps its signing key in this browser. Clearing site data removes access to the demo wallet.
 
 ## Odds profiles
 
-Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Use a passkey, Solflare or a compatible Solana wallet. For Privy email codes, enable Email in Privy, allow the Odds origin and set `PRIVY_APP_ID` on the web app and account service. The service verifies tokens with the app’s public signing keys from Privy. Set `PRIVY_VERIFICATION_KEY` only for a deployment that pins a specific public key. Use **Accounts** to edit your public handle, add a sign-in method or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
+Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Sign in with email, a passkey, Solflare or a compatible Solana wallet. If this is your first sign-in, choose an available public handle to finish setup. Use **Accounts** to edit your handle, link a wallet or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
+
+For Privy email codes, enable Email in Privy, allow the Odds origin and set `PRIVY_APP_ID` on the web app and account service. The service verifies tokens with the app’s public signing keys from Privy. Set `PRIVY_VERIFICATION_KEY` only for a deployment that pins a specific public key.
 
 The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 
@@ -67,7 +69,7 @@ The hackathon's Odds Position program is deployed on Devnet at `CYCBVrs2bqmkUVdf
 3. On Railway, set `ODDS_DEVNET_RPC_URL` to the private OrbitFlare Devnet HTTPS endpoint, `ODDS_POSITION_ORIGIN` to the public Vercel HTTPS origin, and `ODDS_POSITION_SERVER_TOKEN` to a randomly generated secret of at least 32 characters. Configure the model provider for thesis analysis and generate a Railway HTTPS domain.
 4. Import the GitHub repository in Vercel with `web` as its project root and Node.js 24.x. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=devnet` and the same `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` address. Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1`, `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` and `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` to match the worker build. Use `ODDS_POSITION_SERVER_URL` for the Railway HTTPS origin. Set the same `ODDS_POSITION_ORIGIN` and `ODDS_POSITION_SERVER_TOKEN` on Vercel. Configure `GROQ_API_KEY` on Vercel for Odds Agent chat.
 
-Vercel forwards position and faucet requests to Railway. The browser keeps the trader's key and signs on Devnet. Railway uses OrbitFlare for RPC calls and keeps the SQLite state across restarts. Verify the faucet and copy signing from the public URL, then restart Railway before a test position matures and confirm settlement with the browser closed.
+Vercel forwards position and faucet requests to Railway. The trader’s wallet signs on Devnet. Railway uses OrbitFlare for RPC calls and keeps the SQLite state across restarts. Verify the faucet and copy signing from the public URL, then restart Railway before a test position matures and confirm settlement with the browser closed.
 
 After deploying limit escrow to Devnet, set `NEXT_PUBLIC_ODDS_RESTING_LIMITS=1` on Railway, then Vercel. Verify a fill against live depth and a cancellation on the public URL. The worker submits the fill and expiry refund transactions using the configured Devnet signers.
 

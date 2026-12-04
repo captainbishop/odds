@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useOddsWallet } from "./use-odds-wallet";
 import { preparePositionTriggers, submitPositionTriggers } from "../lib/position-chain";
 import type { PositionTriggerReview } from "../lib/position-chain";
 import { crossedTrigger, validTriggerLevels } from "../lib/position-protocol";
@@ -24,6 +25,7 @@ function parseLevel(value: string) {
 }
 
 export function PositionTriggerControl({ position, mark, onChange }: { position: LocalPosition; mark: number | null; onChange: () => void }) {
+  const { read } = useOddsWallet();
   const [draft, setDraft] = useState<{ takeProfit: string; stopLoss: string; revision: string } | null>(null);
   const [review, setReview] = useState<PositionTriggerReview | null>(null);
   const [error, setError] = useState("");
@@ -68,14 +70,14 @@ export function PositionTriggerControl({ position, mark, onChange }: { position:
     } else if (!validTriggerLevels(position.terms.side, levels)) {
       setError("Take profit must be " + (position.terms.side === "up" ? "above" : "below") + " stop loss.");
     } else {
-      void run(async () => setReview(await preparePositionTriggers(position, revision, levels)));
+      void run(async () => setReview(await preparePositionTriggers(position, revision, levels, read)));
     }
   }
 
   async function confirm() {
     if (!review) return;
     try {
-      await submitPositionTriggers(position, review);
+      await submitPositionTriggers(position, review, read);
       close();
     } finally {
       onChange();

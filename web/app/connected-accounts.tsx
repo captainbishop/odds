@@ -120,7 +120,7 @@ export function ConnectedAccounts({ account, wallet, setWallet, back, openPortfo
         </section>
         <div className="account-bottom">
           <button className="primary-button" type="button" onClick={openPortfolio}>Open Portfolio</button>
-          <button className="text-button" type="button" onClick={openTestWallet}>Devnet demo wallet</button>
+          <button className="text-button" type="button" onClick={openTestWallet}>Open wallet</button>
           <button className="text-button" type="button" disabled={busy} onClick={() => run(async () => {
             await disconnectKalshi(true);
             setPolyAccount(null);

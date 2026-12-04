@@ -50,7 +50,7 @@ The window combines the earlier NO and later YES shares. The reference price sub
 
 ## Wallet
 
-Wallet opens from navigation and stays inside the desk. Tap **+** beside the balance to request starter SOL. The sponsor faucet sends 0.01 test SOL and hides the icon when the wallet’s grant is confirmed. The default Localnet setup requests funds from the validator. Devnet can use the official Solana faucet when the sponsor faucet is disabled. The test wallet is tied to the current browser and the selected network.
+Wallet opens from navigation and stays inside the desk. Odds uses the Solana wallet linked to your profile. Approve trades and transfers in that wallet on Devnet. Tap **+** beside the balance to request 0.01 starter test SOL for the selected address. The icon disappears once the faucet grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
 
 ## Portfolio
 

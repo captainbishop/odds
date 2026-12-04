@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatSol, parseSol } from "../web/lib/wallet-chain.ts";
+import { createRequire } from "node:module";
+import { formatSol, parseSol, walletScope } from "../web/lib/wallet-chain.ts";
+import { connectedOddsWallet, signWithConnectedOddsWallet, supportsOddsTransactions } from "../web/lib/odds-wallet.ts";
+
+const require = createRequire(new URL("../web/package.json", import.meta.url));
+const { appendTransactionMessageInstruction, blockhash, compileTransaction, createTransactionMessage, generateKeyPairSigner,
+  getAddressEncoder, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction,
+  setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash } = require("@solana/kit");
+const { getTransferSolInstruction } = require("@solana-program/system");
 
 test("SOL amounts preserve lamport precision without rounding", () => {
   assert.equal(parseSol("0.000000001"), 1n);
@@ -14,4 +22,68 @@ test("invalid, negative, zero and fractional lamport amounts cannot be reviewed"
   for (const value of ["", "0", "-1", "1e-9", "4,5", "0.0000000001", "10000000000"]) {
     assert.equal(parseSol(value), null, value);
   }
+});
+
+test("a linked Wallet Standard account signs only the reviewed transaction on the configured network", async () => {
+  const [trader, recipient, other] = await Promise.all([generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
+  const chain = "solana:" + walletScope;
+  const account = {
+    address: trader.address,
+    publicKey: Uint8Array.from(getAddressEncoder().encode(trader.address)),
+    chains: [chain], features: ["solana:signTransaction"],
+  };
+  const lifetime = { blockhash: blockhash("11111111111111111111111111111111"), lastValidBlockHeight: 1n };
+  function transfer(amount) {
+    return compileTransaction(appendTransactionMessageInstruction(
+      getTransferSolInstruction({ source: trader, destination: recipient.address, amount }),
+      setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayer(trader.address, createTransactionMessage({ version: 0 }))),
+    ));
+  }
+  const reviewed = transfer(111n);
+  let replacement;
+  let signingKey = trader.keyPair;
+  let switchAfterSigning = false;
+  let signedOn;
+  const wallet = {
+    chains: [chain], accounts: [account], features: {
+      "standard:connect": {},
+      "solana:signTransaction": {
+        supportedTransactionVersions: [0],
+        async signTransaction(input) {
+          signedOn = input.chain;
+          assert.equal(input.account.address, trader.address);
+          const original = getTransactionDecoder().decode(input.transaction);
+          const transaction = replacement ?? original;
+          let signed;
+          if (signingKey === trader.keyPair) {
+            signed = await partiallySignTransaction([signingKey], transaction);
+          } else {
+            const wrongSignature = new Uint8Array(await crypto.subtle.sign("Ed25519", signingKey.privateKey, transaction.messageBytes));
+            signed = { ...transaction, signatures: { [trader.address]: wrongSignature } };
+          }
+          if (switchAfterSigning) wallet.accounts = [];
+          return [{ signedTransaction: Uint8Array.from(getTransactionEncoder().encode(signed)) }];
+        },
+      },
+    },
+  };
+  assert.equal(supportsOddsTransactions({ ...wallet, chains: ["solana:mainnet"] }), false);
+  assert.equal(supportsOddsTransactions({ ...wallet, features: {
+    ...wallet.features, "solana:signTransaction": { supportedTransactionVersions: ["legacy"] },
+  } }), false);
+  assert.equal(connectedOddsWallet(other.address, [wallet]), undefined);
+
+  const signed = await signWithConnectedOddsWallet(trader.address, reviewed, [wallet]);
+  assert.equal(signedOn, chain);
+  assert.deepEqual(signed.messageBytes, reviewed.messageBytes);
+  assert.equal(signed.signatures[trader.address].length, 64);
+
+  replacement = transfer(222n);
+  await assert.rejects(signWithConnectedOddsWallet(trader.address, reviewed, [wallet]), /does not match/);
+  replacement = undefined;
+  signingKey = other.keyPair;
+  await assert.rejects(signWithConnectedOddsWallet(trader.address, reviewed, [wallet]), /does not match/);
+  signingKey = trader.keyPair;
+  switchAfterSigning = true;
+  await assert.rejects(signWithConnectedOddsWallet(trader.address, reviewed, [wallet]), /account changed/);
 });

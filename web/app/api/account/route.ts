@@ -6,7 +6,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { challengeCookie, sessionCookie } from "../../../lib/account-cookies.ts";
 import { AccountStore, accountToken, challengeSeconds, sessionSeconds } from "../../../lib/account-store.ts";
 import type { Challenge } from "../../../lib/account-store.ts";
-import { validHandle } from "../../../lib/account-model.ts";
+import { normalizeHandle, validHandle } from "../../../lib/account-model.ts";
 import { validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
@@ -123,7 +123,7 @@ async function handle(request: Request) {
         if (thread !== null && !postId.test(thread) || story !== null && (story.length > 2048 || !URL.canParse(story))) return error("Thread not found.", 404);
         return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined) });
       }
-      return json(store.state(current));
+      return json(store.state(current, session));
     }
     if (request.headers.get("Content-Type")?.split(";")[0] !== "application/json") return error("Send an Odds account request.", 415);
     if (Number(request.headers.get("Content-Length")) > maxBody) return error("The account request is too large.", 413);
@@ -133,6 +133,9 @@ async function handle(request: Request) {
     try { input = JSON.parse(raw) ?? {}; }
     catch { return error("Send an Odds account request."); }
     if (input.expectedProfile !== undefined && input.expectedProfile !== current) return error("The signed-in profile changed. Try again.", 409);
+    if (current && input.action !== "finish-onboarding" && input.action !== "sign-out" && store.needsHandle(current)) {
+      return error("Choose a public handle to finish setting up your Odds profile.", 409);
+    }
 
     const start = (challenge: Challenge, response: object) => {
       if (nonce) store.takeChallenge(nonce, now);
@@ -141,7 +144,7 @@ async function handle(request: Request) {
       return cookie(json(response), challengeCookie, key, challengeSeconds, config.secure);
     };
     const complete = (id: string, key: string) => {
-      const response = cookie(json(store.state(id)), sessionCookie, key, sessionSeconds, config.secure);
+      const response = cookie(json(store.state(id, key)), sessionCookie, key, sessionSeconds, config.secure);
       return cookie(response, challengeCookie, "", 0, config.secure);
     };
     const rpID = config.origin.hostname, expectedOrigin = config.origin.origin;
@@ -214,10 +217,13 @@ async function handle(request: Request) {
     }
 
     if (!current) return error("Sign in to your Odds profile.", 401);
-    if (input.action === "handle") {
-      const handle = text(input.handle, 20).toLowerCase();
+    if (input.action === "handle" || input.action === "finish-onboarding") {
+      const handle = normalizeHandle(text(input.handle, 21));
       if (!validHandle(handle)) return error("Use 3–20 characters, starting with a letter. Letters, numbers and underscores are allowed.");
-      if (!store.setHandle(current, handle)) return error("That handle is already taken.", 409);
+      const onboarding = input.action === "finish-onboarding";
+      if (!store.setHandle(current, handle, onboarding)) {
+        return error(onboarding && !store.needsHandle(current) ? "Profile setup is already complete. Refresh to continue." : "That handle is already taken.", 409);
+      }
     } else if (input.action === "follow") {
       const source = text(input.source, 80);
       if (!source || typeof input.following !== "boolean") return error("Choose a publisher.");
@@ -244,7 +250,7 @@ async function handle(request: Request) {
       const parent = post.replyTo ? store.findPost(post.replyTo) : null;
       const response = await fetch(new URL("/api/agent", config.origin), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
-          routeTrade: true, sharedFill: Boolean(parseCopyToken(post.body) ?? parseCopyToken(parent?.body ?? "")),
+          sharedFill: Boolean(parseCopyToken(post.body) ?? parseCopyToken(parent?.body ?? "")),
           postContext: parent && { id: parent.id, body: parent.body } }),
         cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000) });
       const reply = await response.json().catch(() => null) as AgentReply | null;
@@ -253,7 +259,7 @@ async function handle(request: Request) {
       }
       store.answer(id, reply);
     } else return error("Choose an Odds account action.");
-    return json(store.state(current));
+    return json(store.state(current, session));
   } finally { store.close(); }
 }
 

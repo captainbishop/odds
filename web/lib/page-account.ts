@@ -15,5 +15,5 @@ export async function readPageAccount(): Promise<AccountState | null | "unavaila
   }));
   if (!response.ok) return "unavailable";
   const account: AccountState = await response.json();
-  return account.profile ? account : null;
+  return account.profile || account.onboarding ? account : null;
 }

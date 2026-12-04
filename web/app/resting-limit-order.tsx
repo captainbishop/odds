@@ -12,11 +12,13 @@ import type { MarketDetail } from "../lib/types";
 import type { SavedRestingLimit } from "../lib/wallet-store";
 import { cents } from "./display";
 import { testSol } from "./position-receipt";
+import { useOddsWallet } from "./use-odds-wallet";
 import { PositionReviewDialog } from "./position-review-dialog";
 
 export function RestingLimitReview({ detail, side, contracts, limit, onChange }: {
   detail: MarketDetail; side: PositionRequest["side"] | null; contracts: number; limit: number | null; onChange: () => void;
 }) {
+  const { read } = useOddsWallet();
   const [review, setReview] = useState<LimitReview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -42,8 +44,8 @@ export function RestingLimitReview({ detail, side, contracts, limit, onChange }:
     <button className="primary-button" type="button" disabled={busy || detail.marketClosed || !side || limit === null || !rulesVersion || contracts < 1 || contracts > 100_000}
       onClick={() => run(async () => {
         if (!side || !rulesVersion || limit === null) return;
-        const signer = await localTrader();
-        if (!signer) throw new Error("Create a test wallet from Wallet to continue.");
+        const signer = await localTrader(read);
+        if (!signer) throw new Error("Open Wallet to connect a Solana wallet.");
         setReview(await reviewRestingLimit({ id: market.id, venue: market.venue, outcome: market.outcome, rulesVersion,
           trader: signer.address, side, contracts, entryLimit: limit }));
       })}>{busy && !active ? "Checking Solana…" : "Review limit order"}</button>
@@ -64,7 +66,7 @@ export function RestingLimitReview({ detail, side, contracts, limit, onChange }:
       {error && <p role="status" className="perp-blocked">{error}</p>}
       <div className="position-review-actions">
         <button className="primary-button" type="button" disabled={busy} onClick={() => run(async () => {
-          const order = await signRestingLimit(active, market.title);
+          const order = await signRestingLimit(active, market.title, read);
           setReview(null);
           onChange();
           try { await submitRestingLimit(order); }
@@ -77,6 +79,7 @@ export function RestingLimitReview({ detail, side, contracts, limit, onChange }:
 }
 
 export function RestingLimitRow({ order, onChange, title }: { order: SavedRestingLimit; onChange: () => void; title?: ReactNode }) {
+  const { read } = useOddsWallet();
   const action = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +104,7 @@ export function RestingLimitRow({ order, onChange, title }: { order: SavedRestin
       action.current = true;
       setBusy(true);
       setError("");
-      void cancelRestingLimit(order).catch(() => setError("Cancellation hasn’t confirmed. Check the order status.")).finally(() => {
+      void cancelRestingLimit(order, read).catch(() => setError("Cancellation hasn’t confirmed. Check the order status.")).finally(() => {
         action.current = false;
         setBusy(false);
         onChange();

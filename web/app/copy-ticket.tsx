@@ -12,6 +12,7 @@ import { broadcastTransfer, parseSol, walletNetwork } from "../lib/wallet-chain"
 import { reserveLocalPosition } from "../lib/wallet-store";
 import { cents } from "./display";
 import { testSol } from "./position-receipt";
+import { useOddsWallet } from "./use-odds-wallet";
 import { useClock } from "./use-odds";
 import "./copy-ticket.css";
 
@@ -34,6 +35,7 @@ function inputsMatch(fill: CopyFill, quote: PositionQuote, owner: string, budget
 }
 
 export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; onClose: () => void; onPortfolio: () => void }) {
+  const { read } = useOddsWallet();
   const [input, setInput] = useState(draft.token);
   const [budget, setBudget] = useState(draft.budget ?? "");
   const [drift, setDrift] = useState(draft.drift?.toString() ?? "2");
@@ -76,8 +78,8 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
     event.preventDefault();
     if (!proof || !fill || amount === null || tolerance === null) return;
     run(async () => {
-      const signer = await localTrader();
-      if (!signer) throw new Error("Create a test wallet from Wallet before copying a trade.");
+      const signer = await localTrader(read);
+      if (!signer) throw new Error("Open Wallet to connect a Solana wallet.");
       const result = await copyRequest({ action: "review", token: proof.token, trader: signer.address, budget, drift: tolerance });
       if (!result.quote || result.fill.signature !== fill.signature || result.fill.entry !== fill.entry ||
           !inputsMatch(fill, result.quote, signer.address, amount, tolerance)) {
@@ -92,9 +94,9 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
     run(async () => {
       const result = await copyRequest({ action: "inspect", token: proof.token });
       if (result.fill.vault !== fill.vault || result.fill.signature !== fill.signature) throw new Error("The source fill changed. Review it again.");
-      const signer = await localTrader();
+      const signer = await localTrader(read);
       if (!signer || !inputsMatch(fill, review, signer.address, amount, tolerance)) throw new Error("The wallet or copy limits changed. Review again.");
-      const position = await signLocalPosition(review);
+      const position = await signLocalPosition(review, read);
       if (!await reserveLocalPosition({ ...position, title: fill.market.title })) throw new Error("A position is already pending in this wallet.");
       setSubmitted(true);
       try { await broadcastTransfer(position.wire!, position.signature); }

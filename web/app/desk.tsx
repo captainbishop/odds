@@ -36,6 +36,7 @@ import { ConnectedAccounts } from "./connected-accounts";
 import { AccountDialog } from "./account-dialog";
 import { PublisherAvatar } from "./publisher-avatar";
 import { useOddsAccount } from "./use-odds-account";
+import { OddsWalletProvider } from "./use-odds-wallet";
 import { validHandle } from "../lib/account-model";
 import type { AccountState } from "../lib/account-model";
 
@@ -247,7 +248,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [savedPosts, setSavedPosts] = useLocal("odds.bookmarked-posts", noSavedPosts);
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
   const account = useOddsAccount(initialAccount);
-  const [authOpen, setAuthOpen] = useState(initialAuthOpen);
+  const [authOpen, setAuthOpen] = useState(initialAuthOpen || Boolean(initialAccount.onboarding));
   const [accountNote, setAccountNote] = useState("");
   const [socialRevision, refreshSocial] = useState(0);
   const [visiblePosts, setVisiblePosts] = useState<Post[] | null>(null);
@@ -582,7 +583,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
 
   const gatedView = !account.profile && !discussion &&
     (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Profile" && !user && !publisher);
-  return <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
+  return <OddsWalletProvider profile={profileId} linked={account.wallet}>
+    <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
       <div className="side-inner">
@@ -771,9 +773,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     </dialog>}
     {account.profile && copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
       onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
-    {account.profile && walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
-    <AccountDialog open={authOpen && !account.profile} onClose={closeAuth} onSignedIn={(value) => { account.accept(value); closeAuth(); }} privyAppId={privyAppId}/>
-  </div>;
+    {account.profile && walletOpen && <WalletPanel close={() => setWalletOpen(false)}
+      openAccounts={() => { setWalletOpen(false); changeView("Accounts"); }}/>}
+    <AccountDialog open={authOpen && !account.profile} pending={account.onboarding} onClose={closeAuth}
+      onSignedIn={(value) => { account.accept(value); if (value.profile) closeAuth(); }} privyAppId={privyAppId}/>
+    </div>
+  </OddsWalletProvider>;
 }
 
 function pagePath({ view, market, side, contracts, trade, publisher, story, post, user }: Location) {

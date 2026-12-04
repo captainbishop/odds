@@ -1,10 +1,11 @@
 import {
-  appendTransactionMessageInstruction, compileTransactionMessage, createSolanaRpc, createTransactionMessage,
-  getBase64Decoder, getBase64EncodedWireTransaction, getCompiledTransactionMessageEncoder,
-  getSignatureFromTransaction, isAddress, lamports, setTransactionMessageFeePayerSigner,
-  setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
+  appendTransactionMessageInstruction, assertIsFullySignedTransaction, compileTransaction, createNoopSigner, createSolanaRpc, createTransactionMessage,
+  getBase64Decoder, getBase64EncodedWireTransaction,
+  getSignatureFromTransaction, isAddress, lamports, setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
-import type { Address, KeyPairSigner, Signature } from "@solana/kit";
+import type { Address, Signature } from "@solana/kit";
+import type { OddsWallet } from "./odds-wallet";
 import { getTransferSolInstruction } from "@solana-program/system";
 import type { PendingTransfer } from "./wallet-store";
 
@@ -60,15 +61,15 @@ export async function readWalletSnapshot(owner: Address) {
 }
 export type WalletSnapshot = Awaited<ReturnType<typeof readWalletSnapshot>>;
 
-export async function prepareTransfer(signer: KeyPairSigner, recipient: string, input: string) {
+export async function prepareTransfer(owner: Address, recipient: string, input: string) {
   if (!isAddress(recipient)) throw new Error("Enter a valid Solana address.");
-  if (recipient === signer.address) throw new Error("Choose a different recipient.");
+  if (recipient === owner) throw new Error("Choose a different recipient.");
   const amount = parseSol(input);
   if (amount === null) throw new Error("Enter a positive SOL amount with up to 9 decimal places.");
   const genesis = await verifiedGenesis();
   const [latest, balance, recipientAccount] = await Promise.all([
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
-    rpc.getBalance(signer.address, { commitment: "confirmed" }).send(rpcOptions()),
+    rpc.getBalance(owner, { commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(recipient, { commitment: "confirmed" }).send(rpcOptions()),
   ]);
   if (recipientAccount.value === 0n) {
@@ -76,20 +77,22 @@ export async function prepareTransfer(signer: KeyPairSigner, recipient: string, 
     if (amount < minimum) throw new Error("A new recipient needs at least " + formatSol(minimum) + " SOL.");
   }
   const message = appendTransactionMessageInstruction(
-    getTransferSolInstruction({ source: signer, destination: recipient, amount: lamports(amount) }),
+    getTransferSolInstruction({ source: createNoopSigner(owner), destination: recipient, amount: lamports(amount) }),
     setTransactionMessageLifetimeUsingBlockhash(latest.value,
-      setTransactionMessageFeePayerSigner(signer, createTransactionMessage({ version: 0 }))),
+      setTransactionMessageFeePayer(owner, createTransactionMessage({ version: 0 }))),
   );
-  const encoded = getBase64Decoder().decode(getCompiledTransactionMessageEncoder().encode(compileTransactionMessage(message)));
+  const transaction = compileTransaction(message);
+  const encoded = getBase64Decoder().decode(transaction.messageBytes);
   const fee = (await rpc.getFeeForMessage(encoded as Parameters<typeof rpc.getFeeForMessage>[0],
     { commitment: "confirmed" }).send(rpcOptions())).value;
   if (fee === null) throw new Error("The network fee is unavailable. Review again.");
   if (amount + fee > balance.value) throw new Error("Your test SOL balance is too low for this transfer and its network fee.");
-  return { message, genesis, recipient, amount, fee, lastValidBlockHeight: latest.value.lastValidBlockHeight, owner: signer.address, network: walletNetwork };
+  return { transaction, genesis, recipient, amount, fee, lastValidBlockHeight: latest.value.lastValidBlockHeight, owner, network: walletNetwork };
 }
 export type TransferReview = Awaited<ReturnType<typeof prepareTransfer>>;
 
-export async function signTransfer(review: TransferReview) {
+export async function signTransfer(review: TransferReview, signer: OddsWallet) {
+  if (signer.address !== review.owner) throw new Error("The wallet changed. Review the transfer again.");
   const genesis = await verifiedGenesis();
   if (genesis !== review.genesis) throw new Error("The network changed. Review the transfer again.");
   const [height, balance] = await Promise.all([
@@ -98,7 +101,8 @@ export async function signTransfer(review: TransferReview) {
   ]);
   if (height >= review.lastValidBlockHeight) throw new Error("The review expired. Review the transfer again.");
   if (balance.value < review.amount + review.fee) throw new Error("Your balance changed. Review the transfer again.");
-  const signed = await signTransactionMessageWithSigners(review.message);
+  const signed = await signer.sign(review.transaction);
+  assertIsFullySignedTransaction(signed);
   return { wire: getBase64EncodedWireTransaction(signed), signature: getSignatureFromTransaction(signed) };
 }
 

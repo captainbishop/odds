@@ -2,6 +2,7 @@
 
 import { Radio } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useOddsWallet } from "./use-odds-wallet";
 import type { ReactNode } from "react";
 import { revokePositionThesisExit } from "../lib/position-chain";
 import { thesisEvidenceDigest, thesisLimit } from "../lib/position-thesis";
@@ -31,6 +32,7 @@ function watchStatus(watch: ThesisWatch, failed: boolean) {
 export function PositionThesisControl({ position, enabled, onChange, children }: {
   position: LocalPosition; enabled: boolean; onChange: () => void; children: (control: ReactNode, challenged: boolean) => ReactNode;
 }) {
+  const { read } = useOddsWallet();
   const [watch, setWatch] = useState<ThesisWatch | null>(null);
   const [draft, setDraft] = useState<{ text: string; revision: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,7 +94,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
     active.current = true;
     setBusy(true);
     setError("");
-    try { await revokePositionThesisExit(position); }
+    try { await revokePositionThesisExit(position, read); }
     catch (error) { setError(error instanceof Error ? error.message : "Couldn’t revoke the approval."); }
     finally { active.current = false; setBusy(false); onChange(); }
   }

@@ -1,9 +1,10 @@
 import {
-  appendTransactionMessageInstruction, assertIsFullySignedTransaction, createTransactionMessage, getBase64Decoder,
-  getBase64EncodedWireTransaction, getSignatureFromTransaction, isAddress, isSignature, partiallySignTransaction,
-  setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
+  appendTransactionMessageInstruction, assertIsFullySignedTransaction, compileTransaction, createTransactionMessage, getBase64Decoder,
+  getBase64EncodedWireTransaction, getSignatureFromTransaction, isAddress, isSignature,
+  setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 import type { Address } from "@solana/kit";
+import type { ReadOddsWallet } from "./odds-wallet";
 import { positionProgram } from "./position-network";
 import { localTrader } from "./position-chain";
 import { POSITION_SIZE } from "./position-protocol";
@@ -49,9 +50,9 @@ export async function reviewRestingLimit(request: PositionRequest & { entryLimit
   return review;
 }
 
-export async function signRestingLimit(review: LimitReview, title: string) {
+export async function signRestingLimit(review: LimitReview, title: string, read: ReadOddsWallet) {
   const { terms } = review;
-  const [signer, genesis, { order, vault, transaction }] = await Promise.all([localTrader(), verifiedGenesis(), limitPlacement(terms)]);
+  const [signer, genesis, { order, vault, transaction }] = await Promise.all([localTrader(read), verifiedGenesis(), limitPlacement(terms)]);
   if (!signer || signer.address !== terms.trader || genesis !== review.genesis || order !== review.order || vault !== review.vault) {
     throw new Error("Your wallet or Solana network changed. Review the order again.");
   }
@@ -74,7 +75,7 @@ export async function signRestingLimit(review: LimitReview, title: string) {
   if (balance.value < maxLimitMargin(terms) + orderRent + vaultRent + fee.value) {
     throw new Error("Add test SOL to cover the margin, account rent, and network fee.");
   }
-  const signed = await partiallySignTransaction([signer.keyPair], transaction);
+  const signed = await signer.sign(transaction);
   assertIsFullySignedTransaction(signed);
   const limit: SavedRestingLimit = {
     terms, title, order, vault, genesis, authorization: review.authorization,
@@ -91,16 +92,17 @@ export async function submitRestingLimit(limit: SavedRestingLimit) {
   await updateRestingLimit(limit, (saved) => ({ ...saved, submission: undefined }));
 }
 
-export async function cancelRestingLimit(limit: SavedRestingLimit) {
+export async function cancelRestingLimit(limit: SavedRestingLimit, read: ReadOddsWallet) {
   const [signer, genesis, { value: account }, { value: lifetime }] = await Promise.all([
-    localTrader(), verifiedGenesis(), rpc.getAccountInfo(limit.order, { encoding: "base64", commitment: "confirmed" }).send(rpcOptions()),
+    localTrader(read), verifiedGenesis(), rpc.getAccountInfo(limit.order, { encoding: "base64", commitment: "confirmed" }).send(rpcOptions()),
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
   ]);
   if (!signer || signer.address !== limit.terms.trader || genesis !== limit.genesis) throw new Error("Use the wallet that placed this order.");
   if (!await verifyRestingLimit(limit.terms, account)) throw new Error("This order is no longer resting. Refresh its status.");
   const message = appendTransactionMessageInstruction(releaseLimitInstruction(limit.terms, limit.order),
-    setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayerSigner(signer, createTransactionMessage({ version: 0 }))));
-  const signed = await signTransactionMessageWithSigners(message);
+    setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayer(signer.address, createTransactionMessage({ version: 0 }))));
+  const signed = await signer.sign(compileTransaction(message));
+  assertIsFullySignedTransaction(signed);
   const signature = getSignatureFromTransaction(signed);
   let reserved = false;
   await updateRestingLimit(limit, (saved) => {

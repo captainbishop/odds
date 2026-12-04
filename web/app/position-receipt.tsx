@@ -18,6 +18,7 @@ import { cents, clock, count } from "./display";
 import { PositionExitControl } from "./position-exit";
 import { PositionTriggerControl } from "./position-triggers";
 import { PositionThesisControl, ThesisExitEvidence } from "./position-thesis";
+import { useOddsWallet } from "./use-odds-wallet";
 import "./position-accounting.css";
 
 export const positionStatusLabels: Record<PositionState, string> = {
@@ -30,10 +31,13 @@ const signedSol = (amount: bigint) => (amount < 0n ? "−" : amount > 0n ? "+" :
 const pnlTone = (amount: bigint) => amount < 0n ? -1 : amount > 0n ? 1 : 0;
 
 export function usePositionReceipts(enabled: boolean, revision: number) {
+  const { read, selection } = useOddsWallet();
+  const [recordSelection, setRecordSelection] = useState<string>();
   const [records, setRecords] = useState<LocalPosition[]>([]);
   const [checks, setChecks] = useState<Partial<Record<string, number | null>>>({});
   const [statusError, setStatusError] = useState(false);
   const [orders, setOrders] = useState<SavedRestingLimit[]>([]);
+  const [orderSelection, setOrderSelection] = useState<string>();
   const [orderError, setOrderError] = useState(false);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
@@ -43,20 +47,25 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
     async function load() {
       let interval = 10_000;
       try {
-        const signer = await localTrader();
+        const signer = await localTrader(read);
         if (restingLimitsEnabled) {
           try {
             const limits = signer ? await syncRestingLimits(signer.address) : { orders: [], failed: false };
             if (!alive) return;
             setOrders(limits.orders);
+            setOrderSelection(selection);
             setOrderError(limits.failed);
             if (limits.orders.some(order => order.status === "pending" || order.cancel)) interval = 2_500;
           } catch {
-            if (alive) setOrderError(true);
+            if (alive) {
+              setOrderError(true);
+              setOrderSelection(undefined);
+            }
           }
         }
         const saved = signer ? await readLocalPositions(signer.address) : [];
         if (!alive) return;
+        setRecordSelection(selection);
         setRecords(saved);
         setLoaded(true);
         if (saved.some(({ state, refund, close, triggers, thesisExit }) => state === "pending" || refund || close ||
@@ -75,6 +84,9 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
       } catch {
         if (alive) {
           setStatusError(true);
+          setRecordSelection(selection);
+          setRecords([]);
+          setOrders([]);
           setChecks({});
           setLoaded(true);
         }
@@ -84,8 +96,10 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
     }
     void load();
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [enabled, revision]);
-  return { records, setRecords, orders, orderError, checks, statusError, loading: enabled && !loaded };
+  }, [enabled, revision, read, selection]);
+  const current = recordSelection === selection;
+  return { records: current ? records : [], setRecords, orders: orderSelection === selection ? orders : [], orderError: current && orderError,
+    checks: current ? checks : {}, statusError: current && statusError, loading: enabled && (!loaded || !current) };
 }
 
 const markStatus = {

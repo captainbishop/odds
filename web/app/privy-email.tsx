@@ -50,7 +50,7 @@ export function PrivyEmail({ appId, onSignedIn, setBusy, busy }: Props & { appId
         const accessToken = await client.getAccessToken();
         if (!accessToken) throw new Error("Email sign-in did not return a session. Request a new code.");
         const state = await accountRequest({ action: "privy-finish", accessToken }).finally(() => client.auth.logout().catch(() => undefined));
-        if (!state.profile) throw new Error("Odds could not open your profile. Try again.");
+        if (!state.profile && !state.onboarding) throw new Error("Odds could not open your profile. Try again.");
         onSignedIn(state);
       }
     })().catch(() => setError(codeSent ? "Couldn’t verify that email code. Try again or request a new one." :

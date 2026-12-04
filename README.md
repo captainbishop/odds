@@ -35,7 +35,7 @@ Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find 
 
 ## Try the demo
 
-Browse markets and news on the [Odds preview](https://tryodds.vercel.app). Sign in when you’re ready to follow a trader, post or trade. To try protected trades, open **Wallet** and tap **+** for starter SOL.
+Browse markets and news on the [Odds preview](https://tryodds.vercel.app). Sign in when you’re ready to follow a trader, post or trade. New profiles choose a public handle. To try protected trades, use your connected Solana wallet on Devnet and tap **+** in **Wallet** for starter SOL.
 
 1. Open **Home**, choose a headline and reply with `@Odds is there a market for this?`. Open a result to see the venue’s rules, chart and order book. Use **Agent** to ask about the market privately.
 2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. Choose **Sign and open position** when the terms match your trade.
@@ -61,10 +61,10 @@ The funded reserve covers the part of a protected position’s adverse price mov
 | Protected positions | Open bounded long or short exposure to a market outcome on Localnet. Set TP/SL, close manually, track the funded reserve or claim a refund after a missed settlement window. |
 | Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Watch a price limit, test event dates, and review one funded Localnet order. |
 | Thesis monitoring | Watch a position’s premise for new reporting. An opening signature can grant Odds permission to close that position on qualifying evidence. Revoke the grant while the position is open. |
-| Wallet and portfolio | Create a browser-held test wallet, request test SOL, and see Odds receipts alongside connected venue positions, orders and fills. |
+| Wallet and portfolio | Trade with the Solana wallet you connected to Odds, request test SOL, and see Odds receipts alongside connected venue positions, orders and fills. |
 | Venue orders | Connect a Polymarket signer or a Kalshi trading key. Review the outcome, size, limit and venue balance, then place an order or cancel its unfilled quantity. [Connection requirements](docs/x-interface.md#trading-with-a-venue-account) |
 
-Social activity, private chat history and the test wallet live in the current browser. Choose **Odds** in the ticket for protected positions and window trades.
+Odds stores public profiles and posts on the account service. Private chat history is saved in the current browser under your profile. Odds sends recent turns to Qwen when you ask a follow-up. Choose **Odds** in the ticket for protected positions and window trades.
 
 ## Architecture
 
@@ -97,7 +97,7 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 | --- | --- | --- |
 | Kalshi and Polymarket | Market data, portfolio reads and orders submitted from connected accounts. Polymarket also supplies the paired deadlines for window trades. | [Market adapter](web/lib/markets.ts) · [Venue ticket](web/app/venue-ticket.tsx) · [Window matching](web/lib/scenario-market.ts) |
 | Publisher and official feeds | Headlines, article excerpts and source passages used by the agent | [News adapter](web/lib/news.ts) |
-| Groq and Qwen | Interpret story questions and assess reporting against watched theses when configured | [Agent model](web/lib/agent-model.ts) · [Thesis assessment](web/lib/position-thesis-agent.ts) |
+| Groq and Qwen | Interpret each Agent request, write answers from verified evidence, and assess reporting against watched theses | [Agent model](web/lib/agent-model.ts) · [Thesis assessment](web/lib/position-thesis-agent.ts) |
 | Solana and OrbitFlare | Local validator for development. The Devnet position service can use an OrbitFlare endpoint for quotes, settlement and the faucet. | [Vercel setup](web/README.md#public-devnet-preview-on-vercel) · [Integration notes](integrations/) |
 
 ## How the contract works
