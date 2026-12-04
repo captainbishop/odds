@@ -103,6 +103,40 @@ test("Privy email sign-in verifies application and issuer, then uses an Odds ses
   assert.notEqual((await (await finish(different)).json()).profile.id, profile.id);
 });
 
+test("Privy email sign-in can use the configured app’s public key set without an app secret", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-privy-jwks-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const appId = "odds-public-key-set-test";
+  configure(context, {
+    ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin,
+    ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "", PRIVY_APP_ID: appId, PRIVY_VERIFICATION_KEY: "",
+  });
+  const keys = ["previous", "current"].map(kid => {
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    return { publicKey: { ...publicKey.export({ format: "jwk" }), alg: "ES256", use: "sig", kid }, privateKey };
+  });
+  const readKeys = context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), `https://api.privy.io/v1/apps/${appId}/jwks.json`);
+    assert.equal(new Headers(options.headers).has("authorization"), false);
+    return Response.json({ keys: keys.map(key => key.publicKey) });
+  });
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  function token(key, audience) {
+    const claims = { sub: "did:privy:email-login-1", iss: "privy.io", aud: audience, iat: now, exp: now + 600, sid: "session" };
+    const value = encode({ alg: "ES256", kid: key.publicKey.kid }) + "." + encode(claims);
+    return value + "." + sign("sha256", Buffer.from(value), { key: key.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+  }
+  const login = (key, audience) => POST(request({ action: "privy-finish", accessToken: token(key, audience) }));
+  const signed = await login(keys[1], appId);
+  assert.equal(signed.status, 200);
+  const again = await login(keys[0], appId);
+  assert.equal(again.status, 200);
+  assert.equal((await signed.json()).profile.id, (await again.json()).profile.id);
+  assert.equal((await login(keys[1], "other-app")).status, 401);
+  assert.equal(readKeys.mock.calls.length, 1);
+});
+
 test("wallet sign-in is single use, stable across sessions and isolates profile data", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-profile-test-"));
   context.after(() => rmSync(join(directory, "accounts.sqlite"), { force: true }));

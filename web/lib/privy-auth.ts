@@ -1,15 +1,26 @@
-import { importSPKI, jwtVerify } from "jose";
+import { createRemoteJWKSet, importSPKI, jwtVerify } from "jose";
+import type { JWTVerifyGetKey } from "jose";
 import { privyAppId } from "./privy-config.ts";
+
+let cachedKeys: { appId: string; resolve: JWTVerifyGetKey } | undefined;
+
+function publicKeys(appId: string) {
+  if (cachedKeys?.appId === appId) return cachedKeys.resolve;
+  const url = new URL("/v1/apps/" + encodeURIComponent(appId) + "/jwks.json", "https://api.privy.io");
+  const resolve = createRemoteJWKSet(url, { timeoutDuration: 4_000 });
+  cachedKeys = { appId, resolve };
+  return resolve;
+}
 
 export function privyVerification() {
   const appId = privyAppId();
   const key = process.env.PRIVY_VERIFICATION_KEY?.trim().replaceAll("\\n", "\n");
-  return appId && key ? { appId, key } : null;
+  return appId ? { appId, key } : null;
 }
 
 export async function verifyPrivyAccessToken(accessToken: string, { appId, key }: NonNullable<ReturnType<typeof privyVerification>>) {
   try {
-    const signingKey = await importSPKI(key, "ES256");
+    const signingKey: JWTVerifyGetKey = key ? () => importSPKI(key, "ES256") : publicKeys(appId);
     const { payload } = await jwtVerify(accessToken, signingKey, {
       issuer: "privy.io",
       audience: appId,
