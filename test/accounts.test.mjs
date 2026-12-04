@@ -353,6 +353,22 @@ test("traders can discover, like and reply to another trader's post", async (con
   assert.deepEqual((await timeline(thread))[1].agent, answer);
 });
 
+test("public handle search finds new profiles without posts and respects the literal prefix", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-handle-search-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  await chooseHandle(await signIn(wallet()), "johnson");
+  await chooseHandle(await signIn(wallet()), "johnson_main");
+  await chooseHandle(await signIn(wallet()), "johnsonx");
+  await signIn(wallet());
+  const search = (prefix) => GET(request(undefined, "", origin, "?" + new URLSearchParams({ profileSearch: prefix })));
+  assert.deepEqual(await (await search("@JOHNSON")).json(), { handles: ["johnson", "johnson_main", "johnsonx"] });
+  assert.deepEqual(await (await search("johnson_")).json(), { handles: ["johnson_main"] });
+  assert.deepEqual(await (await search("nomatch")).json(), { handles: [] });
+  assert.equal((await search("_pending")).status, 400);
+  assert.equal((await search("johnson%")).status, 400);
+});
+
 test("the account relay passes profile cookies alone and protects position requests from them", async (context) => {
   const secret = "fixture-for-the-private-account-relay";
   configure(context, { ODDS_POSITION_ORIGIN: origin, ODDS_POSITION_SERVER_TOKEN: secret, ODDS_POSITION_SERVER_URL: "https://service.example" });
@@ -378,6 +394,8 @@ test("the account relay passes profile cookies alone and protects position reque
   await forwardPositionRequest(request(undefined, supplied, origin, "?" + query), "/api/account");
   assert.deepEqual(upstream.mock.calls[2].arguments[0].searchParams.getAll("story"), stories);
   assert.equal(upstream.mock.calls[2].arguments[0].searchParams.get("storyStats"), "1");
+  await forwardPositionRequest(request(undefined, supplied, origin, "?profileSearch=john&unexpected=1"), "/api/account");
+  assert.deepEqual([...upstream.mock.calls[3].arguments[0].searchParams], [["profileSearch", "john"]]);
   const position = await forwardPositionRequest(request({ action: "review" }, supplied), "/api/local-position");
   assert.deepEqual(position.headers.getSetCookie(), []);
 });

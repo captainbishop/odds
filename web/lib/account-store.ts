@@ -194,6 +194,11 @@ export class AccountStore {
       posts: this.posts("p.account = ? AND json_extract(p.draft, '$.replyTo') IS NULL AND json_extract(p.draft, '$.story') IS NULL", [profile.id], viewer) } : null;
   }
 
+  searchHandles(prefix: string) {
+    return this.db.prepare("SELECT handle FROM profiles WHERE handle LIKE ? ESCAPE '!' ORDER BY handle LIMIT 8")
+      .all(prefix.replaceAll("_", "!_") + "%").map(({ handle }) => String(handle));
+  }
+
   private sessionWallet(account: string, token?: string) {
     const row = this.db.prepare(`WITH wallets(address, provider, recent) AS (
       SELECT key, 'external', rowid FROM credentials WHERE account = ? AND method = 'solana'

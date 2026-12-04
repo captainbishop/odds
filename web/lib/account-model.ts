@@ -6,6 +6,10 @@ export type AccountState = { profile: OddsProfile | null; posts: Post[]; followi
 
 export const emptyAccount: AccountState = { profile: null, posts: [], following: [] };
 export const normalizeHandle = (value: string) => value.trim().replace(/^@/, "").toLowerCase();
+export const handleSearchPrefix = (value: string) => {
+  const prefix = normalizeHandle(value);
+  return /^[a-z][a-z0-9_]{1,19}$/.test(prefix) ? prefix : null;
+};
 export const validHandle = (value: string) => /^[a-z][a-z0-9_]{2,19}$/.test(value) &&
   !["admin", "odds", "oddsagent", "support", "system", "official", "you"].includes(value);
 export const accountProfilePath = (handle: string) => "/?view=profile&user=" + encodeURIComponent(handle);

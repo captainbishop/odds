@@ -6,7 +6,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { challengeCookie, sessionCookie } from "../../../lib/account-cookies.ts";
 import { AccountStore, accountToken, challengeSeconds, sessionSeconds } from "../../../lib/account-store.ts";
 import type { Challenge } from "../../../lib/account-store.ts";
-import { normalizeHandle, validHandle } from "../../../lib/account-model.ts";
+import { handleSearchPrefix, normalizeHandle, validHandle } from "../../../lib/account-model.ts";
 import { validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef, SocialInteraction } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
@@ -128,6 +128,11 @@ async function handle(request: Request) {
       if (handle !== null) {
         const value = validHandle(handle) ? store.publicProfile(handle, current) : null;
         return value ? json({ ...value, viewer: current }) : error("Profile not found.", 404);
+      }
+      const search = params.get("profileSearch");
+      if (search !== null) {
+        const prefix = handleSearchPrefix(search);
+        return prefix ? json({ handles: store.searchHandles(prefix) }) : error("Enter at least two characters of a handle.");
       }
       if (params.get("storyStats") === "1") {
         const stories = params.getAll("story");

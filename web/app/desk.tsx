@@ -37,7 +37,7 @@ import { AccountDialog } from "./account-dialog";
 import { PublisherAvatar } from "./publisher-avatar";
 import { useOddsAccount } from "./use-odds-account";
 import { OddsWalletProvider } from "./use-odds-wallet";
-import { validHandle } from "../lib/account-model";
+import { handleSearchPrefix, validHandle } from "../lib/account-model";
 import type { AccountState } from "../lib/account-model";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
@@ -99,12 +99,16 @@ function Mark({ size = 44 }: { size?: number }) {
   return <img src="/odds-mark.svg" alt="" width={size} height={size} />;
 }
 
-function SearchForm({ submit, initial = "" }: { submit: (value: string) => void; initial?: string }) {
-  const [value, setValue] = useState(initial);
+function SearchForm({ submit, value: controlled, change }: { submit: (value: string) => void; value?: string; change?: (value: string) => void }) {
+  const [draft, setDraft] = useState("");
+  const value = controlled ?? draft;
+  const update = change ?? setDraft;
   const search = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); submit(value.trim()); };
   return <form className="search" role="search" onSubmit={search}>
     <Search size={19} aria-hidden="true"/>
-    <input aria-label="Search Odds" name="query" autoComplete="off" type="search" placeholder="Search Odds" value={value} onChange={(event) => setValue(event.target.value)} />
+    <input aria-label="Search Odds" name="query" autoComplete="off" spellCheck={false} type="search"
+      placeholder={change ? "Search people, markets, headlines" : "Search Odds"} value={value}
+      onChange={(event) => update(event.target.value)}/>
   </form>;
 }
 
@@ -243,6 +247,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [tab, setTab] = useState<typeof homeTabs[number]>("For you");
   const [topic, setTopic] = useState("All");
   const [query, setQuery] = useState("");
+  const [debouncedHandle, setDebouncedHandle] = useState<string | null>(null);
   const [marketFilters, setMarketFilters] = useState(defaultMarketFilters);
   const [newsRevision, retryNews] = useState(0);
   const [marketRevision, retryMarkets] = useState(0);
@@ -305,6 +310,15 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
   const { view, market, publisher, story: storyId, post: postId, user } = location;
+  const handlePrefix = view === "Explore" && !market && !storyId && !postId ? handleSearchPrefix(query) : null;
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedHandle(handlePrefix), 250);
+    return () => window.clearTimeout(timer);
+  }, [handlePrefix]);
+  const people = useRemote<{ handles: string[] }>(handlePrefix && handlePrefix === debouncedHandle
+    ? "/api/account?" + new URLSearchParams({ profileSearch: handlePrefix }) : null, null);
+  const handles = people.value?.handles ?? [];
+  const peopleOnly = view === "Explore" && query.trimStart().startsWith("@");
   const timeline = useRemote<SocialFeed>(account.ready ? "/api/account?timeline=1" : null, 30_000, socialRevision);
   const discussionFeed = useRemote<SocialFeed>(postId || storyId
     ? "/api/account?" + new URLSearchParams({ timeline: "1", ...(postId ? { thread: postId } : { story: storyId! }) }) : null, 20_000, socialRevision);
@@ -520,7 +534,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     (currentSignals.get(b.id)?.ratio ?? 0) - (currentSignals.get(a.id)?.ratio ?? 0));
   const briefItems = briefs.error ? [] : briefs.value?.items ?? [];
   const railBriefs = diverseBriefs(briefItems).slice(0, 5);
-  const normalized = query.toLowerCase();
+  const normalized = query.trim().toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(normalized);
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
   const allStories = headlines.value?.stories ?? [];
@@ -586,6 +600,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const leadBrief = briefItems[0];
   const lead = view === "Home" && tab === "For you" ? leadBrief?.market ?? discoveries[0] : null;
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
+  const showHeadlines = !peopleOnly && (view !== "Explore" || handles.length === 0 || homeNews.length > 0);
   const storyInteractions = (story: Story): StoryInteractions => {
     const key = URL.parse(story.url)?.href ?? story.url;
     const { liked = false, likes = 0, replies = 0 } = storiesByUrl.get(key) ?? {};
@@ -757,19 +772,29 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
             <button type="button" className="icon-button" aria-label="Remove post bookmark" onClick={() => setSavedPosts((ids) => ids.filter((item) => item !== id))}><BookmarkCheck size={18}/></button>
           </article>;
         })}
-        {view === "Explore" && <div className="inset-search"><SearchForm initial={query} submit={search}/></div>}
+        {view === "Explore" && <div className="inset-search"><SearchForm value={query} change={setQuery} submit={setQuery}/></div>}
         {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
           selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
-        {view !== "Bookmarks" && headlines.error && <p className="notice" role="status">Headlines couldn’t refresh. <button className="text-button" onClick={() => retryNews((value) => value + 1)}>Retry</button></p>}
-        {view === "Explore" && (query || topic !== "All") && shownMarkets.length > 0 && <>
+        {view === "Explore" && (handles.length > 0 || peopleOnly || people.error) && <section className="trader-discovery" aria-labelledby="people-search">
+          <h2 id="people-search">People</h2>
+          {handles.map((handle) => <div className="trader-discovery-row" key={handle}>
+            <button type="button" className="identity-link" onClick={() => openProfile("@" + handle)}><Avatar name={handle}/> @{handle}</button>
+          </div>)}
+          {people.error ? <p className="fine" role="status">People search is temporarily unavailable.</p>
+            : peopleOnly && !handlePrefix ? <p className="fine">Enter at least two characters of a handle.</p>
+            : peopleOnly && people.loading ? <p className="fine" role="status">Searching people…</p>
+            : peopleOnly && handles.length === 0 && <p className="fine">No matching handles.</p>}
+        </section>}
+        {showHeadlines && view !== "Bookmarks" && headlines.error && <p className="notice" role="status">Headlines couldn’t refresh. <button className="text-button" onClick={() => retryNews((value) => value + 1)}>Retry</button></p>}
+        {view === "Explore" && !peopleOnly && (query || topic !== "All") && shownMarkets.length > 0 && <>
           <h2 className="feed-label">Markets</h2>
           {shownMarkets.slice(0, 4).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
         </>}
-        {view === "Explore" && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
-        {view !== "Bookmarks" && headlines.loading && <LoadingMark label="Loading headlines"/>}
-        {homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>} {row(story)}</Fragment>)}
+        {view === "Explore" && showHeadlines && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
+        {showHeadlines && view !== "Bookmarks" && headlines.loading && <LoadingMark label="Loading headlines"/>}
+        {showHeadlines && homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>} {row(story)}</Fragment>)}
         {homeNews.length < 2 && !headlines.loading && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>}
-        {homeNews.length === 0 && (view === "Bookmarks" ? !savedPosts.length
+        {showHeadlines && homeNews.length === 0 && (view === "Bookmarks" ? !savedPosts.length
           : view === "Home" && (tab === "Traders" || tab === "Following" && visibleTimeline.length) ? false : !headlines.loading && !headlines.error) &&
           <p className="empty">{view === "Bookmarks" ? "Bookmark a post or headline to find it here." : view === "Home" && tab === "Following" ? "Follow traders and publishers to build this timeline." : "No headlines found."}</p>}
       </>}

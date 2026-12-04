@@ -4,6 +4,8 @@
 
 Home has For you and Following. Open a headline to read and reply inside Odds. The reader shows full text from NASA’s official news feed and links to the publisher when only an excerpt is supplied. The discovery rail surfaces measured market activity and opens the exact contract. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
+Type a handle in **Explore** to find a profile under **People**, even before that person has posted. Start a search with `@` to see only people.
+
 ## Accounts and conversation
 
 Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. The new-posts pill brings in updates when tapped.

@@ -60,7 +60,7 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     if (request.method === "GET") {
       if (route !== "/api/wallet/faucet" && !account) return new Response(null, { status: 405, headers: cache });
       const original = new URL(request.url).searchParams;
-      for (const field of account ? ["handle", "timeline", "thread", "storyStats", "story"] : ["owner"]) {
+      for (const field of account ? ["handle", "profileSearch", "timeline", "thread", "storyStats", "story"] : ["owner"]) {
         if (field === "story" && original.get("storyStats") === "1") {
           const stories = original.getAll(field);
           if (stories.length > 64 || original.toString().length > 8_192) return new Response(null, { status: 414, headers: cache });
