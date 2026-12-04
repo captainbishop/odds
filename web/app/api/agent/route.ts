@@ -64,29 +64,38 @@ export async function POST(request: Request) {
   } : undefined;
 
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
-  const unavailable = () => Response.json({ error: "Qwen is temporarily unavailable. Try again." }, { status: 503, headers });
+  let retryAfter: number | undefined;
+  const onQuota = (seconds: number) => { retryAfter = Math.min(retryAfter ?? seconds, seconds); };
+  const unavailable = () => {
+    if (retryAfter !== undefined) headers["Retry-After"] = String(retryAfter);
+    const error = retryAfter !== undefined ? "Odds Agent has reached its model usage limit. Try again shortly."
+      : "Qwen is temporarily unavailable. Try again.";
+    return Response.json({ error }, { status: 503, headers });
+  };
+  const postLink = postContext && { label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) };
   const route = await interpretAgentRequest(prompt, {
     attachedMarket: hasMarket, attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
-    sharedFill: input?.sharedFill === true, headline: attachedHeadline, history,
+    sharedFill: input?.sharedFill === true, headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
-  }, 5_000);
-  headers["X-Odds-Trade-Intent"] = route ? "qwen" : "unavailable";
+  }, 5_000, onQuota);
+  const routingEngine = route?.provider === "gemini" ? "gemini" : "qwen";
+  headers["X-Odds-Trade-Intent"] = route ? routingEngine : "unavailable";
   if (!route) return unavailable();
   const tradeIntent = route.kind === "copy" || route.kind === "draft" ? route : null;
-  if (input?.intentOnly === true) return Response.json({ available: true, intent: tradeIntent }, { headers });
+  if (input?.intentOnly === true) return Response.json({ available: true, intent: tradeIntent, routingEngine }, { headers });
   if (tradeIntent) return Response.json({
     title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
-    points: [], evidence: [], tradeIntent,
+    points: [], evidence: [], tradeIntent, routingEngine,
   }, { headers });
 
   const explain = async (reply: AgentReply, facts = reply.points, decision?: DecisionStance) => {
-    const result = await composeAgentAnswer(reply, prompt, facts, history, deadline - Date.now(), decision);
+    const result = await composeAgentAnswer({ ...reply, routingEngine }, prompt, facts, history, deadline - Date.now(), decision, onQuota);
     return result ? Response.json(result, { headers }) : unavailable();
   };
   if (privateChat && (route.kind === "portfolio" || route.kind === "scenario")) return Response.json({
     title: route.kind === "portfolio" ? "Check my positions" : "Check a window trade",
-    points: [], evidence: [], clientAction: route.kind,
+    points: [], evidence: [], clientAction: route.kind, routingEngine,
   }, { headers });
   if (route.kind === "protection" && !trade) return explain({ title: "Funded protection", points: [], evidence: [
     { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" },
@@ -111,7 +120,8 @@ export async function POST(request: Request) {
       ["No exact subject was supplied for this requested market search. The user can name an event or attach its headline."]);
     const lookup = answerMarketLookup(await discoverMarkets(query, story?.title ?? ""), story);
     const reply = story ? await compareStoryMarkets(lookup, story, deadline - Date.now() - 3500) : lookup;
-    reply.marketLookup = { query, interpretedBy: "qwen" };
+    reply.marketLookup = { query, interpretedBy: routingEngine };
+    if (postLink) reply.evidence.push(postLink);
     const facts = [...reply.points, ...(reply.markets ?? []).slice(0, 5).map(market => market.venue + " lists an open contract: " + market.title +
       (market.rule ? ". Venue rule: " + market.rule : ""))];
     if (route.kind === "connection" && story && reply.markets?.[0]) {
@@ -137,9 +147,9 @@ export async function POST(request: Request) {
   if (route.kind === "connection" && market && story) {
     facts.push(...connectionFacts(story, { ...market.market, rule: market.rules.trim().split(/\n\s*\n/)[0] }).map(({ text }) => text));
   }
-  if (postContext) {
+  if (postContext && postLink) {
     facts.push("Unverified public post, attribute any claims to its author: “" + postContext.body + "”");
-    reply.evidence.push({ label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) });
+    reply.evidence.push(postLink);
   }
   if (!market && !story && !postContext) facts.push(...capabilities);
   if (route.kind === "protection" && trade) facts.push(...protectionFacts.map(({ text }) => text));

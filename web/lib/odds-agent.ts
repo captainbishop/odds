@@ -9,15 +9,17 @@ import { formatSol, parseSol } from "./wallet-chain.ts";
 
 export type TradeContext = { side: "up" | "down" | null; contracts: number | null; marginBudget?: string; entryLimit?: number };
 
+export type AgentEngine = "qwen" | "gemini";
 export type AgentReply = {
   title: string;
   points: string[];
   answer?: string;
   evidence: { label: string; url: string }[];
   markets?: MarketMatch[];
-  marketLookup?: { query: string; interpretedBy?: "qwen" };
+  marketLookup?: { query: string; interpretedBy?: AgentEngine };
   briefs?: MarketBrief[];
-  explanationEngine?: "qwen";
+  explanationEngine?: AgentEngine;
+  routingEngine?: AgentEngine;
   storyAnalysis?: "qwen" | "unavailable" | "insufficient";
   storyAnalysisProvider?: QwenProvider;
   tradeIntent?: AgentTradeIntent;

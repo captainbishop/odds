@@ -40,9 +40,10 @@ export async function readOpenHoldings(wallet: string, signal: AbortSignal) {
   return { rows, checked, unavailable };
 }
 
-export async function compareHeadlineToPortfolio(wallet: string, story?: Headline): Promise<AgentReply> {
+export async function compareHeadlineToPortfolio(wallet: string, story?: Headline, requestSignal?: AbortSignal): Promise<AgentReply> {
   if (!story) return { title: "Choose a headline", points: ["Open a headline to compare it with your venue holdings."], evidence: [] };
-  const signal = AbortSignal.timeout(20_000);
+  const deadline = AbortSignal.timeout(20_000);
+  const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
   const { rows, checked, unavailable } = await readOpenHoldings(wallet, signal);
   if (!checked.length) return { title: unavailable.length ? "Portfolio unavailable" : "Connect a venue first",
     points: unavailable.length ? ["Odds couldn’t refresh " + unavailable.join(" and ") + "."] : ["Add a venue in Portfolio, then ask again from the headline."], evidence: [] };
@@ -50,9 +51,11 @@ export async function compareHeadlineToPortfolio(wallet: string, story?: Headlin
   const lookup = await findHeadlineMarkets(story, signal);
   const matched = (lookup.markets ?? []).filter((market) => rows.some((row) => isHolding(row, market)));
   const points = ["Compared market search results with the first page of positions from " + checked.join(" and ") + "."];
+  const usedGemini = (reply: AgentReply) => reply.routingEngine === "gemini" || reply.explanationEngine === "gemini";
   if (unavailable.length) points.push("Portfolio data was unavailable from " + unavailable.join(" and ") + ".");
   if (!matched.length) return { title: lookup.title === "Market lookup unavailable" ? "Market evidence unavailable" : "No matching position found",
-    points: [...points, ...(lookup.answer ? [lookup.answer] : lookup.points)], evidence: lookup.evidence };
+    points: [...points, ...(lookup.answer ? [lookup.answer] : lookup.points)], evidence: lookup.evidence,
+    routingEngine: usedGemini(lookup) ? "gemini" : undefined };
   const markets = matched.slice(0, 2);
   const results = await Promise.allSettled(markets.map(({ venue, id }) =>
     headlineAgent(story, "Show the price movement and how this contract resolves", signal, { venue, id })));
@@ -66,5 +69,7 @@ export async function compareHeadlineToPortfolio(wallet: string, story?: Headlin
   }
   const links = new Map([...lookup.evidence, ...results.flatMap((result) => result.status === "fulfilled" ? result.value.evidence : [])]
     .map((link) => [link.url, link]));
-  return { title: "Positions tied to this headline", points, markets, evidence: [...links.values()] };
+  const fallback = usedGemini(lookup) || results.some((result) => result.status === "fulfilled" && usedGemini(result.value));
+  return { title: "Positions tied to this headline", points, markets, evidence: [...links.values()],
+    routingEngine: fallback ? "gemini" : undefined };
 }

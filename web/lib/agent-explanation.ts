@@ -1,5 +1,5 @@
 import type { AgentReply } from "./odds-agent.ts";
-import { askQwen } from "./agent-model.ts";
+import { askAgentModel } from "./agent-model.ts";
 import { modelQuestion } from "./agent-trade-intent.ts";
 import type { AgentConversationTurn } from "./agent-trade-intent.ts";
 import { marketLookupQuery, rankMarkets } from "./market-discovery.ts";
@@ -41,7 +41,7 @@ export async function compareStoryMarkets(reply: AgentReply, story: Story, remai
   const markets = reply.markets;
   if (!markets?.length) return reply;
   const contracts = markets.map(({ title, rule }) => ({ title: title.slice(0, 340), rule }));
-  const match = (await askQwen(matchInstruction, { headline: story.title.slice(0, 600), contracts }, Math.min(remainingMs, 3500)))?.content;
+  const match = (await askAgentModel(matchInstruction, { headline: story.title.slice(0, 600), contracts }, Math.min(remainingMs, 3500), 72))?.content;
   if (!Array.isArray(match) || match.length !== 2 || !Number.isInteger(match[0]) || typeof match[1] !== "boolean") return reply;
   const [index, different] = match;
   const closest = markets[index];
@@ -64,18 +64,18 @@ const answerInstruction = [
 ].join(" ");
 
 export async function composeAgentAnswer(reply: AgentReply, question: string, factTexts: string[], history: AgentConversationTurn[],
-  remainingMs: number, decision?: DecisionStance): Promise<AgentReply | null> {
+  remainingMs: number, decision?: DecisionStance, onQuota?: (seconds: number) => void): Promise<AgentReply | null> {
   const facts = factTexts.filter(Boolean).slice(0, 14).map((text, index) => ({ id: index + 1, text: modelQuestion(text.slice(0, 620)) }));
   const conversation = history.map(({ question, answer }) => ({
     question: modelQuestion(question), answer: answer ? modelQuestion(answer) : undefined,
   }));
-  const result = await askQwen(answerInstruction, { question: modelQuestion(question), conversation, facts, decision },
-    Math.min(remainingMs, 9_500), 240, true);
+  const result = await askAgentModel(answerInstruction, { question: modelQuestion(question), conversation, facts, decision },
+    Math.min(remainingMs, 9_500), 240, true, onQuota);
   const response = result?.content as { answer?: unknown; factIds?: unknown; stance?: unknown } | undefined;
   const answer = typeof response?.answer === "string" ? response.answer.trim() : "";
   const ids = response?.factIds;
   if (!answer || answer.length > 630 || modelQuestion(answer) !== answer || (decision && response?.stance !== decision) ||
       !Array.isArray(ids) || ids.length < 1 || ids.length > 8 ||
       !ids.every((id) => Number.isInteger(id) && facts.some((fact) => fact.id === id))) return null;
-  return { ...reply, explanationEngine: "qwen", answer, points: [] };
+  return { ...reply, explanationEngine: result?.provider === "gemini" ? "gemini" : "qwen", answer, points: [] };
 }

@@ -10,4 +10,8 @@ Set `ODDS_DEVNET_RPC_URL` to the private OrbitFlare endpoint on the hosted posit
 
 Set `GROQ_API_KEY` on the server to use `qwen/qwen3.8-27b`. For local previews, `ODDS_GROQ_API_KEY_FILE` can point to a private file outside the repository. Without a Groq key, Odds uses the local endpoint if `ODDS_QWEN_URL` is set. [Groq model documentation](https://console.groq.com/docs/model/qwen/qwen3.8-27b)
 
-Story questions use the headline and publisher excerpt. Replies identify when Qwen generated the answer and link to the source. For funded-protection explanations, Qwen orders verified facts by relevance and Odds displays the original facts.
+Qwen reads each Agent request before Odds retrieves the relevant facts. Story answers cite the publisher, and funded-protection answers explain the rules of the funded vault. Odds checks market evidence and trade terms independently of the model.
+
+## Gemini fallback
+
+Set `GEMINI_API_KEY` on the web server to enable Gemini 3.5 Flash-Lite for Agent requests when an attempted Qwen call hits quota, times out or the upstream service fails. Odds labels Gemini replies and uses the same evidence and order-review checks. Automated thesis watches continue to use Qwen. [Gemini model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)

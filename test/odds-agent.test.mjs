@@ -16,8 +16,11 @@ const ask = (input) => askAgent(new Request("https://odds.example/api/agent", {
 
 test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", async (t) => {
   const before = process.env.GROQ_API_KEY;
+  const fallback = process.env.GEMINI_API_KEY;
   process.env.GROQ_API_KEY = "test-key";
   t.after(() => { if (before === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = before; });
+  delete process.env.GEMINI_API_KEY;
+  t.after(() => { if (fallback !== undefined) process.env.GEMINI_API_KEY = fallback; });
   const upstream = t.mock.method(globalThis, "fetch", async (url) => {
     assert.equal(url.hostname, "api.groq.com");
     return Response.json({ error: "Unavailable" }, { status: 503 });
@@ -33,6 +36,111 @@ test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", 
     assert.match((await response.json()).error, /Qwen.*unavailable/i);
   }
   assert.equal(upstream.mock.callCount(), 6);
+});
+
+test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded", async (t) => {
+  for (const [key, value] of Object.entries({ GROQ_API_KEY: "test-groq-key", GEMINI_API_KEY: "test-gemini-key" })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const events = [];
+  let groq = 429;
+  let timedOut = false;
+  let badEvidence = false;
+  const question = "What does funded protection cover?";
+  const answer = "Your margin absorbs the initial loss. The vault can cover further losses up to its funded reserve.";
+  const geminiModel = "gemini-3.5-flash-lite";
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(input);
+    events.push(url.hostname);
+    const request = JSON.parse(init.body);
+    if (url.hostname === "api.groq.com") {
+      assert.equal(init.headers.Authorization, "Bearer test-groq-key");
+      const user = JSON.parse(request.messages[1].content);
+      if (timedOut && !user.prompt) throw new DOMException("Fixture provider timeout", "TimeoutError");
+      if (groq >= 400) return Response.json({ error: "Fixture provider failure" }, { status: groq, headers: { "Retry-After": "120" } });
+      const content = user.prompt ? { kind: "protection" } : { answer, factIds: [1, 2] };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(content) } }] });
+    }
+    assert.equal(url.href, "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent");
+    assert.equal(init.headers["x-goog-api-key"], "test-gemini-key");
+    assert.equal(request.generationConfig.responseMimeType, "application/json");
+    const user = JSON.parse(request.contents[0].parts[0].text);
+    let content;
+    if (user.prompt) {
+      assert.equal(user.prompt, question);
+      assert.deepEqual(user.history, [{ question: "What did I sign?", answer: "[credential]" }]);
+      content = { kind: "protection" };
+    } else {
+      assert.equal(user.question, question);
+      assert.match(user.facts[0].text, /margin first/);
+      content = { answer, factIds: badEvidence ? [99] : [1, 2] };
+    }
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(content) }] } }] });
+  });
+  const askProtection = () => ask({ mode: "private", prompt: question,
+    history: [{ question: "What did I sign?", answer: "api key: example-secret" }] });
+  const fallback = await askProtection();
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.headers.get("X-Odds-Trade-Intent"), "gemini");
+  const reply = await fallback.json();
+  assert.equal(reply.routingEngine, "gemini");
+  assert.equal(reply.explanationEngine, "gemini");
+  assert.equal(reply.answer, answer);
+  assert.equal(reply.tradeIntent, undefined);
+  assert.deepEqual(events.splice(0), [
+    "api.groq.com", "generativelanguage.googleapis.com", "api.groq.com", "generativelanguage.googleapis.com",
+  ]);
+
+  badEvidence = true;
+  const invalid = await askProtection();
+  assert.equal(invalid.status, 503);
+  assert.equal(invalid.headers.get("Retry-After"), "120");
+  events.length = 0;
+  groq = 401;
+  assert.equal((await askProtection()).status, 503);
+  assert.deepEqual(events.splice(0), ["api.groq.com"]);
+
+  groq = 200;
+  const primary = await askProtection();
+  assert.equal(primary.status, 200);
+  assert.equal(primary.headers.get("X-Odds-Trade-Intent"), "qwen");
+  assert.equal((await primary.json()).explanationEngine, "qwen");
+  assert.deepEqual(events.splice(0), ["api.groq.com", "api.groq.com"]);
+
+  timedOut = true;
+  badEvidence = false;
+  const mixed = await askProtection();
+  assert.equal(mixed.status, 200);
+  assert.equal(mixed.headers.get("X-Odds-Trade-Intent"), "qwen");
+  assert.equal((await mixed.json()).explanationEngine, "gemini");
+  assert.deepEqual(events, ["api.groq.com", "api.groq.com", "generativelanguage.googleapis.com"]);
+});
+
+test("Qwen receives the attached public post before composing a cited public reply", async (t) => {
+  const original = process.env.GROQ_API_KEY;
+  t.after(() => { if (original === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = original; });
+  process.env.GROQ_API_KEY = "test-key";
+  const id = "882d9fec-898f-4057-976b-833d6b42ef11";
+  const keyLike = "AIza" + "a".repeat(35);
+  const body = "The league moved the match. " + keyLike;
+  const composed = "The post says the league moved the match. Check the published schedule for confirmation.";
+  const upstream = t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+    assert.equal(endpoint.hostname, "api.groq.com");
+    assert.ok(!init.body.includes(keyLike));
+    const message = JSON.parse(JSON.parse(init.body).messages[1].content);
+    if (message.prompt) assert.equal(message.postText, "The league moved the match. [credential]");
+    else assert.match(message.facts[0].text, /^Unverified public post.*The league moved the match/);
+    const content = message.prompt ? { kind: "answer" } : { answer: composed, factIds: [1] };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(content) } }] });
+  });
+  const response = await ask({ prompt: "@Odds can you verify this?", postContext: { id, body } });
+  assert.equal(response.status, 200);
+  const reply = await response.json();
+  assert.equal(reply.answer, composed);
+  assert.deepEqual(reply.evidence, [{ label: "Original Odds post", url: "/?view=home&post=" + id }]);
+  assert.equal(upstream.mock.callCount(), 2);
 });
 
 test("a trade decision follow-up builds on the prior Qwen reply and uses current evidence", async (t) => {

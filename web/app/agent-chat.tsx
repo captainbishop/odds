@@ -85,6 +85,8 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
             <img src="/odds-mark.svg" alt="" width={29} height={29}/>
             <div>
               <span className="chat-author">Odds Agent</span>
+              {turn.reply && turn.reply.kind !== "answer" && !turn.error && turn.routingEngine === "gemini" &&
+                <p className="fine">Interpreted by Gemini</p>}
               {chat.pending.includes(turn.id) ? <p className="muted">Checking evidence…</p>
                 : turn.error ? <><p role="status">{turn.error}</p>
                   <button type="button" className="text-button" onClick={() => active && !busy && void chat.reply(active.id, turn)}>Retry reply</button></>
@@ -104,7 +106,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                 : turn.reply?.kind === "copy" ? <>
                   <p>{turn.reply.value.token ? "Verify the source fill, then size the order against today’s book."
                     : "Paste the trader’s Odds fill link to check the position and current price."}</p>
-                  {turn.reply.interpreted && <p className="fine">Odds Agent trade intent</p>}
+                  {turn.reply.interpreted && turn.routingEngine !== "gemini" && <p className="fine">Odds Agent trade intent</p>}
                   <button type="button" className="text-button" onClick={() => {
                     if (turn.reply?.kind === "copy") reviewCopy(turn.reply.value);
                   }}>{turn.reply.value.token ? "Verify and review fill" : "Paste a fill link"}</button>
@@ -127,7 +129,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
           }}/>
         <button type="submit" className="icon-button chat-send" aria-label="Send message" disabled={busy || !input.trim()}><ArrowUp size={20}/></button>
       </div>
-      <p className="fine chat-privacy">History is saved in this browser. Odds sends recent messages to Qwen for follow-ups.</p>
+      <p className="fine chat-privacy">History is saved in this browser. Follow-ups send recent messages to Qwen, with Gemini available as a backup.</p>
     </form>
   </>;
 }
