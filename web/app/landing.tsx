@@ -1,6 +1,8 @@
 import { ArrowRight, ArrowUpRight, ChartNoAxesCombined, Copy, GitBranch, NotebookPen, Radio, ShieldCheck, Wallet, Zap } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import type { AccountState } from "../lib/account-model";
+import { LandingLogin } from "./landing-login";
 import { LandingMarkets } from "./landing-markets";
 import "./landing.css";
 
@@ -45,7 +47,7 @@ function TradeReceipt() {
   </figure>;
 }
 
-export function Landing() {
+export function Landing({ account, initialAuthOpen, privyAppId }: { account: AccountState; initialAuthOpen: boolean; privyAppId?: string }) {
   return <div className="landing">
     <a className="skip-link" href="#landing-main">Skip to content</a>
     <header className="landing-header">
@@ -56,7 +58,7 @@ export function Landing() {
           <Link href={home}>Feed</Link>
           <Link href={agent}>Odds Agent</Link>
         </nav>
-        <Link className="landing-signin" href="/sign-in">Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
+        <LandingLogin initial={account} initialOpen={initialAuthOpen} privyAppId={privyAppId}/>
       </div>
     </header>
     <div className="landing-sky">

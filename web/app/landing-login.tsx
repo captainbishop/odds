@@ -1,0 +1,31 @@
+"use client";
+
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import type { AccountState } from "../lib/account-model";
+import { AccountDialog } from "./account-dialog";
+import { useOddsAccount } from "./use-odds-account";
+
+export function LandingLogin({ initial, initialOpen, privyAppId }: {
+  initial: AccountState; initialOpen: boolean; privyAppId?: string;
+}) {
+  const account = useOddsAccount(initial);
+  const [open, setOpen] = useState(initialOpen || Boolean(initial.onboarding));
+
+  function close() {
+    setOpen(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("signin")) {
+      url.searchParams.delete("signin");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
+
+  return <>
+    {account.profile ? <Link className="landing-signin" href="/?view=home">Open Odds <ArrowRight size={16} aria-hidden="true"/></Link>
+      : <button type="button" className="landing-signin" onClick={() => setOpen(true)}>Log in / Sign up</button>}
+    <AccountDialog heading="Log in / Sign up" open={open && !account.profile} onClose={close} privyAppId={privyAppId}
+      pending={account.onboarding} onSignedIn={(state) => { account.accept(state); if (state.profile) close(); }}/>
+  </>;
+}

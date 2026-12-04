@@ -12,12 +12,13 @@ import "./accounts.css";
 
 const PrivyEmail = dynamic(() => import("./privy-email").then((module) => module.PrivyEmail), {
   ssr: false,
-  loading: () => <p className="fine" role="status">Loading email sign-in…</p>,
+  loading: () => <p className="fine" role="status">Loading sign-in…</p>,
 });
 
-type DialogProps = { onClose: () => void; onSignedIn: (state: AccountState) => void; privyAppId?: string; pending?: AccountState["onboarding"] };
+type DialogProps = { onClose: () => void; onSignedIn: (state: AccountState) => void; privyAppId?: string;
+  pending?: AccountState["onboarding"]; heading?: string };
 
-function SignInDialog({ onClose, onSignedIn, privyAppId, pending }: DialogProps) {
+function SignInDialog({ onClose, onSignedIn, privyAppId, pending, heading = "Sign in to Odds" }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ function SignInDialog({ onClose, onSignedIn, privyAppId, pending }: DialogProps)
         <img src="/odds-mark.svg" width={40} height={40} alt=""/>
         <button type="button" className="icon-button" aria-label={pending ? "Close profile setup" : "Close sign-in"} disabled={busy} onClick={onClose}><X size={21}/></button>
       </header>
-      <h1 ref={title} tabIndex={-1} id="account-dialog-title">{pending ? "Choose your handle" : "Sign in to Odds"}</h1>
+      <h1 ref={title} tabIndex={-1} id="account-dialog-title">{pending ? "Choose your handle" : heading}</h1>
       {pending
         ? <HandleForm key={pending.id} account={pending.id} onSave={onSignedIn} onClose={onClose} setBusy={setBusy}/>
         : <>

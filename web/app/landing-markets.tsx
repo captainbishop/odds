@@ -2,11 +2,13 @@
 
 import { ArrowRight, Bitcoin, ChartNoAxesCombined, CloudSun, FlaskConical, Globe2, Landmark, Search, Trophy } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { referenceMark } from "../lib/review";
 import type { Feed, Market, MarketCardDetails, MarketDetail } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { cents, compact, count } from "./display";
 import { CategoryBar } from "./category-bar";
+import { MarketNews } from "./market-news";
 import { useRemote } from "./use-odds";
 
 const icons = { Crypto: Bitcoin, Sports: Trophy, Politics: Landmark, Economics: Landmark,
@@ -15,15 +17,17 @@ const categoryOrder = ["Sports", "Politics", "Crypto", "Economics", "Business", 
 const primaryCategories = ["All", "Sports", "Politics", "Crypto", "Economics", "Business", "World"];
 const catalog = "/?view=markets";
 const feedUrl = "/api/feed?section=markets";
+const rotationInterval = 18_000;
 
 function marketHref(market: Market) {
   return catalog + "&" + new URLSearchParams({ venue: market.venue, market: market.id });
 }
 
-function distinctEvents(feed: Feed) {
+function distinctEvents(feed: Feed, now: number) {
   const seen = new Set<string>();
   const available = new Set(feed.sources.filter(({ state }) => state !== "unavailable").map(({ name }) => name));
-  const active = feed.markets.filter(({ venue, price }) => available.has(venue) && price !== null);
+  const active = feed.markets.filter(({ venue, price, closeAt }) =>
+    available.has(venue) && price !== null && (!closeAt || Date.parse(closeAt) > now));
   const kalshi = active.filter(({ venue }) => venue === "Kalshi");
   const polymarket = active.filter(({ venue }) => venue === "Polymarket");
   return Array.from({ length: Math.max(kalshi.length, polymarket.length) }, (_, index) => [kalshi[index], polymarket[index]])
@@ -45,38 +49,48 @@ function MarketArt({ market, imageUrl }: { market: Market; imageUrl?: string | n
   </span>;
 }
 
-function FeaturedChart({ market }: { market: Market }) {
+function FeaturedChart({ market, visible }: { market: Market; visible: boolean }) {
   const query = new URLSearchParams({ venue: market.venue, id: market.id });
-  const { value, loading } = useRemote<MarketDetail>("/api/market?" + query, null);
+  const { value, loading, error, received } = useRemote<MarketDetail>(visible ? "/api/market?" + query : null, 15_000);
   const prices = value?.history.flatMap(({ price, time }) => price === null ? [] : [{ price, time }]).slice(-90) ?? [];
+  const book = value?.book;
+  const mark = value && !error && received && !value.marketClosed ? referenceMark(value.book, received) : null;
+  const observed = book ? Math.floor(Date.parse(book.publishedAt ?? book.fetchedAt) / 1000) : 0;
+  const price = mark ?? value?.market.price ?? market.price;
+  const quoteLabel = value?.marketClosed ? "Market closed" : mark !== null ? "Live book midpoint" : error ? "Last available quote" : "Venue reference price";
   if (prices.length < 2) return <div className="landing-market-trend-empty">
-    <p>Reference price</p><strong>{cents(market.price)}</strong>
+    <p>{quoteLabel}</p><strong>{cents(price)}</strong>
     {loading ? <small role="status">Checking price history…</small> : <small>Price history unavailable</small>}
   </div>;
-  const first = prices[0], last = prices.at(-1)!;
-  const min = Math.min(...prices.map(({ price }) => price));
-  const max = Math.max(...prices.map(({ price }) => price));
+  const first = prices[0], last = prices[prices.length - 1];
+  const live = mark !== null && observed > last.time ? { price: mark, time: observed } : null;
+  const extent = live ? [...prices, live] : prices;
+  const min = Math.min(...extent.map(({ price }) => price));
+  const max = Math.max(...extent.map(({ price }) => price));
   const span = Math.max(.02, max - min + .02);
-  const points = prices.map(({ time, price }, i) => {
-    const x = 5 + 350 * (last.time > first.time ? (time - first.time) / (last.time - first.time) : i / (prices.length - 1));
-    const y = 99 - 91 * ((price - min + .01) / span);
-    return x.toFixed(2) + "," + y.toFixed(2);
-  }).join(" ");
+  const duration = Math.max(1, (live ?? last).time - first.time);
+  const axisX = (time: number) => 5 + 350 * (time - first.time) / duration;
+  const axisY = (quote: number) => 99 - 91 * (quote - min + .01) / span;
+  const point = ({ time, price }: { time: number; price: number }) => `${axisX(time).toFixed(2)},${axisY(price).toFixed(2)}`;
+  const points = prices.map(point).join(" ");
   const delta = last.price - first.price;
   return <figure className="landing-market-trend">
-    <div><strong>{cents(last.price)}</strong><small>{delta === 0 ? "No change" : (delta > 0 ? "+" : "−") + cents(Math.abs(delta)) + " in range"}</small></div>
+    <div><strong>{cents(price)}</strong><small className="landing-quote-state" data-live={mark !== null}>{quoteLabel}</small>
+      <small data-move={Math.sign(delta)}>{delta === 0 ? "Flat in history" : (delta > 0 ? "+" : "−") + cents(Math.abs(delta)) + " in history"}</small></div>
     <svg viewBox="0 0 360 108" preserveAspectRatio="none" role="img" aria-label={market.outcome + " price history"}>
       <path d="M5 24H355M5 55H355M5 87H355" stroke="var(--line)" fill="none" vectorEffect="non-scaling-stroke"/>
-      <polygon points={`5,106 ${points} 355,106`} fill="var(--accent-soft)"/>
+      <polygon points={`5,106 ${points} ${axisX(last.time)},106`} fill="currentColor" opacity=".12"/>
       <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+      {live && <><polyline points={point(last) + " " + point(live)} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 3"
+        vectorEffect="non-scaling-stroke"/><circle cx={axisX(live.time)} cy={axisY(live.price)} r="3" fill="currentColor"/></>}
     </svg>
     <figcaption>{market.venue} price history</figcaption>
   </figure>;
 }
 
-function FeaturedMarket({ market, card, delayed }: { market: Market; card?: MarketCardDetails; delayed: boolean }) {
+function FeaturedMarket({ market, card, delayed, visible }: { market: Market; card?: MarketCardDetails; delayed: boolean; visible: boolean }) {
   const title = card?.title ?? market.title;
-  return <article className="landing-featured" aria-labelledby="landing-featured-title">
+  return <article className="landing-featured" data-market-tone={market.category} aria-labelledby="landing-featured-title">
     <header>
       <MarketArt key={card?.imageUrl} market={market} imageUrl={card?.imageUrl}/>
       <div><p className="landing-market-meta">{market.venue} · {market.category}{delayed && " · Delayed"}</p>
@@ -84,26 +98,27 @@ function FeaturedMarket({ market, card, delayed }: { market: Market; card?: Mark
     </header>
     <div className="landing-featured-body">
       <div>
-        <dl className="landing-featured-outcomes">
+        <dl className="landing-featured-outcomes" title="Venue reference prices">
           {card?.options.length ? card.options.slice(0, 3).map(({ label, market: option }) =>
             <div key={marketKey(option)}><dt><Link href={marketHref(option)} prefetch={false}>{label}</Link></dt><dd>{cents(option.price)}</dd></div>)
             : <div><dt>{market.outcome}</dt><dd>{cents(market.price)}</dd></div>}
         </dl>
         <Link className="landing-primary" href={marketHref(market)} prefetch={false}>Open market <ArrowRight size={16} aria-hidden="true"/></Link>
       </div>
-      <FeaturedChart market={market}/>
+      <FeaturedChart market={market} visible={visible}/>
     </div>
+    <MarketNews market={market} includeRecent/>
   </article>;
 }
 
 function MarketCard({ market, card, delayed }: { market: Market; card?: MarketCardDetails; delayed: boolean }) {
-  return <article className="landing-browse-card">
+  return <article className="landing-browse-card" data-market-tone={market.category}>
     <div className="landing-market-card-head">
       <MarketArt key={card?.imageUrl} market={market} imageUrl={card?.imageUrl}/>
       <div><p className="landing-market-meta">{market.venue} · {market.category}{delayed && " · Delayed"}</p>
         <h3><Link href={marketHref(market)} prefetch={false} className="landing-browse-link">{card?.title ?? market.title}</Link></h3></div>
     </div>
-    <footer><span>{market.outcome} <strong>{cents(market.price)}</strong></span>
+    <footer><span title={market.outcome}><span>{market.outcome}</span><strong>{cents(market.price)}</strong></span>
       <span>{market.volumeUnit === "USD" ? "$" : ""}{compact.format(market.volume24h)} {market.volumeUnit === "USD" ? "volume" : "contracts"}</span></footer>
   </article>;
 }
@@ -112,8 +127,13 @@ export function LandingMarkets() {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [retry, setRetry] = useState(0);
-  const { value, loading, error } = useRemote<Feed>(feedUrl, null, retry);
-  const markets = value ? distinctEvents(value) : [];
+  const [rotation, setRotation] = useState(0);
+  const [visible, setVisible] = useState(true);
+  const [featuredKey, setFeaturedKey] = useState<string | null>(null);
+  const browse = useRef<HTMLDivElement>(null);
+  const activity = useRef<HTMLElement>(null);
+  const { value, loading, error, received } = useRemote<Feed>(feedUrl, visible ? 45_000 : null, retry);
+  const markets = value && received ? distinctEvents(value, received) : [];
   const names = new Set(markets.map((market) => market.category));
   const categories = ["All", ...categoryOrder.filter((name) => names.delete(name)), ...names];
   const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -123,35 +143,67 @@ export function LandingMarkets() {
     const text = [market.title, market.venue, market.outcome, market.id, card?.title, ...(card?.options.map(({ label }) => label) ?? [])].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
-  const featured = categories.includes(category) && !terms.length ? results[0] : null;
-  const shown = (featured ? results.slice(1) : results).slice(0, 9);
-  const trending = markets.filter((market) => market !== featured).slice(0, 4);
-  const delayed = (market: Market) => value?.sources.some(({ name, state }) => name === market.venue && state === "delayed") ?? false;
+  const featured = !terms.length ? results.find((market) => marketKey(market) === featuredKey) ?? results[0] : undefined;
+  const otherMarkets = results.filter((market) => market !== featured);
+  const activityMarkets = markets.filter((market) => market !== featured);
+  const slice = (items: Market[], capacity: number, step: number) => {
+    if (terms.length || items.length <= capacity) return items.slice(0, capacity);
+    return Array.from({ length: capacity }, (_, index) => items[(rotation * step + index) % items.length]);
+  };
+  const shown = slice(otherMarkets, 9, 4);
+  const trending = slice(activityMarkets, 4, 3);
+  const canRotate = !terms.length && (otherMarkets.length > 9 || Boolean(featured && activityMarkets.length > 4));
+  const delayed = (market: Market) => Boolean(error || value?.sources.some(({ name, state }) => name === market.venue && state === "delayed"));
+
+  useEffect(() => {
+    if (featured && marketKey(featured) !== featuredKey) setFeaturedKey(marketKey(featured));
+  }, [featured, featuredKey]);
+
+  useEffect(() => {
+    function updateVisibility() { setVisible(!document.hidden); }
+    updateVisibility();
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !canRotate) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const hover = window.matchMedia("(hover: hover)");
+    const timer = window.setInterval(() => {
+      const interacting = [browse.current, activity.current].some((element) =>
+        element?.matches(":focus-within") || (hover.matches && element?.matches(":hover")));
+      if (!motion.matches && !interacting) setRotation((previous) => previous + 1);
+    }, rotationInterval);
+    return () => window.clearInterval(timer);
+  }, [visible, canRotate, category]);
+
   return <section className="landing-discover" aria-labelledby="landing-title">
     <div className="landing-discover-toolbar">
       <h1 id="landing-title">Prediction markets</h1>
       <div className="search landing-search" role="search">
         <Search size={18} aria-hidden="true"/>
         <input type="search" aria-label="Search markets" name="market" autoComplete="off" placeholder="Search markets"
-          value={search} onChange={(event) => setSearch(event.currentTarget.value)}/>
+          value={search} onChange={(event) => { setSearch(event.currentTarget.value); setRotation(0); }}/>
       </div>
     </div>
     <CategoryBar categories={categories} featured={primaryCategories} wideOnly={["Business", "World"]}
-      selected={category} select={setCategory} label="Market categories" moreLabel="More market categories" className="landing-category-nav"/>
-    {loading ? <div className="landing-market-placeholder" role="status">Loading markets…</div> : error ? <div className="landing-market-placeholder" role="status">
+      selected={category} select={(next) => { setCategory(next); setFeaturedKey(null); setRotation(0); }}
+      label="Market categories" moreLabel="More market categories" className="landing-category-nav"/>
+    {loading ? <div className="landing-market-placeholder" role="status">Loading markets…</div> : error && !value ? <div className="landing-market-placeholder" role="status">
       <p>Market prices are temporarily unavailable.</p><button type="button" className="text-button" onClick={() => setRetry((count) => count + 1)}>Try again</button>
     </div> : null}
     {featured && <div className="landing-discover-hero">
-      <FeaturedMarket market={featured} card={value?.marketCards?.[marketKey(featured)]} delayed={delayed(featured)}/>
-      {trending.length > 0 && <aside className="landing-activity" aria-labelledby="landing-activity-title">
+      <FeaturedMarket key={marketKey(featured)} market={featured} card={value?.marketCards?.[marketKey(featured)]} delayed={delayed(featured)} visible={visible}/>
+      {trending.length > 0 && <aside className="landing-activity" aria-labelledby="landing-activity-title" ref={activity}>
         <header><h2 id="landing-activity-title">Market activity</h2></header>
         <ul>{trending.map((market) => <li key={marketKey(market)}>
-          <Link href={marketHref(market)} prefetch={false}><span>{market.title}<small>{market.venue}</small></span>
+          <Link href={marketHref(market)} prefetch={false}><span><span className="landing-activity-title">{market.title}</span><small>{market.venue}</small></span>
             <strong>{cents(market.price)}</strong></Link>
         </li>)}</ul>
       </aside>}
     </div>}
-    {!loading && !error && <div className="landing-browse">
+    {!loading && (!error || value) && <div className="landing-browse" ref={browse}>
       <header><h2>{terms.length ? "Search results" : category === "All" ? "More markets" : category + " markets"}</h2>
         <Link href={catalog}>All markets <ArrowRight size={15} aria-hidden="true"/></Link></header>
       {shown.length ? <div className="landing-browse-grid">{shown.map((market) =>

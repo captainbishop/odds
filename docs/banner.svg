@@ -2,49 +2,67 @@
   <title id="title">Odds</title>
   <desc id="description">The live desk for prediction markets. News, markets and odds perps on Solana.</desc>
   <defs>
-    <radialGradient id="glow" cx=".78" cy=".5" r=".65">
-      <stop stop-color="#052139"/>
-      <stop offset=".54" stop-color="#050c13"/>
-      <stop offset="1"/>
+    <radialGradient id="night" cx=".78" cy=".43" r=".66">
+      <stop stop-color="#202623"/>
+      <stop offset=".52" stop-color="#101211"/>
+      <stop offset="1" stop-color="#070707"/>
     </radialGradient>
-    <linearGradient id="plot" x1="0" x2="1">
-      <stop stop-color="#1d9bf0" stop-opacity="0"/>
-      <stop offset=".42" stop-color="#1d9bf0"/>
-      <stop offset="1" stop-color="#8bd5ff"/>
+    <linearGradient id="track">
+      <stop stop-color="#a5a7a6" stop-opacity="0"/>
+      <stop offset=".32" stop-color="#b8b8b8" stop-opacity=".54"/>
+      <stop offset=".72" stop-color="#89dcbe"/>
+      <stop offset="1" stop-color="#b8f3da"/>
     </linearGradient>
     <linearGradient id="area" x2="0" y2="1">
-      <stop stop-color="#1d9bf0" stop-opacity=".25"/>
-      <stop offset="1" stop-color="#1d9bf0" stop-opacity="0"/>
+      <stop stop-color="#86d2b2" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#86d2b2" stop-opacity="0"/>
     </linearGradient>
-    <pattern id="grid" width="38" height="38" patternUnits="userSpaceOnUse" x="12" y="13">
-      <path d="M38 0H0v38" fill="none" stroke="#a5d6ff" stroke-opacity=".085"/>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M44 0H0v44" fill="none" stroke="#c2ccc6" stroke-opacity=".09"/>
     </pattern>
-    <linearGradient id="fade"><stop/><stop offset=".24" stop-color="#fff"/><stop offset=".88" stop-color="#fff"/><stop offset="1"/></linearGradient>
-    <mask id="grid-mask"><path fill="url(#fade)" d="M632 46h786v340H632z"/></mask>
+    <linearGradient id="grid-fade">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".28" stop-color="#fff"/>
+      <stop offset=".88" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="grid-mask"><path fill="url(#grid-fade)" d="M656 46h740v340H656z"/></mask>
+    <path id="trace" d="M665 302h48l41-13 39 9 44-41 38 24 45-14 36-43 39 16 39-53 42 11 38-39 41 10 43-62 37 13 44-35h49"/>
   </defs>
-  <rect width="1440" height="432" fill="#000"/>
-  <rect width="1440" height="432" fill="url(#glow)"/>
-  <rect x=".5" y=".5" width="1439" height="431" fill="none" stroke="#25313b"/>
-  <path fill="url(#grid)" mask="url(#grid-mask)" d="M630 48h790v338H630z"/>
-  <path d="M640 343h721M640 209h721M640 76h721" fill="none" stroke="#2e4c64" stroke-opacity=".65" stroke-dasharray="3 8"/>
-  <path d="M640 290h50l35 12 48-15 38 14 29-23 36 13 38-32 44 9 28-32 40 14 39-49 33 16 32-51 36 13 28-41 39 11 35-44h58v258H640Z" fill="url(#area)"/>
-  <path d="M640 290h50l35 12 48-15 38 14 29-23 36 13 38-32 44 9 28-32 40 14 39-49 33 16 32-51 36 13 28-41 39 11 35-44h58" fill="none" stroke="#1d9bf0" stroke-width="12" opacity=".13" stroke-linejoin="round"/>
-  <path d="M640 290h50l35 12 48-15 38 14 29-23 36 13 38-32 44 9 28-32 40 14 39-49 33 16 32-51 36 13 28-41 39 11 35-44h58" fill="none" stroke="url(#plot)" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M640 316l86-7 43 10 42-3 30 11 36-14 35 10 46-5 40 12 34-13 42 9 24-31 42 9 62-19 32 7 39-18h46" fill="none" stroke="#668aa7" stroke-opacity=".65" stroke-width="1.5"/>
-  <path d="M1065 122v211m128-241v241" fill="none" stroke="#82c9f6" stroke-opacity=".42" stroke-dasharray="3 7"/>
-  <g fill="#79cdff" stroke="#0c3756" stroke-width="4">
-    <circle cx="1065" cy="201" r="5"/><circle cx="1192" cy="138" r="5"/><circle cx="1324" cy="105" r="6"/>
+  <path fill="#070707" d="M0 0h1440v432H0z"/>
+  <path fill="url(#night)" d="M0 0h1440v432H0z"/>
+  <path fill="url(#grid)" mask="url(#grid-mask)" d="M656 46h740v340H656z"/>
+  <path d="M650 334h677M650 220h677M650 106h677" stroke="#a3aba7" stroke-opacity=".16" fill="none" stroke-dasharray="1 7"/>
+  <g fill="none" stroke="#c9d3cb" stroke-opacity=".16">
+    <path d="M584 356C773 223 1124 80 1439 49"/>
+    <path d="M735 413C887 275 1175 130 1439 99"/>
   </g>
-  <circle cx="1324" cy="105" r="16" fill="none" stroke="#66c0fa" stroke-opacity=".45"/>
+  <g fill="#d4d9d6">
+    <circle cx="675" cy="76" r="1" opacity=".42"/><circle cx="808" cy="162" r="1.8" opacity=".42"/>
+    <circle cx="876" cy="81" r="1.2" opacity=".5"/><circle cx="1031" cy="54" r="1.7" opacity=".7"/>
+    <circle cx="1158" cy="324" r="1.1" opacity=".6"/><circle cx="1245" cy="53" r="1" opacity=".5"/>
+    <circle cx="1382" cy="139" r="1.5" opacity=".5"/><circle cx="1340" cy="379" r="1.4" opacity=".7"/>
+    <path d="M755 118v14m-7-7h14m634 145v16m-8-8h16" fill="none" stroke="#d4d9d6" stroke-opacity=".52"/>
+  </g>
+  <path d="M665 302h48l41-13 39 9 44-41 38 24 45-14 36-43 39 16 39-53 42 11 38-39 41 10 43-62 37 13 44-35h49v263H665Z" fill="url(#area)"/>
+  <path d="M665 321l90-8 40 14 45-15 48 16 49-8 43 9 46-19 44 12 49-26 50 13 41-16 47 6 43-16h23" fill="none" stroke="#e4b47e" stroke-opacity=".45" stroke-width="1.5"/>
+  <use href="#trace" fill="none" stroke="url(#track)" stroke-width="10" stroke-linejoin="round" opacity=".12"/>
+  <use href="#trace" fill="none" stroke="url(#track)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M1034 187v148m164-228v228m130-250v250" fill="none" stroke="#a3dac5" stroke-opacity=".33" stroke-dasharray="2 7"/>
+  <g fill="#b8efd8" stroke="#253b33" stroke-width="3">
+    <circle cx="1034" cy="187" r="4.5"/><circle cx="1198" cy="107" r="4.5"/><circle cx="1328" cy="85" r="5.5"/>
+  </g>
+  <circle cx="1328" cy="85" r="14" fill="none" stroke="#b8efd8" stroke-opacity=".45"/>
   <g font-family="Arial, Helvetica, sans-serif">
-    <g transform="translate(85 103) scale(2.15)">
+    <g transform="translate(83 95) scale(2.18)">
       <path fill="#f7f9f9" d="M25 9.5a14.5 14.5 0 1 0 12.5 21.8L32 28.1a8.15 8.15 0 1 1-7-12.25c1.9 0 3.64.66 5.03 1.76l4.7-4.38A14.43 14.43 0 0 0 25 9.5Z"/>
-      <path fill="#1d9bf0" d="M22 22.6h5.7l9.45-8.77 4.33 4.67-11.28 10.5H22z"/>
+      <path fill="#b8b8b8" d="M22 22.6h5.7l9.45-8.77 4.33 4.67-11.28 10.5H22z"/>
     </g>
-    <text x="198" y="180" fill="#f7f9f9" font-size="86" font-weight="700" letter-spacing="-5">Odds</text>
-    <text x="98" y="256" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">The live desk for</text>
-    <text x="98" y="305" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">prediction markets.</text>
-    <path d="M98 345h28" stroke="#1d9bf0" stroke-width="3"/>
-    <text x="140" y="351" fill="#aab9c6" font-size="18">News, markets and odds perps on Solana</text>
+    <text x="194" y="172" fill="#f7f9f9" font-size="82" font-weight="700" letter-spacing="-5">Odds</text>
+    <text x="97" y="246" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">The live desk for</text>
+    <text x="97" y="295" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">prediction markets.</text>
+    <path d="M97 335h24" stroke="#91dcbf" stroke-width="2.5"/>
+    <text x="135" y="341" fill="#b6b9b7" font-size="18">News, markets and odds perps on Solana</text>
   </g>
+  <rect x=".5" y=".5" width="1439" height="431" fill="none" stroke="#333936"/>
 </svg>

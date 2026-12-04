@@ -21,6 +21,10 @@
   --down: #ad3e55;
   --up-soft: #00a76f18;
   --down-soft: #eb5d7919;
+  --topic-mint: light-dark(#086e52, #7adbb7);
+  --topic-gold: light-dark(#925019, #f4bd77);
+  --topic-violet: light-dark(#624399, #c7aef7);
+  --topic-rose: light-dark(#a73963, #f2a0bd);
   --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -146,7 +150,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .tabs button { height: 49px; color: var(--muted); padding: 0; }
 .tabs button span { display: inline-flex; position: relative; align-items: center; height: 100%; }
 .tabs button[aria-pressed="true"] { font-weight: 700; color: var(--ink); }
-.tabs button[aria-pressed="true"] span::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 4px; background: var(--accent); }
+.tabs button[aria-pressed="true"] span::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 4px; background: var(--topic-mint); }
 .timeline-row { display: grid; grid-template-columns: 40px minmax(0,1fr); gap: 12px; padding: 12px 16px 5px; border-bottom: 1px solid var(--line); }
 .source-avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #454545; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: -.25px; }
 .account-avatar {
@@ -211,12 +215,13 @@ h1, h2, h3, p, figure { margin: 0; }
 .publisher-avatar img { width: 100%; height: 100%; object-fit: contain; }
 .post-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 0 4px; min-height: 20px; color: var(--muted); line-height: 1.25; font-size: 14px; }
 .post-meta strong { color: var(--ink); font-size: 15px; font-weight: 730; }
-.agent-glyph { display: inline-flex; color: var(--link); }
+.agent-glyph { display: inline-flex; color: var(--topic-violet); }
 .headline { display: block; font-size: 16px; font-weight: 615; line-height: 1.36; overflow-wrap: anywhere; }
 .row-actions { display: flex; gap: clamp(12px,6vw,45px); align-items: center; min-height: 36px; margin-top: 4px; margin-left: -7px; color: var(--muted); }
 .row-actions > span { font-size: 12px; margin-left: auto; }
 .icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; color: inherit; }
-.row-actions .icon-button[aria-pressed="true"] { color: var(--link); }
+.row-actions .icon-button[aria-pressed="true"] { color: var(--topic-mint); }
+.row-actions .icon-button[aria-pressed="true"]:has(.lucide-heart) { color: var(--topic-rose); }
 .agent { padding-bottom: 13px; }
 .agent-copy { margin: 2px 0 10px; }
 .market-brief-check { margin: 8px 0 0; }
@@ -299,7 +304,8 @@ h1, h2, h3, p, figure { margin: 0; }
 .story-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding-inline: 0; }
 .story-reactions { display: flex; margin-inline-start: auto; color: var(--muted); }
 .story-reactions .icon-button { width: 44px; height: 44px; }
-.story-reactions .icon-button[aria-pressed="true"] { color: var(--link); }
+.story-reactions .icon-button[aria-pressed="true"] { color: var(--topic-mint); }
+.story-reactions .icon-button[aria-pressed="true"]:has(.lucide-heart) { color: var(--topic-rose); }
 .story-markets { padding-block: 14px; }
 .story-markets h2 { font-size: 16px; margin-bottom: 5px; }
 .story-markets ul { padding: 0; margin: 0; list-style: none; }
@@ -833,13 +839,14 @@ dialog::backdrop { background: #0008; }
   border-radius: 10px; color: var(--link); background: var(--accent-soft);
 }
 .catalog-art img { width: 100%; height: 100%; object-fit: cover; }
-.catalog-art[data-category="Crypto"], .catalog-art[data-category="Economics"] {
-  color: light-dark(#92400e,#f7b561); background: light-dark(#fff0db,#322314);
-}
-.catalog-art[data-category="Sports"], .catalog-art[data-category="Weather"] { color: var(--up); background: var(--up-soft); }
-.catalog-art[data-category="Politics"], .catalog-art[data-category="Culture"] {
-  color: light-dark(#5734a4,#c6affd); background: light-dark(#f1eafa,#251b37);
-}
+:is(.catalog-art, [data-market-tone]) { --market-tone: var(--topic-mint); }
+:is(.catalog-art:is([data-category="Crypto"], [data-category="Economics"], [data-category="Business"]),
+  [data-market-tone="Crypto"], [data-market-tone="Economics"], [data-market-tone="Business"]) { --market-tone: var(--topic-gold); }
+:is(.catalog-art:is([data-category="Politics"], [data-category="Science"]),
+  [data-market-tone="Politics"], [data-market-tone="Science"]) { --market-tone: var(--topic-violet); }
+:is(.catalog-art:is([data-category="Culture"], [data-category="Entertainment"]),
+  [data-market-tone="Culture"], [data-market-tone="Entertainment"]) { --market-tone: var(--topic-rose); }
+.catalog-art { color: var(--market-tone); background: color-mix(in srgb, var(--market-tone) 13%, var(--paper)); }
 .catalog-card h2 { flex: 1; min-width: 0; padding-top: 1px; font-size: 16px; line-height: 1.35; letter-spacing: -.018em; }
 .catalog-title { display: block; overflow-wrap: anywhere; }
 .catalog-title svg { margin-left: 2px; color: var(--catalog-meta); vertical-align: -1px; }
