@@ -11,7 +11,7 @@ import type { LimitFill, LimitTerms } from "./resting-limit.ts";
 import type { RestingLimitRegistry } from "./resting-limit-registry.ts";
 import { referenceMark, reviewDepth, satisfiesEntryLimit } from "./review.ts";
 import { readPositionMarket } from "./scenario-market.ts";
-import { serverBroadcastTransfer as broadcast, serverWalletRpc as rpc, verifiedServerGenesis as verifyGenesis } from "./server-wallet-chain.ts";
+import { readServerSignatureStatuses, serverBroadcastTransfer as broadcast, serverWalletRpc as rpc, verifiedServerGenesis as verifyGenesis } from "./server-wallet-chain.ts";
 import type { SettlementRegistry } from "./settlement-registry.ts";
 import type { MarketDetail } from "./types.ts";
 import { rpcOptions } from "./wallet-chain.ts";
@@ -75,9 +75,9 @@ export async function runRestingLimits(registry: RestingLimitRegistry, settlemen
   const [maker, protector, oracle] = signers;
   const signatures = jobs.flatMap(({ placement, attempt }) => [placement.signature, ...(attempt ? [attempt.signature] : [])]);
   const addresses = jobs.flatMap(({ order, vault }) => [order, vault]);
-  const [{ context, value: accounts }, { value: statuses }, latest] = await Promise.all([
+  const [{ context, value: accounts }, statuses, latest] = await Promise.all([
     rpc.getMultipleAccounts(addresses, { commitment, encoding: "base64" }).send(rpcOptions()),
-    rpc.getSignatureStatuses(signatures, { searchTransactionHistory: true }).send(rpcOptions()),
+    readServerSignatureStatuses(signatures),
     rpc.getLatestBlockhash({ commitment }).send(rpcOptions()),
   ]);
   const now = await chainTime(context.slot);

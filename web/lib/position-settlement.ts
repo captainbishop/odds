@@ -15,7 +15,7 @@ import type { ClosingMark, SettlementRegistry } from "./settlement-registry.ts";
 import type { ThesisRegistry } from "./thesis-registry.ts";
 import type { MarketDetail } from "./types.ts";
 import { rpcOptions } from "./wallet-chain.ts";
-import { serverBroadcastTransfer as broadcastTransfer, serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain.ts";
+import { readServerSignatureStatuses, serverBroadcastTransfer as broadcastTransfer, serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain.ts";
 
 const sampleWindow = 15;
 const maxMarkAge = QUOTE_WINDOW - 6;
@@ -120,7 +120,7 @@ export async function settleLocalPositions(
           registry.release(vault, attempt);
           return;
         }
-        const { value: [status] } = await rpc.getSignatureStatuses([attempt.signature], { searchTransactionHistory: true }).send(rpcOptions());
+        const [status] = await readServerSignatureStatuses([attempt.signature]);
         if (status?.err && status.confirmationStatus !== "processed") {
           registry.release(vault, attempt);
         } else if (!status && !fresh(attempt, observedAt)) {

@@ -74,3 +74,26 @@ test("Devnet receipt lookup falls back only when the hosted RPC has no transacti
   await assert.rejects(() => readServerTransaction(signature));
   assert.equal(upstream.mock.calls.length, 3);
 });
+
+test("Devnet workers keep recent confirmations and can recover missing confirmations from history", async (context) => {
+  configured(context, { ODDS_DEVNET_RPC_URL: "https://rpc.example/" });
+  const recent = "5pWyvy8ZoKKVB3NgS5aPuxdyanb3qzYUCkJ6GhEW6X58WQexNzzrUQQsmCqBfCpT1HCAK1tkQRHS8JiS5wXKBpwy";
+  const older = "24PecJj5bVRAWLhfqnGmhPc6uQ7yAkNCsWt5cKQLQVz8dC4LNuceM5t5jSTzxpFYRXDSsFqGoi4PLsS3A79URNp2";
+  const status = { confirmationStatus: "finalized", confirmations: null, err: null, slot: 12, status: { Ok: null } };
+  const upstream = context.mock.method(globalThis, "fetch", async (url, options) => {
+    const { id, method, params } = JSON.parse(options.body);
+    assert.equal(method, "getSignatureStatuses");
+    if (!params[1]?.searchTransactionHistory) {
+      assert.equal(new URL(url).hostname, "rpc.example");
+      assert.deepEqual(params[0], [recent, older]);
+      return Response.json({ jsonrpc: "2.0", id, result: { context: { slot: 45 }, value: [status, null] } });
+    }
+    assert.deepEqual(params[0], [older]);
+    return Response.json({ jsonrpc: "2.0", id, ...(new URL(url).hostname === "rpc.example"
+      ? { error: { code: -32011, message: "Transaction history unavailable" } }
+      : { result: { context: { slot: 45 }, value: [{ ...status, slot: 9 }] } }) });
+  });
+  const { readServerSignatureStatuses } = await import("../web/lib/server-wallet-chain.ts");
+  assert.deepEqual((await readServerSignatureStatuses([recent, older])).map(result => result?.slot), [12n, 9n]);
+  assert.equal(upstream.mock.calls.length, 3);
+});

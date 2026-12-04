@@ -24,5 +24,21 @@ export async function readServerTransaction(signature: Signature) {
   }
 }
 
+export async function readServerSignatureStatuses(signatures: readonly Signature[]) {
+  const recent = await serverWalletRpc.getSignatureStatuses(signatures).send(rpcOptions());
+  const missing = signatures.filter((_, index) => recent.value[index] == null);
+  if (missing.length === 0) return recent.value;
+
+  const fromHistory = (rpc: typeof serverWalletRpc) =>
+    rpc.getSignatureStatuses(missing, { searchTransactionHistory: true }).send(rpcOptions());
+  const history = await fromHistory(serverWalletRpc).catch((error: unknown) => {
+    if (serverWalletRpc === walletRpc ||
+        !isSolanaError(error, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_HISTORY_NOT_AVAILABLE)) throw error;
+    return fromHistory(walletRpc);
+  });
+  let next = 0;
+  return recent.value.map(status => status ?? history.value[next++]);
+}
+
 export const serverBroadcastTransfer = (wire: Parameters<typeof broadcastTransfer>[0], signature: Parameters<typeof broadcastTransfer>[1]) =>
   broadcastTransfer(wire, signature, serverWalletRpc);

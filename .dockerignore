@@ -15,6 +15,7 @@
 !scripts/run-position-service.mjs
 !scripts/settle-local-positions.mjs
 !scripts/watch-local-theses.mjs
+!scripts/watch-resting-limits.mjs
 .env*
 **/.env*
 **/*.key
