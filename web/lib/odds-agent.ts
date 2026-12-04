@@ -1,4 +1,4 @@
-import { findVolumeRush, reviewDepth } from "./review.ts";
+import { findVolumeRush, reviewDepth, satisfiesEntryLimit } from "./review.ts";
 import type { MarketBrief, MarketDetail, Story } from "./types.ts";
 import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 import type { QwenProvider } from "./agent-model.ts";
@@ -7,7 +7,7 @@ import { openingCollateral, positionProtection } from "./position-protocol.ts";
 import { isScenarioMarket } from "./scenario.ts";
 import { formatSol, parseSol } from "./wallet-chain.ts";
 
-export type TradeContext = { side: "up" | "down" | null; contracts: number | null; marginBudget?: string };
+export type TradeContext = { side: "up" | "down" | null; contracts: number | null; marginBudget?: string; entryLimit?: number };
 
 export type AgentReply = {
   title: string;
@@ -56,6 +56,15 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
     ...resolutionSources.filter(({ url }) => url !== market.url).map(({ name, url }) => ({ label: name, url })));
   const points: string[] = [];
   const query = prompt.replace(/@odds(?:agent)?\b/gi, "").trim();
+  if (/\b(?:market order|limit order|entry limit|order type|slippage)\b/i.test(query)) {
+    points.push("Market takes a fresh quote from visible depth. Limit keeps your maximum long entry or minimum short entry, and offers a quote only when the entire selected size fits. Odds requires a signature on the resulting quote.");
+  }
+  if (/\b(?:stop[- ]loss|take[- ]profit|tp\/sl|stop market|stop limit|reduce[- ]only)\b/i.test(query)) {
+    points.push("An Odds take-profit or stop-loss closes the existing position once its configured trigger is reached. It uses a fresh reference mark, which can differ from the trigger price. A close cannot open a new position in the opposite direction.");
+  }
+  if (/\b(?:post[- ]only|trailing stop|twap|scale orders?)\b/i.test(query)) {
+    points.push("Odds currently offers Market and price-limited entry reviews, fixed TP/SL, and optional evidence-based thesis exits. The trade ticket calls out which actions require your signature.");
+  }
   const risk = /\b(liquidat\w*|risk\w*|margin|protect\w*|long|short|slippage|depth|liquidity|order ?book)\b/i.test(query);
   const ruleQuery = /\b(resolv\w*|settle\w*|rules?|source|criteria)\b/i.test(query);
   const rush = market.venue === "Kalshi" ? findVolumeRush(history, now) : null;
@@ -76,23 +85,30 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
     }
   }
   if (trade) {
-    const { side, contracts, marginBudget } = trade;
+    const { side, contracts, marginBudget, entryLimit } = trade;
+    const limitLabel = side === "up" ? "maximum" : "minimum";
+    if (entryLimit !== undefined && side) points.push(`Your ${limitLabel} entry is ${cents(entryLimit / 10_000)}. The ticket keeps that price while you wait.`);
     if (detail.marketClosed) {
       points.push("This market is closed.");
     } else if (!side || !contracts) {
       if (!isScenarioMarket(market) && /\bprotect\w*|\breserve\b/i.test(query)) {
         points.push("At settlement, the funded reserve covers losses beyond your price margin up to its funded amount. Your margin remains at risk.");
       }
-      points.push("Choose a side and enter a test SOL amount for an exposure estimate.");
+      points.push(entryLimit !== undefined && side && marginBudget ? "The ticket has no eligible size at this price and budget." :
+        "Choose a side and enter a test SOL amount for an exposure estimate.");
     } else {
       const order = reviewDepth(book, side, contracts, now);
       const entry = order.status === "ready" ? Math.round(order.average * 10_000) : 0;
-      if (entry > 0 && entry < 10_000 && rules) {
+      if (entryLimit !== undefined && order.status === "ready" &&
+          !satisfiesEntryLimit(side, Math.round(order.limit * 10_000), entryLimit)) {
+        points.push(`This size reaches ${cents(order.limit)} in visible depth. The order is outside your entry limit.`);
+      } else if (entry > 0 && entry < 10_000 && rules && order.status === "ready") {
         const terms = openingCollateral(entry, side, contracts, isScenarioMarket(market));
         const direction = side === "up" ? "Long" : "Short";
         const budget = marginBudget ? parseSol(marginBudget) : null;
         const risk = positionProtection({ ...market, entry, side, contracts });
         points.push(`${direction} ${market.outcome} would enter near ${cents(entry / 10_000)} with ${formatSol(terms.trader)} test SOL for margin and the close fee.`);
+        points.push(`The worst visible fill is ${cents(order.limit)} for this size.`);
         if (risk.reserve > 0n) points.push(`The reserve starts covering losses at ${side === "up" ? "≤" : "≥"} ${cents(risk.firstCoveredMark / 10_000)}. Your price margin at risk is ${formatSol(risk.priceMargin)} test SOL before fees.`);
         if (budget !== null && terms.trader > budget) points.push("Current depth puts this size above your margin budget. Review a fresh quote.");
       } else points.push("I couldn’t price this order from fresh venue depth and settlement rules.");

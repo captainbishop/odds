@@ -19,6 +19,7 @@ import { cents, clock, relativeTime } from "./display";
 import { useRemote } from "./use-odds";
 import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
+import { PublisherAvatar } from "./publisher-avatar";
 
 export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef };
 
@@ -296,7 +297,7 @@ export function Profile({ source, handle, followed, toggleFollow, following, ope
   return <>
     <section className="profile-intro">
       <div className="profile-actions">
-        <Avatar name={self ? handle : source} className="profile-avatar"/>
+        {self ? <Avatar name={handle} className="profile-avatar"/> : <PublisherAvatar source={source} className="profile-avatar"/>}
         {!self && <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>}
         {self && <button className="follow-profile" type="button" onClick={openPortfolio}>Portfolio</button>}
       </div>

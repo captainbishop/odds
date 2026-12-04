@@ -20,7 +20,7 @@ Open the [local Odds app](http://localhost:3000). Home checks for new trader pos
 - **Markets.** Browse open events from Kalshi and Polymarket. A market opens a chart, bet options and a rolling panel of publisher headlines that you can pause. Bookmark a contract to find it under **Watching**.
 - **Agent.** Tag `@Odds` under a story for analysis of the publisher’s report, or open **Agent** for private chat. Use a market result in chat to ask how it resolves or to draft a position.
 
-Choose **Long** or **Short** and enter a margin budget in test SOL. Odds estimates size and entry from live venue depth. Review the full wallet debit, including fees and vault rent, before you confirm. **Ask Odds** in the ticket opens a private conversation about your draft. On a connected venue account, a buy ticket accepts USD on Kalshi or pUSD on Polymarket and shows the maximum cost before fees at your limit.
+Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** takes a fresh quote from visible venue depth. **Limit** keeps your maximum long price or minimum short price, checks every price level used for the quoted size, and becomes eligible for review when the book fits. Sign the resulting Odds quote to open the position. Review the full wallet debit, including fees and vault rent, before you confirm. **Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
 
 Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds then calls Groq’s `qwen/qwen3.8-27b`. A local Qwen service can be configured with `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL`.
 
@@ -32,7 +32,7 @@ The demo wallet uses Solana Devnet by default. The sponsored faucet sends 0.01 t
 
 ## Odds profiles
 
-The landing page is public. Sign in with a connected Solana wallet or a passkey to open the desk. Market and story links resume at the original page after sign-in. Use **Accounts** to edit your public handle, add a sign-in method, or connect a venue. Posts, forecast rules, replies and Odds Agent answers appear in the shared feed. Likes and follows save to your profile. Bookmarks and private Agent chat stay in the browser. Venue trading sessions follow each provider’s connection rules.
+Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Use a passkey, Solflare or a compatible Solana wallet. Add Privy email codes by setting `PRIVY_APP_ID` on the web app and account service and `PRIVY_VERIFICATION_KEY` on the account service. Enable email login in the Privy dashboard and allow the Odds origin. Use **Accounts** to edit your public handle, add a sign-in method or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
 
 The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 

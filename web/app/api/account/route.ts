@@ -13,6 +13,7 @@ import { mentionsOdds } from "../../../lib/odds-agent.ts";
 import type { AgentReply } from "../../../lib/odds-agent.ts";
 import { parseCopyToken } from "../../../lib/copy-fill.ts";
 import { forwardPositionRequest, positionAccess } from "../../../lib/position-access.ts";
+import { privyVerification, verifyPrivyAccessToken } from "../../../lib/privy-auth.ts";
 
 export const runtime = "nodejs";
 const path = "/api/account";
@@ -144,6 +145,18 @@ async function handle(request: Request) {
       return cookie(response, challengeCookie, "", 0, config.secure);
     };
     const rpID = config.origin.hostname, expectedOrigin = config.origin.origin;
+    if (input.action === "privy-finish") {
+      if (current) return error("You’re already signed in to Odds.", 409);
+      const verification = privyVerification();
+      if (!verification) return error("Email sign-in is unavailable.", 503);
+      const accessToken = text(input.accessToken, 8_192);
+      const subject = accessToken ? await verifyPrivyAccessToken(accessToken, verification) : null;
+      if (!subject) return error("The email session expired or could not be verified. Confirm your code again.", 401);
+      const key = accountToken();
+      const id = store.startSession("privy", subject, key, now, { current, registration: randomUUID(), replace: session });
+      if (nonce) store.takeChallenge(nonce, now);
+      return id ? complete(id, key) : error("Email sign-in did not finish. Try again.", 409);
+    }
     if (input.action === "solana-start") {
       const address = input.address;
       if (typeof address !== "string" || !isAddress(address)) return error("Choose a Solana wallet.");

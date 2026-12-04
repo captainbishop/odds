@@ -3,6 +3,11 @@ import type { PositionTerms } from "./position-protocol.ts";
 
 const round = (value: number) => Number(value.toFixed(6));
 
+export function satisfiesEntryLimit(side: "up" | "down", worst: number, limit: number) {
+  return Number.isInteger(worst) && worst > 0 && worst < 10_000 &&
+    (side === "up" ? worst <= limit : worst >= limit);
+}
+
 function bookStatus(book: NonNullable<MarketDetail["book"]>, now: number) {
   if (book.bids[0] && book.asks[0] && book.bids[0].price >= book.asks[0].price) {
     return "crossed";

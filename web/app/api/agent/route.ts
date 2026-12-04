@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     side: draft.side,
     contracts: Number.isInteger(draft.contracts) && draft.contracts! >= 1 && draft.contracts! <= 100_000 ? draft.contracts! : null,
     marginBudget: typeof draft.marginBudget === "string" ? draft.marginBudget.slice(0, 20) : undefined,
+    entryLimit: Number.isInteger(draft.entryLimit) && draft.entryLimit! >= 1 && draft.entryLimit! < 10_000 ? draft.entryLimit : undefined,
   } : undefined;
   const post = input?.postContext;
   const postContext = !privateChat && typeof post?.id === "string" && /^[0-9a-f-]{36}$/i.test(post.id) &&

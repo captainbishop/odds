@@ -3,6 +3,8 @@ import type { Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail,
 import { rankMarkets } from "./market-discovery.ts";
 import type { DiscoveryResult } from "./market-discovery.ts";
 import { findVolumeRush } from "./review.ts";
+import { chartRanges } from "./market-history.ts";
+import type { ChartLine, ChartPoint, ChartRange, MarketHistory } from "./market-history.ts";
 import { httpsLink, isoTime, jsonSource, listingFallback, listingTtl, numeric, probability, readSource } from "./upstream.ts";
 
 const kalshi = "https://api.elections.kalshi.com/trade-api/v2";
@@ -390,6 +392,52 @@ async function readKalshiHistory(id: string, seriesId: string) {
   }>(kalshi + "/series/" + seriesId + "/markets/" + id + "/candlesticks?period_interval=60&start_ts=" +
     (end - 86400) + "&end_ts=" + (end + 3600), historyTtl);
   return completedKalshiPoints(value.candlesticks);
+}
+
+function chartPoints(rows: Point[], start: number, end: number): ChartPoint[] {
+  const valid = rows.flatMap(({ time, price }) => Number.isInteger(time) && time >= start && time <= end &&
+    price !== null && probability(price) !== null ? [[time, { time, price }] as const] : []);
+  return [...new Map(valid).values()].sort((a, b) => a.time - b.time).slice(-1600);
+}
+
+export async function readChartHistory(venue: Venue, ids: string[], range: ChartRange, binary: boolean): Promise<MarketHistory> {
+  const rangeSpec = chartRanges[range];
+  const cadence = (venue === "Kalshi" ? rangeSpec.kalshi : rangeSpec.poly) * 60;
+  const now = Math.floor(Date.now() / 1000);
+  const end = Math.floor(now / (venue === "Kalshi" ? cadence : 60)) * (venue === "Kalshi" ? cadence : 60);
+  const start = end - rangeSpec.seconds;
+  const results = await Promise.allSettled(ids.map(async (id): Promise<ChartLine[]> => {
+    if (venue === "Kalshi") {
+      if (!kalshiId.test(id)) throw new Error("Invalid market");
+      const seriesId = id.split("-")[0];
+      const query = new URLSearchParams({ period_interval: String(rangeSpec.kalshi), start_ts: String(start), end_ts: String(end) });
+      const { value } = await jsonSource<{ candlesticks: Parameters<typeof completedKalshiPoints>[0] }>(
+        `${kalshi}/series/${seriesId}/markets/${id}/candlesticks?${query}`, historyTtl);
+      const points = chartPoints(completedKalshiPoints(value.candlesticks), start, end);
+      const yes: ChartLine = { id, index: 0, label: "Yes", latest: null, points, basis: "observed" };
+      return binary ? [yes, { ...yes, index: 1, label: "No (implied)", basis: "implied",
+        points: points.map(({ time, price }) => ({ time, price: Number((1 - price).toFixed(4)) })) }] : [yes];
+    }
+    if (!conditionPattern.test(id)) throw new Error("Invalid market");
+    const { value } = await jsonSource<PolyMarket[]>(gamma + "/markets?condition_ids=" + id + "&limit=1", bookTtl);
+    const raw = value.find((market) => market.conditionId === id);
+    if (!raw) throw new Error("Unknown market");
+    const outcomes = asStrings(raw.outcomes);
+    const prices = asStrings(raw.outcomePrices).map(probability);
+    const tokens = asStrings(raw.clobTokenIds).slice(0, binary ? 2 : 1);
+    return Promise.all(tokens.map(async (token, index): Promise<ChartLine> => {
+      if (!/^\d{1,80}$/.test(token) || !outcomes[index]) throw new Error("Invalid outcome token");
+      const query = new URLSearchParams({ market: token, startTs: String(start), endTs: String(end), fidelity: String(rangeSpec.poly) });
+      const { value } = await jsonSource<{ history: { t: number; p: number }[] }>(clob + "/prices-history?" + query, historyTtl);
+      return { id, index, label: outcomes[index], latest: prices[index] ?? null, basis: "observed",
+        points: chartPoints(value.history.flatMap(({ t, p }) => point(t, p)), start, end) };
+    }));
+  }));
+  return {
+    start, end, cadence,
+    lines: results.flatMap((result) => result.status === "fulfilled" ? result.value : []),
+    unavailable: results.flatMap((result, index) => result.status === "rejected" ? [ids[index]] : []),
+  };
 }
 
 export async function readVolumeSignals(watched: string[] = []): Promise<VolumeSignal[]> {

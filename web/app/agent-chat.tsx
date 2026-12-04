@@ -69,7 +69,8 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
     {compact && market && <div className="trade-agent-context">
       <strong>{market.title}</strong>
       <small>{[market.venue, active?.context.trade?.side === "up" ? "Long" : active?.context.trade?.side === "down" ? "Short" : null,
-        active?.context.trade?.marginBudget ? active.context.trade.marginBudget + " test SOL" : null].filter(Boolean).join(" · ")}</small>
+        active?.context.trade?.marginBudget ? active.context.trade.marginBudget + " test SOL" : null,
+        active?.context.trade?.entryLimit !== undefined ? "Limit " + active.context.trade.entryLimit / 100 + "¢" : null].filter(Boolean).join(" · ")}</small>
     </div>}
 
     <div className="chat-scroll" ref={log} role="log" aria-label="Private conversation">

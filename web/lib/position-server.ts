@@ -6,7 +6,7 @@ import { entryPrice, entryRegistry } from "./scenario-entry";
 import { gtaScenario, isScenarioMarket, scenarioFallback, scenarioThesis } from "./scenario";
 import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
-import { reviewDepth } from "./review";
+import { reviewDepth, satisfiesEntryLimit } from "./review";
 import { rpcOptions, walletNetwork } from "./wallet-chain";
 import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain";
 import { localPositionConfig, readPositionSigners } from "./local-position-config";
@@ -24,7 +24,7 @@ export class PositionQuoteError extends Error {}
 
 export function localPositionRequest(value: unknown): PositionQuoteRequest | null {
   if (!value || typeof value !== "object") return null;
-  const { venue, id, outcome, rulesVersion, trader, side, contracts, thesis, entryWatch } = value as Partial<PositionQuoteRequest>;
+  const { venue, id, outcome, rulesVersion, trader, side, contracts, thesis, entryWatch, entryLimit } = value as Partial<PositionQuoteRequest>;
   if ((venue !== "Kalshi" && venue !== "Polymarket") || typeof id !== "string" || id.length > 160 || !id ||
       typeof outcome !== "string" || !outcome || outcome.length > 180 || typeof rulesVersion !== "string" || !/^[a-f0-9]{64}$/.test(rulesVersion) ||
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
@@ -33,7 +33,8 @@ export function localPositionRequest(value: unknown): PositionQuoteRequest | nul
   if (entryWatch !== undefined && (!entryWatch || typeof entryWatch.token !== "string" || !/^[a-f0-9]{64}$/.test(entryWatch.token) ||
       typeof entryWatch.revision !== "string" || !/^[a-f0-9-]{36}$/.test(entryWatch.revision) ||
       !Number.isInteger(entryWatch.limit) || entryWatch.limit < 1 || entryWatch.limit >= 10_000)) return null;
-  return { venue, id, outcome, rulesVersion, trader, side, contracts, thesis: thesis?.trim(), entryWatch };
+  if (entryLimit !== undefined && (!Number.isInteger(entryLimit) || entryLimit < 1 || entryLimit >= 10_000)) return null;
+  return { venue, id, outcome, rulesVersion, trader, side, contracts, thesis: thesis?.trim(), entryWatch, entryLimit };
 }
 
 type CloseRequest = { vault: Address; genesis: string; terms: PositionTerms };
@@ -95,7 +96,7 @@ export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequ
   finally { registry.close(); }
 }
 
-export async function quoteLocalPosition({ thesis, entryWatch, ...request }: PositionQuoteRequest,
+export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...request }: PositionQuoteRequest,
   config: NonNullable<ReturnType<typeof localPositionConfig>>, copy?: CopyLimits): Promise<PositionQuote> {
   const { program, signers, settlementDb } = config;
   const scenario = isScenarioMarket(request);
@@ -119,6 +120,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
       createHash("sha256").update(detail.rules).digest("hex") !== request.rulesVersion) {
     throw new PositionQuoteError("The outcome or venue rules changed. Refresh the market before reviewing again.");
   }
+  if (detail.marketClosed) throw new PositionQuoteError("This market is closed for new positions.");
   const chainTime = await rpc.getBlockTime(slot).send(rpcOptions());
   if (chainTime === null) throw new PositionQuoteError("Solana has not reported its clock yet.");
   const wallTime = Date.now();
@@ -129,6 +131,10 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
   const depth = reviewDepth(detail.book, request.side, request.contracts, wallTime);
   if (!detail.book || depth.status !== "ready" || (scenario && (!detail.book.bids.length ||
       detail.book.bids[0].price >= detail.book.asks[0].price))) throw new PositionQuoteError("The venue must return fresh depth for this size.");
+  const worstFill = Math.round(depth.limit * 10_000);
+  if (entryLimit !== undefined && !satisfiesEntryLimit(request.side, worstFill, entryLimit)) {
+    throw new PositionQuoteError("The live book moved beyond your entry limit. Your limit price is still set.");
+  }
   const now = Number(chainTime);
   const bookTime = Math.min(wallTime, Date.parse(detail.book.fetchedAt), Date.parse(detail.book.publishedAt ?? detail.book.fetchedAt));
   const age = Math.ceil((wallTime - bookTime) / 1000);
@@ -191,6 +197,6 @@ export async function quoteLocalPosition({ thesis, entryWatch, ...request }: Pos
       }
     } finally { registry.close(); }
   }
-  return { terms, vault, genesis, thesisExit, worstFill: scenario || copy ? Math.round(depth.limit * 10_000) : undefined, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
+  return { terms, vault, genesis, thesisExit, worstFill: scenario || copy || entryLimit !== undefined ? worstFill : undefined, rent: rent.toString(), networkFee: fee.value.toString(), reviewUntil, termSeconds,
     wire: getBase64EncodedWireTransaction(signed) };
 }

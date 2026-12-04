@@ -6,8 +6,8 @@ import type { AgentReply } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
 import type { OddsProfile } from "./account-model.ts";
 
-type Method = "solana" | "passkey";
-export type Challenge = { method: Method | "register"; value: string; account: string | null; registration?: string; address?: string };
+type Method = "solana" | "passkey" | "privy";
+export type Challenge = { method: Exclude<Method, "privy"> | "register"; value: string; account: string | null; registration?: string; address?: string };
 type Login = { account: string; data: string | null };
 type PostRow = { id: string; draft: string; created: string; author: string; answer: string | null; likes: number; liked: number; replies: number };
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");

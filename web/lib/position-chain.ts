@@ -10,6 +10,7 @@ import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmo
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault";
 import { isScenarioMarket, scenarioFallback, scenarioIdentity } from "./scenario";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, TriggerLevels } from "./position-protocol";
+import { satisfiesEntryLimit } from "./review";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
 import { broadcastTransfer, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { positionProgram as program, positionScenariosEnabled, positionThesisExitsEnabled, positionTriggersEnabled } from "./position-network";
@@ -48,6 +49,11 @@ export async function requestLocalQuote(request: PositionQuoteRequest) {
   if (quote.thesisExit?.thesis !== request.thesis) throw new Error("The quote does not match your thesis exit preference.");
   if (request.entryWatch && (!Number.isInteger(quote.worstFill) || quote.worstFill! > request.entryWatch.limit)) {
     throw new Error("The watched entry moved beyond your price limit.");
+  }
+  if (request.entryLimit !== undefined && (quote.worstFill === undefined ||
+      !satisfiesEntryLimit(request.side, quote.worstFill, request.entryLimit) ||
+      !satisfiesEntryLimit(request.side, quote.terms.entry, request.entryLimit))) {
+    throw new Error("The review does not match your entry limit.");
   }
   await verifiedOpening(quote);
   return quote;

@@ -8,6 +8,24 @@
 .account-pane > .text-button { justify-self: start; }
 .account-method-chevron { margin-inline-start: auto; }
 .account-error { color: var(--down); }
+.account-dialog { max-width: min(410px, calc(100% - 32px)); box-shadow: 0 18px 64px #0005; }
+.account-dialog-body { display: flex; flex-direction: column; gap: 11px; padding: 22px; }
+.account-dialog-body > header { display: flex; justify-content: space-between; align-items: flex-start; }
+.account-dialog-body h1 { font-size: 1.55rem; margin: 0; letter-spacing: -.04em; }
+.account-dialog-body h1:focus { outline: none; }
+.account-dialog-body p { margin: 0; }
+.account-dialog .account-sign-in { width: 100%; }
+.account-dialog .account-method { border-radius: 12px; }
+.account-email { display: grid; gap: 8px; margin: 5px 0 4px; }
+.account-email label { display: grid; gap: 5px; font-size: .86rem; }
+.account-email input { min-height: 46px; border: 1px solid var(--outline); border-radius: 12px; background: var(--paper); color: var(--ink); padding: 8px 12px; font-size: 16px; }
+.account-email .primary-button { margin: 0; border-radius: 12px; width: 100%; }
+.account-email .text-button, .signin-register .text-button { min-height: 44px; }
+.account-wallets { padding: 0; }
+.account-wallet-choice { display: flex; width: 100%; align-items: center; gap: 9px; min-height: 44px; border-radius: 10px; padding: 8px 12px; text-align: left; font-weight: 600; }
+.account-wallet-choice:hover { background: var(--hover); }
+.account-wallet-choice[aria-disabled] { opacity: .5; }
+.account-wallet-choice svg { margin-inline-start: auto; }
 .account-identity { display: grid; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .account-identity > div:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .account-handle { display: flex; align-items: end; gap: 10px; }

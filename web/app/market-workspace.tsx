@@ -12,6 +12,7 @@ import type { ComposeRequest } from "./community";
 import { cents, clock, compact, count } from "./display";
 import { LoadingMark } from "./loading-mark";
 import { MarketNews } from "./market-news";
+import { OutcomeChart } from "./outcome-chart";
 import { isScenarioMarket } from "../lib/scenario";
 import { ScenarioPayoff } from "./scenario-tools";
 import { PerpTicket } from "./perp-ticket";
@@ -99,14 +100,15 @@ function DepthLadder({ book, now }: { book: MarketDetail["book"]; now: number })
 }
 
 export function MarketWorkspace({ selection, initialSide, initialContracts, startTrading, goBack, backLabel = "Back to timeline",
-  onCompose, watching, onWatch, event, onSelect, onPostTrade, openStory, onAsk }: {
+  onCompose, watching, onWatch, event, onSelect, onPostTrade, openStory, onAsk, requireAccount, signedIn }: {
   selection: Selection; initialSide?: PositionDraft["side"]; initialContracts?: number | null;
   startTrading?: boolean;
   goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
   watching: boolean; onWatch: (market: Market) => void;
   event?: { title: string; options: { label: string; market: Market }[] }; onSelect: (market: Market, side?: PositionDraft["side"]) => void;
   onPostTrade: (link: string) => void; openStory: (story: Story) => void;
-  onAsk: (market: MarketRef, side: PositionDraft["side"], contracts: number | null, marginBudget?: string) => void;
+  onAsk: (market: MarketRef, side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number) => void;
+  requireAccount: () => boolean; signedIn: boolean;
 }) {
   const ticket = useRef<HTMLElement>(null);
   const [revision, retry] = useState(0);
@@ -117,7 +119,9 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
   const hasDetail = Boolean(detail);
   const market = detail?.market;
   const outcomes = event && event.options.length > 1 ? event.options : null;
-  const selectedOutcome = outcomes?.find(({ market: option }) => option.id === selection.id)?.label;
+  const chartSelection = outcomes?.find(({ market: option }) => option.id === selection.id);
+  const chartMarket = market ?? chartSelection?.market;
+  const selectedOutcome = chartSelection?.label;
   const priceLabel = selectedOutcome ?? market?.outcome ?? "Market";
   const scenario = Boolean(market && isScenarioMarket(market));
   const book = result.error ? null : detail?.book ?? null;
@@ -155,38 +159,43 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
         </div>
       </section>
 
-      <div className="workspace-grid">
+    </>}
+    {chartMarket && <div className="workspace-grid">
         <div className="workspace-market">
-          <div className="workspace-board">
+          <div className="workspace-board workspace-chart-board">
+            <section className="terminal-chart" aria-label="Market chart">
+              {scenario && detail && market ? <>
+                <div className="section-heading"><h2>{priceLabel} price</h2></div>
+                <PriceChart history={detail.history} outcome={priceLabel} venue={market.venue} scenario/>
+              </> : <OutcomeChart market={chartMarket} outcomes={outcomes ?? undefined}/>}
+            </section>
             {outcomes && <section className="market-outcomes" id="market-outcomes" aria-labelledby="market-outcomes-title">
               <h2 id="market-outcomes-title">Bet options</h2>
               <div className="workspace-options">
                 {outcomes.map(({ label, market: option }) => {
-                  const current = option.id === market.id;
+                  const current = option.id === selection.id;
                   return <button type="button" className="workspace-option" key={option.id} aria-pressed={current}
                     onClick={() => { if (!current) onSelect(option); }}>
-                    <span>{label}</span><strong>{cents(current ? market.price : option.price)}</strong>
+                    <span>{label}</span><strong>{cents(current ? chartMarket.price : option.price)}</strong>
                   </button>;
                 })}
               </div>
             </section>}
-            <section className="terminal-chart">
-              <div className="section-heading"><h2>{priceLabel} price</h2></div>
-              <PriceChart history={detail.history} outcome={priceLabel} venue={market.venue} scenario={scenario}/>
-            </section>
           </div>
-          <MarketNews market={market} openStory={openStory}/>
+          <MarketNews market={chartMarket} openStory={openStory}/>
         </div>
-        <aside ref={ticket} className="trade-rail" id="trade-ticket" aria-label="Order ticket" tabIndex={-1}>
+        {detail && market && <aside ref={ticket} className="trade-rail" id="trade-ticket" aria-label="Order ticket" tabIndex={-1}>
           {detail.scenario && <ScenarioPayoff window={detail.scenario}/>}
-          <PerpTicket detail={detail} book={book} now={now} outcomeLabel={selectedOutcome} initialSide={initialSide} initialContracts={initialContracts}
+          <PerpTicket key={[selection.id, initialSide, initialContracts].join(":")}
+            detail={detail} book={book} now={now} outcomeLabel={selectedOutcome} initialSide={initialSide} initialContracts={initialContracts}
+            requireAccount={requireAccount} signedIn={signedIn}
             refreshBook={() => retry((value) => value + 1)} onPostTrade={onPostTrade}
-            ask={(side, contracts, marginBudget) => onAsk(marketRef(market), side, contracts, marginBudget)}/>
-        </aside>
-        <div className="terminal-context">
+            ask={(side, contracts, marginBudget, entryLimit) => onAsk(marketRef(market), side, contracts, marginBudget, entryLimit)}/>
+        </aside>}
+        {detail && market && <div className="terminal-context">
           <div className="market-social">
-            <button type="button" className="text-button" onClick={() => onCompose({ type: "Forecast", market: marketRef(market) })}>Forecast</button>
-            <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => onWatch(market)}>
+            <button type="button" className="text-button" onClick={() => { if (requireAccount()) onCompose({ type: "Forecast", market: marketRef(market) }); }}>Forecast</button>
+            <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => { if (requireAccount()) onWatch(market); }}>
               {watching ? <BellRing size={15}/> : <Bell size={15}/>} {watching ? "Watching" : "Watch"}
             </button>
           </div>
@@ -203,8 +212,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
             <p>{detail.rules || "Venue rules unavailable."}</p>
             {detail.resolutionSources.length > 0 && <p className="fine">{detail.resolutionSources.map(({ name }) => name).join(" · ")}</p>}
           </details>
-        </div>
-      </div>
-    </>}
+        </div>}
+      </div>}
   </main>;
 }

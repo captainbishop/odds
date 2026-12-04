@@ -22,7 +22,6 @@ import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
 import { AgentThreadReply, Avatar, Composer, PostRow, Profile, ReplyComposer, SocialHeader } from "./community";
 import { mentionsOdds } from "../lib/odds-agent";
-import type { AgentReply } from "../lib/odds-agent";
 import type { ComposeRequest, ReplyEditor } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
@@ -34,8 +33,10 @@ import { useLocal, useRemote } from "./use-odds";
 import { StoryMarkets } from "./story-markets";
 import { setPolyAccount, usePolyAccount } from "./use-venue-account";
 import { ConnectedAccounts } from "./connected-accounts";
+import { AccountDialog } from "./account-dialog";
+import { PublisherAvatar } from "./publisher-avatar";
 import { useOddsAccount } from "./use-odds-account";
-import { signInPath, validHandle } from "../lib/account-model";
+import { validHandle } from "../lib/account-model";
 import type { AccountState } from "../lib/account-model";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
@@ -107,13 +108,6 @@ function SearchForm({ submit, initial = "" }: { submit: (value: string) => void;
 
 type StoryInteractions = { liked: boolean; saved: boolean; followed: boolean;
   onLike: () => void; onSave: () => void; onFollow: () => void; profile: () => void };
-
-function PublisherAvatar({ source }: { source: string }) {
-  const avatar = source.startsWith("BBC") ? "BBC" : source === "The Guardian" ? "G" :
-    source === "Federal Reserve" ? "FR" : source === "The Block" ? "B" :
-    source === "Decrypt" || source === "Deadline" || source === "Variety" ? source[0] : source;
-  return <span className="source-avatar" data-source={source.split(" ")[0]} aria-hidden="true">{avatar}</span>;
-}
 
 function StoryActions({ source, liked, saved, followed, onLike, onSave, onFollow }: Omit<StoryInteractions, "profile"> & { source: string }) {
   return <>
@@ -237,7 +231,9 @@ function SourceStatus({ sources, localError }: { sources: Feed["sources"]; local
   </details>;
 }
 
-export function Desk({ initialQuery, initialAccount }: { initialQuery: string; initialAccount: AccountState }) {
+export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, privyAppId }: {
+  initialQuery: string; initialAccount: AccountState; initialAuthOpen?: boolean; privyAppId?: string;
+}) {
   const [location, setLocation] = useState<Location>(() => readLocation(initialQuery));
   const [openedStory, setOpenedStory] = useState<Story | null>(null);
   const [tab, setTab] = useState<typeof homeTabs[number]>("For you");
@@ -247,12 +243,11 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
   const [newsRevision, retryNews] = useState(0);
   const [marketRevision, retryMarkets] = useState(0);
   const [theme, setTheme] = useLocal("odds.appearance", "System");
-  const [guestFollowing, setFollowing] = useLocal("odds.following", noFollows);
   const [bookmarks, setBookmarks] = useLocal("odds.bookmarks", noBookmarks);
   const [savedPosts, setSavedPosts] = useLocal("odds.bookmarked-posts", noSavedPosts);
   const [likes, setLikes] = useLocal("odds.likes", noFollows);
-  const [guestPosts, setPosts] = useLocal("odds.posts", noPosts);
   const account = useOddsAccount(initialAccount);
+  const [authOpen, setAuthOpen] = useState(initialAuthOpen);
   const [accountNote, setAccountNote] = useState("");
   const [socialRevision, refreshSocial] = useState(0);
   const [visiblePosts, setVisiblePosts] = useState<Post[] | null>(null);
@@ -260,18 +255,15 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
   const previousProfile = useRef<string | undefined>(undefined);
   const profileId = account.profile?.id;
   useEffect(() => {
-    if (account.ready && !profileId) window.location.replace(signInPath("/" + window.location.search) + window.location.hash);
-  }, [account.ready, profileId]);
-  useEffect(() => {
     if (previousProfile.current && previousProfile.current !== profileId) {
       setPolyAccount(null);
     }
     if (previousProfile.current !== profileId) refreshSocial((value) => value + 1);
     previousProfile.current = profileId;
   }, [profileId]);
-  const following = account.profile ? account.following : guestFollowing;
-  const ownPosts = account.profile ? account.posts : guestPosts;
-  const [composer, compose] = useState<ComposeRequest | null>(null);
+  const following = account.following;
+  const ownPosts = account.posts;
+  const [composer, setComposer] = useState<ComposeRequest | null>(null);
   const replyEditor = useRef<ReplyEditor>(null);
   const replyTarget = useRef<{ id: string; mention: boolean } | null>(null);
   const profileDrawer = useRef<HTMLDialogElement>(null);
@@ -293,10 +285,11 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     if (!window.location.hash.startsWith("#fill=")) return;
     const fill = parseCopyToken(window.location.hash);
     if (fill) {
+      if (!profileId) { setAuthOpen(true); return; }
       setCopyDraft({ token: fill.token });
       window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     }
-  }, []);
+  }, [profileId]);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const headlines = useRemote<Feed>("/api/feed?section=headlines", 45_000, newsRevision);
@@ -339,6 +332,29 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     }
   }, [postId, discussionFeed.value, ownPosts]);
 
+  function requireAccount() {
+    if (account.profile) return true;
+    setAuthOpen(true);
+    return false;
+  }
+  function closeAuth() {
+    setAuthOpen(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("signin")) {
+      url.searchParams.delete("signin");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
+  function compose(request: ComposeRequest | null) {
+    if (!request || requireAccount()) setComposer(request);
+  }
+  function reviewCopy(draft: CopyDraft) {
+    if (requireAccount()) setCopyDraft(draft);
+  }
+  function openWallet() {
+    if (requireAccount()) setWalletOpen(true);
+  }
+
   function navigate(next: Location, replace = false) {
     if (next.post !== replyTarget.current?.id) replyTarget.current = null;
     const path = pagePath(next);
@@ -354,6 +370,7 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     navigate({ view, publisher, side, contracts, trade, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
   }
   function reviewPosition(draft: PositionDraft) {
+    if (!requireAccount()) return;
     setShowTradeChat(false);
     open(draft.market, draft.side ?? undefined, draft.contracts, true);
   }
@@ -365,6 +382,7 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
   }
   function changeView(next: View) {
     profileDrawer.current?.close();
+    if (["Portfolio", "Accounts", "Bookmarks", "Agent", "Profile"].includes(next) && !requireAccount()) return;
     if (next !== view) { setQuery(""); setTopic("All"); }
     origin.current = null;
     socialOrigin.current = null;
@@ -383,6 +401,7 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     navigate({ view, market: null, publisher, story: story.url });
   }
   function openPost(post: Post, mention = false) {
+    if (mention && !requireAccount()) return;
     if (postId === post.id) { replyEditor.current?.focus(mention); return; }
     replyTarget.current = { id: post.id, mention };
     socialOrigin.current = { location, scroll: window.scrollY };
@@ -395,58 +414,45 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     if (previous) requestAnimationFrame(() => window.scrollTo(0, previous.scroll));
   }
   function toggleLike(id: string) {
+    if (!requireAccount()) return;
     setLikes((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
   }
   function likePost(post: Post) {
-    if (!post.author) { toggleLike(post.id); return; }
-    if (!account.profile) { setAccountNote("Sign in to like a post."); return; }
+    if (!requireAccount()) return;
     setAccountNote("");
     void account.update({ action: "like", id: post.id, wanted: !post.liked })
       .then(() => refreshSocial((value) => value + 1)).catch((error) => setAccountNote(error.message));
   }
   function toggleFollow(source: string) {
-    if (account.profile) {
-      setAccountNote("");
-      void account.update({ action: "follow", source, following: !following.includes(source) })
-        .catch((error) => setAccountNote(error.message));
-      return;
-    }
-    setFollowing((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
+    if (!requireAccount()) return;
+    setAccountNote("");
+    void account.update({ action: "follow", source, following: !following.includes(source) })
+      .catch((error) => setAccountNote(error.message));
   }
-  function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string) {
-    privateChat.start({ market: marketRef(item), trade: side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget } });
+  function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number) {
+    if (!requireAccount()) return;
+    privateChat.start({ market: marketRef(item), trade: side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget, entryLimit } });
     setShowTradeChat(true);
   }
   function postTrade(link: string) {
     compose({ type: "Post", prompt: "My Odds fill\n" + link });
   }
   function moreSignals() {
+    if (!requireAccount()) return;
     privateChat.start({}, "What’s happening in prediction markets?");
     changeView("Agent");
   }
   function toggleWatch(item: Market) {
+    if (!requireAccount()) return;
     setWatching((items) => items.some((entry) => marketKey(entry) === marketKey(item))
       ? items.filter((entry) => marketKey(entry) !== marketKey(item)) : [item, ...items].slice(0, 10));
   }
   async function ask(post: Post) {
+    if (!requireAccount()) return;
     setAsking((items) => [...items, post.id]);
     try {
-      if (account.profile) {
-        await account.update({ action: "ask", id: post.id });
-        refreshSocial((value) => value + 1);
-        return;
-      }
-      const source = guestPosts.find(({ id }) => id === post.replyTo);
-      const response = await fetch("/api/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
-          routeTrade: true, sharedFill: Boolean(parseCopyToken(post.body) ?? parseCopyToken(source?.body ?? "")),
-          postContext: source && { id: source.id, body: source.body } }),
-      });
-      if (!response.ok) return;
-      const agent: AgentReply = await response.json();
-      setPosts((items) => items.map((item) => item.id === post.id ? { ...item, agent } : item));
+      await account.update({ action: "ask", id: post.id });
+      refreshSocial((value) => value + 1);
     } catch {
       // The post remains available for a retry after a connection failure.
     } finally {
@@ -454,15 +460,10 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     }
   }
   async function publish(draft: Draft) {
-    if (!account.profile && draft.replyTo && !guestPosts.some(({ id }) => id === draft.replyTo)) {
-      throw new Error("Sign in to reply to this post.");
-    }
+    if (!requireAccount()) throw new Error("Sign in to continue.");
     const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    if (account.profile) {
-      await account.update({ action: "publish", id: post.id, draft });
-      refreshSocial((value) => value + 1);
-    }
-    else setPosts((items) => [post, ...items]);
+    await account.update({ action: "publish", id: post.id, draft });
+    refreshSocial((value) => value + 1);
     if (mentionsOdds(post.body)) void ask(post);
     if (!draft.story && !draft.replyTo && (view !== "Home" || market)) {
       navigate({ view: "Home", market: null });
@@ -533,6 +534,7 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
   const visibleTimeline = tab === "News" ? [] : tab === "Following"
     ? timelinePosts.filter(({ author }) => following.includes("@" + author)) : timelinePosts;
+  const traders = [...new Set(timelinePosts.flatMap(({ author }) => author && author !== account.profile?.handle ? [author] : []))].slice(0, 6);
   const shownStories = view === "Bookmarks" ? bookmarks
     : view === "Home" ? tab === "Traders" ? [] : stableStories.filter((story) => tab !== "Following" || following.includes(story.source))
     : allStories.filter((story) => (topic === "All" || topic === story.category) && matches(story.title + " " + story.source));
@@ -542,7 +544,7 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
   const storyInteractions = (story: Story): StoryInteractions => ({
     liked: likes.includes(story.url), saved: bookmarks.some(({ url }) => url === story.url), followed: following.includes(story.source),
     profile: () => openProfile(story.source), onLike: () => toggleLike(story.url), onFollow: () => toggleFollow(story.source),
-    onSave: () => setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items]),
+    onSave: () => { if (requireAccount()) setBookmarks((items) => items.some(({ url }) => url === story.url) ? items.filter(({ url }) => url !== story.url) : [story, ...items]); },
   });
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={headlines.received ?? Date.parse(story.publishedAt)}
     {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
@@ -555,12 +557,12 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
     return <PostRow key={post.id} post={post} author={post.author} now={Math.max(headlines.received ?? 0, timeline.received ?? 0, Date.parse(post.createdAt))}
     liked={post.author ? Boolean(account.profile && post.liked) : likes.includes(post.id)} toggleLike={() => likePost(post)} openMarket={open}
     openAuthor={post.author ? () => openProfile("@" + post.author) : undefined}
-    saved={bookmarked} toggleSave={() => setSavedPosts((ids) => ids.includes(post.id) ? ids.filter((id) => id !== post.id) : [post.id, ...ids])}
+    saved={bookmarked} toggleSave={() => { if (requireAccount()) setSavedPosts((ids) => ids.includes(post.id) ? ids.filter((id) => id !== post.id) : [post.id, ...ids]); }}
     thread={() => openPost(post)} askOdds={() => openPost(post, true)}>
-    {action?.kind === "copy" ? <button type="button" className="text-button" onClick={() => setCopyDraft({
+    {action?.kind === "copy" ? <button type="button" className="text-button" onClick={() => reviewCopy({
       token: copied?.token ?? (parentFill || null)?.token ?? "", budget: action.budget, drift: action.drift,
     })}>Review verified fill</button> : copied && <button type="button" className="text-button"
-      onClick={() => setCopyDraft({ token: copied.token })}>Review shared fill</button>}
+      onClick={() => reviewCopy({ token: copied.token })}>Copy trade</button>}
     {action?.kind === "draft" && post.market && <button type="button" className="text-button" onClick={() => {
       if (post.market) reviewPosition({ market: post.market, side: action.side, contracts: action.contracts });
     }}>Review position</button>}
@@ -572,7 +574,8 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
   const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
     onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
 
-  if (!account.profile) return <LoadingMark label="Opening sign-in"/>;
+  const gatedView = !account.profile && !discussion &&
+    (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Profile" && !user && !publisher);
   return <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
@@ -581,9 +584,12 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
         <nav aria-label="Primary">
           {nav.map(({ name, icon: Icon }) => <button key={name} className={"nav-button" + (mobileNav.includes(name) ? "" : " desktop-nav-item")}
             aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
-          <button type="button" className="nav-button desktop-nav-item" onClick={() => setWalletOpen(true)}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
+          <button type="button" className="nav-button desktop-nav-item" onClick={openWallet}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
         </nav>
-        <button type="button" className="primary-button sidebar-compose" onClick={() => compose({ type: "Post" })}><PenLine size={18}/><span>Post</span></button>
+        <button type="button" className="primary-button sidebar-compose"
+          onClick={() => account.profile ? compose({ type: "Post" }) : setAuthOpen(true)}>
+          {account.profile ? <PenLine size={18}/> : <UserRound size={18}/>}<span>{account.profile ? "Post" : "Sign in"}</span>
+        </button>
         <details className="appearance">
           <summary title="Appearance" aria-label="Appearance"><Ellipsis size={24}/><span>Appearance</span></summary>
           <div className="appearance-options" aria-label="Theme">
@@ -593,28 +599,32 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
       </div>
     </aside>
 
-    {market ? <MarketWorkspace key={[market.venue, market.id, location.side, location.contracts, location.trade].join(":")} selection={market}
+    {market ? <MarketWorkspace key={market.venue + ":" + (selectedEvent?.options[0]?.market.eventId ?? market.id)} selection={market}
       initialSide={location.side} initialContracts={location.contracts} startTrading={location.trade} goBack={goBack} onCompose={compose}
       event={selectedEvent || undefined} onSelect={(item, side) => open(item, side ?? undefined)} onPostTrade={postTrade}
-      openStory={openStory} onAsk={askMarket}
+      openStory={openStory} onAsk={askMarket} requireAccount={requireAccount} signedIn={Boolean(account.profile)}
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
       watching={watching.some((item) => marketKey(item) === marketKey(market))} onWatch={toggleWatch}/> : <>
     <main key={discussion ? "thread:" + (storyId ?? postId) : view} id="main"
       className={showingCatalog ? "market-catalog" : showingChat ? "center private-agent" : "center"}>
       {accountNote && <p className="notice" role="status">{accountNote}</p>}
-      {discussion ? <>
+      {gatedView ? <section className="empty">
+        <h1>{view}</h1><p>Sign in to use your Odds account.</p>
+        <button className="primary-button" type="button" onClick={() => setAuthOpen(true)}>Sign in</button>
+      </section> : discussion ? <>
         <SocialHeader title={storyId ? "Story" : "Post"} back={backSocial}>{themeButton}</SocialHeader>
-        {threadStory ? <StoryArticle story={threadStory} {...storyInteractions(threadStory)} reply={() => replyEditor.current?.focus()}
-          ask={() => replyEditor.current?.focus(true)}/>
+        {threadStory ? <StoryArticle story={threadStory} {...storyInteractions(threadStory)} reply={() => { if (requireAccount()) replyEditor.current?.focus(); }}
+          ask={() => { if (requireAccount()) replyEditor.current?.focus(true); }}/>
           : threadPost ? postRow(threadPost) : (storyId ? headlines.loading || discussionFeed.loading : discussionFeed.loading) ? <LoadingMark label="Opening conversation"/>
           : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable."}</p>}
-        {replyContext && <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor} submit={publish} author={account.profile?.handle}/>}
+        {replyContext && (account.profile ? <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor} submit={publish} author={account.profile.handle}/>
+          : <button type="button" className="text-button" onClick={() => setAuthOpen(true)}>Sign in to reply</button>)}
         {threadReplies.map(postRow)}
-        {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={polyAccount?.address ?? polyWallet}
+        {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={account.profile ? polyAccount?.address ?? polyWallet : ""}
           openPosition={(matched) => reviewPosition({ market: marketRef(matched), side: null, contracts: null })}
           askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
       </> : view === "Accounts" ? <ConnectedAccounts account={account} wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Home")}
-        openPortfolio={() => changeView("Portfolio")} openTestWallet={() => setWalletOpen(true)}/>
+        openPortfolio={() => changeView("Portfolio")} openTestWallet={openWallet}/>
       : view === "Profile" && user ? <>
         <SocialHeader title={publicProfile.value ? "@" + publicProfile.value.handle : "Profile"} back={backSocial}/>
         {!validHandle(user) || publicProfile.error ? <p className="empty">Profile unavailable.</p>
@@ -678,6 +688,14 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
             <button type="button" className="primary-button" onClick={() => compose({ type: "Post" })}>Post</button>
           </div>
         </>}
+        {view === "Home" && tab === "Traders" && traders.length > 0 && <section className="trader-discovery" aria-labelledby="trader-discovery">
+          <h2 id="trader-discovery">Traders to follow</h2>
+          {traders.map((handle) => <div className="trader-discovery-row" key={handle}>
+            <button type="button" className="identity-link" onClick={() => openProfile("@" + handle)}><Avatar name={handle}/> @{handle}</button>
+            <button type="button" className="follow-profile" aria-pressed={following.includes("@" + handle)}
+              onClick={() => toggleFollow("@" + handle)}>{following.includes("@" + handle) ? "Following" : "Follow"}</button>
+          </div>)}
+        </section>}
         {view === "Home" && visibleTimeline.slice(0, tab === "For you" ? 8 : 80).map(postRow)}
         {view === "Home" && tab === "Traders" && !visibleTimeline.length && !timeline.loading && <p className="empty">No trader posts yet.</p>}
         {view === "Home" && tab !== "News" && timeline.error && <p className="notice" role="status">Trader posts couldn’t refresh. <button className="text-button" onClick={() => refreshSocial((value) => value + 1)}>Retry</button></p>}
@@ -730,24 +748,25 @@ export function Desk({ initialQuery, initialAccount }: { initialQuery: string; i
         <nav aria-label="Account menu">
           {nav.filter(({ name }) => ["Profile", "Bookmarks", "Portfolio", "Accounts"].includes(name)).map(({ name, icon: Icon }) =>
             <button type="button" key={name} onClick={() => changeView(name)}><Icon size={21}/> {name === "Accounts" && !account.profile ? "Sign in" : name}</button>)}
-          <button type="button" onClick={() => { profileDrawer.current?.close(); setWalletOpen(true); }}><Wallet size={21}/> Wallet</button>
+          <button type="button" onClick={() => { profileDrawer.current?.close(); openWallet(); }}><Wallet size={21}/> Wallet</button>
         </nav>
         <div className="account-themes" role="group" aria-label="Appearance">
           {themes.map((option) => <button type="button" key={option} aria-pressed={theme === option} onClick={() => setTheme(option)}>{option}</button>)}
         </div>
       </div>
     </dialog>
-    {composer && <Composer key={composer.market?.id ?? "new"}
+    {account.profile && composer && <Composer key={composer.market?.id ?? "new"}
       request={composer} author={account.profile?.handle} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={reviewPosition} reviewCopy={setCopyDraft}/>}
-    {showTradeChat && <dialog ref={agentDialog} className="trade-agent-dialog" aria-label="Ask Odds privately" onClose={() => setShowTradeChat(false)}>
+    {account.profile && showTradeChat && <dialog ref={agentDialog} className="trade-agent-dialog" aria-label="Ask Odds privately" onClose={() => setShowTradeChat(false)}>
       <div className="trade-agent-chat">
         <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewPosition} compact
           dismiss={() => agentDialog.current?.close()} reviewCopy={(draft) => { agentDialog.current?.close(); setCopyDraft(draft); }}/>
       </div>
     </dialog>}
-    {copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
+    {account.profile && copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
       onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
-    {walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
+    {account.profile && walletOpen && <WalletPanel close={() => setWalletOpen(false)}/>}
+    <AccountDialog open={authOpen && !account.profile} onClose={closeAuth} onSignedIn={(value) => { account.accept(value); closeAuth(); }} privyAppId={privyAppId}/>
   </div>;
 }
 

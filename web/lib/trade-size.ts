@@ -1,15 +1,17 @@
 import { openingCollateral } from "./position-protocol.ts";
 import type { PositionRequest } from "./position-protocol.ts";
-import { reviewDepth } from "./review.ts";
+import { reviewDepth, satisfiesEntryLimit } from "./review.ts";
 import type { MarketDetail } from "./types.ts";
 
-export function sizeForMargin(book: MarketDetail["book"], side: PositionRequest["side"], now: number, margin: bigint, scenario: boolean) {
+export function sizeForMargin(book: MarketDetail["book"], side: PositionRequest["side"], now: number, margin: bigint, scenario: boolean, limit?: number) {
   let low = 1, high = 100_000, size = 0;
   while (low <= high) {
     const candidate = Math.floor((low + high) / 2);
     const depth = reviewDepth(book, side, candidate, now);
     const entry = depth.status === "ready" ? Math.round(depth.average * 10_000) : 0;
-    if (entry > 0 && entry < 10_000 && openingCollateral(entry, side, candidate, scenario).trader <= margin) {
+    if (depth.status === "ready" && entry > 0 && entry < 10_000 &&
+        (limit === undefined || satisfiesEntryLimit(side, Math.round(depth.limit * 10_000), limit)) &&
+        openingCollateral(entry, side, candidate, scenario).trader <= margin) {
       size = candidate;
       low = candidate + 1;
     } else high = candidate - 1;

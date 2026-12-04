@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
-import { signInPath } from "../lib/account-model";
+import { emptyAccount } from "../lib/account-model";
+import { privyAppId } from "../lib/privy-config";
 import { readPageAccount } from "../lib/page-account";
 import { Desk } from "./desk";
 import { Landing } from "./landing";
@@ -13,6 +13,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     if (first) query.set(key, first);
   }
   const account = await readPageAccount();
-  if (!account || account === "unavailable") redirect(signInPath("/?" + query));
-  return <Desk initialQuery={query.toString()} initialAccount={account}/>;
+  return <Desk initialQuery={query.toString()} initialAccount={!account || account === "unavailable" ? emptyAccount : account}
+    initialAuthOpen={query.get("signin") === "1" && (!account || account === "unavailable")} privyAppId={privyAppId()}/>;
 }

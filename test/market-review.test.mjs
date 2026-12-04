@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reviewDepth, findVolumeRush, referenceMark, positionReference } from "../web/lib/review.ts";
-import { polyDetail } from "../web/lib/markets.ts";
+import { polyDetail, readChartHistory } from "../web/lib/markets.ts";
+import { pointAtOrBefore } from "../web/lib/market-history.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
 import { sizeForDollars, sizeForMargin } from "../web/lib/trade-size.ts";
 
@@ -12,6 +13,54 @@ const book = {
   bids: [{ price: 0.42, size: 45 }],
   asks: [{ price: 0.44, size: 10 }, { price: 0.47, size: 20 }],
 };
+
+test("market chart aligns separate Kalshi histories on the same time range", async (t) => {
+  const end = Math.floor(Date.now() / 60_000) * 60;
+  const called = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    const id = url.pathname.split("/").at(-2);
+    called.push(id);
+    assert.equal(url.searchParams.get("period_interval"), "1");
+    const values = id === "KXCHART-ONE" ? ["0.24", "0.28"] : ["0.65", "0.62"];
+    return Response.json({ candlesticks: [
+      { end_period_ts: end - 91300, price: { close_dollars: "0.19" } },
+      { end_period_ts: end - 60, price: { close_dollars: values[1] } },
+      { end_period_ts: end - 120, price: { close_dollars: values[0] } },
+    ] });
+  });
+  const history = await readChartHistory("Kalshi", ["KXCHART-ONE", "KXCHART-TWO"], "1D", false);
+  assert.deepEqual(called, ["KXCHART-ONE", "KXCHART-TWO"]);
+  assert.equal(history.cadence, 60);
+  assert.equal(history.end - history.start, 86400);
+  assert.deepEqual(history.lines.map((line) => line.points.map(({ price }) => price)), [[0.24, 0.28], [0.65, 0.62]]);
+  assert.equal(pointAtOrBefore(history.lines[1].points, end - 100, 60)?.price, 0.65);
+  assert.equal(pointAtOrBefore(history.lines[1].points, end - 150, 60), null);
+
+  const binary = await readChartHistory("Kalshi", ["KXCHART-ONE"], "1D", true);
+  assert.equal(binary.lines[1].basis, "implied");
+  assert.deepEqual(binary.lines[1].points.map(({ price }) => price), [0.76, 0.72]);
+});
+
+test("binary Polymarket chart requests real prices for both outcome tokens", async (t) => {
+  const id = "0x" + "3".repeat(64);
+  const end = Math.floor(Date.now() / 60_000) * 60;
+  const observedTokens = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "gamma-api.polymarket.com") {
+      assert.equal(url.searchParams.get("condition_ids"), id);
+      return Response.json([{ conditionId: id, outcomes: '["Yes","No"]', outcomePrices: '["0.56","0.44"]',
+        clobTokenIds: '["987654321","123456789"]' }]);
+    }
+    const token = url.searchParams.get("market");
+    observedTokens.push(token);
+    return Response.json({ history: [{ t: end - 120, p: token === "987654321" ? .55 : .46 }] });
+  });
+  const history = await readChartHistory("Polymarket", [id], "6H", true);
+  assert.deepEqual(observedTokens, ["987654321", "123456789"]);
+  assert.deepEqual(history.lines.map(({ basis, points }) => [basis, points[0].price]), [["observed", .55], ["observed", .46]]);
+});
 
 test("an upward price-exposure review walks the correct side of the reference book", () => {
   const review = reviewDepth(book, "up", 20, now);
@@ -47,6 +96,10 @@ test("the margin budget buys only as much size as live depth and collateral allo
   assert.equal(sizeForMargin(book, "down", now, 63_000n, false), 20);
   assert.equal(sizeForMargin(book, "up", now + 30_000, 50_500n, false), 0);
   assert.equal(sizeForMargin(book, "up", now, 100_000n, false), 30);
+  assert.equal(sizeForMargin(book, "up", now, 100_000n, false, 4400), 10);
+  assert.equal(sizeForMargin(book, "up", now, 100_000n, false, 4300), 0);
+  assert.equal(sizeForMargin(book, "down", now, 63_000n, false, 4300), 0);
+  assert.equal(sizeForMargin(book, "down", now, 63_000n, false, 4200), 20);
 });
 
 test("a venue amount is rounded down to whole shares at the entered limit", () => {

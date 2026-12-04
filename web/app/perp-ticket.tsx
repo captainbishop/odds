@@ -9,14 +9,17 @@ import type { EntryWatchReference } from "../lib/scenario";
 import { localPositionsEnabled, localScenariosEnabled } from "../lib/position-chain";
 import { formatSol, parseSol, walletNetwork } from "../lib/wallet-chain";
 import { openingCollateral, positionProtection } from "../lib/position-protocol";
-import { reviewDepth } from "../lib/review";
+import { reviewDepth, satisfiesEntryLimit } from "../lib/review";
 import { sizeForMargin } from "../lib/trade-size";
 import type { MarketDetail } from "../lib/types";
+import { marketKey } from "../lib/types";
+import { limitUnits } from "../lib/venue-orders";
 import { cents } from "./display";
 import { LocalPosition } from "./local-position";
 import { testSol } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
 import { VenueTicket } from "./venue-ticket";
+import { useLocal } from "./use-odds";
 
 const blocked = {
   size: "Enter 1 to 100,000 whole contracts.",
@@ -30,7 +33,7 @@ const sizes = [10, 50, 100, 500];
 const marginSizes = ["0.00001", "0.00005", "0.0001", "0.0005"];
 type OrderEstimate = { side: NonNullable<PositionDraft["side"]>; contracts: number; entry: number };
 
-export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, outcomeLabel, refreshBook, ask, onPostTrade }: {
+export function PerpTicket({ detail, book, now, draft, initialSide, initialContracts, outcomeLabel, refreshBook, ask, onPostTrade, signedIn, requireAccount }: {
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
@@ -39,8 +42,10 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   initialContracts?: number | null;
   outcomeLabel?: string;
   refreshBook: () => void;
-  ask?: (side: PositionDraft["side"], contracts: number | null, marginBudget?: string) => void;
+  ask?: (side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number) => void;
   onPostTrade?: (link: string) => void;
+  signedIn: boolean;
+  requireAccount: () => boolean;
 }) {
   const scenario = isScenarioMarket(detail.market);
   const funded = localPositionsEnabled && (!scenario || localScenariosEnabled);
@@ -51,13 +56,18 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const [sizing, setSizing] = useState<"margin" | "units">((draft?.contracts ?? initialContracts) ? "units" : "margin");
   const [review, setReview] = useState<OrderEstimate | null>(null);
   const [venueOrder, setVenueOrder] = useState(false);
+  const [orderType, setOrderType] = useState<"Market" | "Limit">("Market");
+  const [limitPrice, setLimitPrice] = useLocal("odds.limit-price." + marketKey(detail.market), "");
+  const limit = orderType === "Limit" ? limitUnits(limitPrice) : null;
   const budget = sizing === "margin" ? parseSol(size) : null;
   const contracts = sizing === "units" ? (/^\d{1,6}$/.test(size) ? Number(size) : 0)
-    : budget && side && now && book ? sizeForMargin(book, side, now, budget, scenario) : 0;
+    : budget && side && now && book ? sizeForMargin(book, side, now, budget, scenario, limit ?? undefined) : 0;
   const validSize = Number.isSafeInteger(contracts) && contracts >= 1 && contracts <= 100_000;
   const exposure = side && now && validSize ? reviewDepth(book, side, contracts, now) : null;
+  const metLimit = orderType === "Market" || (limit !== null && side !== null && exposure?.status === "ready" &&
+    satisfiesEntryLimit(side, Math.round(exposure.limit * 10_000), limit));
   const entry = exposure?.status === "ready" ? Math.round(exposure.average * 10_000) : null;
-  const terms = side && !detail.marketClosed && detail.rules && entry !== null && entry > 0 && entry < 10_000
+  const terms = side && metLimit && !detail.marketClosed && detail.rules && entry !== null && entry > 0 && entry < 10_000
     ? openingCollateral(entry, side, contracts, scenario) : null;
   const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts, id: detail.market.id, venue: detail.market.venue }) : null;
   const priceLoss = terms ? terms.trader - terms.closeFee + terms.protection : 0n;
@@ -72,7 +82,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
 
   const accountTabs = !scenario && <div className="perp-sizes venue-ticket-switch" role="group" aria-label="Trading account">
     <button type="button" aria-pressed={!venueOrder} onClick={() => setVenueOrder(false)}>Odds · Perp</button>
-    <button type="button" aria-pressed={venueOrder} onClick={() => setVenueOrder(true)}>{detail.market.venue}</button>
+    <button type="button" aria-pressed={venueOrder} onClick={() => { if (requireAccount()) setVenueOrder(true); }}>{detail.market.venue}</button>
   </div>;
   if (venueOrder) return <div className="perp-ticket venue-ticket-frame">
     {accountTabs}<VenueTicket detail={detail} direction={side}/>
@@ -83,6 +93,10 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     <div className="perp-heading"><h2>{scenario ? "Window trade" : "Open position"}</h2><span>{funded ? walletNetwork : "Preview"}</span></div>
     {outcomeLabel && <p className="fine perp-outcome"><strong>{outcomeLabel}</strong></p>}
 
+    {!scenario && <div className="perp-sizes venue-ticket-switch" role="group" aria-label="Order type">
+      {(["Market", "Limit"] as const).map((kind) => <button key={kind} type="button" aria-pressed={kind === orderType}
+        onClick={() => setOrderType(kind)}>{kind}</button>)}
+    </div>}
     {!scenario && <div className="perp-side" role="group" aria-label="Position direction">
       <button type="button" aria-pressed={side === "up"} onClick={() => setSide("up")}>
         <strong><ArrowUpRight size={17}/> Long</strong>
@@ -92,6 +106,11 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       </button>
     </div>}
 
+    {orderType === "Limit" && <label className="perp-input trade-limit">
+      <span>{side === "down" ? "Minimum entry price" : "Maximum entry price"}</span>
+      <span className="perp-quantity"><input type="text" inputMode="decimal" maxLength={5}
+        autoComplete="off" placeholder="0" value={limitPrice} onChange={(event) => setLimitPrice(event.target.value)}/><span>¢</span></span>
+    </label>}
     <div className="size-field">
       <div><label htmlFor={sizeId}>{sizing === "margin" ? "Margin budget" : "Size"}</label>
         <button type="button" className="text-button" onClick={() => {
@@ -117,6 +136,9 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     </dl>
     {detail.marketClosed ? <p className="perp-blocked" role="status">This market is closed.</p>
       : !detail.rules ? <p className="perp-blocked" role="status">Venue settlement rules are unavailable.</p>
+      : orderType === "Limit" && limit === null ? <p className="fine">Set the price you want to enter at or better.</p>
+      : orderType === "Limit" && size && !metLimit && (sizing === "units" || budget !== null)
+        ? <p className="perp-blocked" role="status">Waiting for live depth within your limit. Review and sign when it becomes available.</p>
       : size && !validSize ? <p className="perp-blocked" role="status">{sizing === "units" ? blocked.size
         : !budget ? "Enter a positive test SOL amount." : !book ? "Waiting for the order book." : "No fill fits this margin at current prices."}</p>
       : exposure && exposure.status !== "ready" ? <p className="perp-blocked" role="status">
@@ -145,14 +167,15 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <p className="fine">Venue prices are quoted in cents. Odds settles in test SOL. Move estimates exclude fees and protection.</p>
     </details>}
 
-    {funded ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} budget={budget} canQuote={Boolean(terms && detail.rulesVersion)} now={now}
-      entryWatch={entryWatch} onPostTrade={onPostTrade} onWatchDraft={(amount, watch) => { setSizing("units"); setSize(String(amount)); setEntryWatch(watch); }}/>
+    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} budget={budget} canQuote={Boolean(terms && detail.rulesVersion)} now={now}
+      entryLimit={limit ?? undefined} entryWatch={entryWatch} onPostTrade={onPostTrade} onWatchDraft={(amount, watch) => { setSizing("units"); setSize(String(amount)); setEntryWatch(watch); }}/>
+      : !signedIn ? <button className="primary-button perp-review" type="button" onClick={requireAccount}>Sign in to trade</button>
       : scenario ? <p className="fine">Funded scenario orders are unavailable in this preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
         if (side && entry !== null && terms) setReview({ side, contracts, entry });
       }}>Review order</button>}
     {review && !scenario && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
     {ask && <button className="text-button perp-ask" type="button"
-      onClick={() => ask(side, validSize ? contracts : null, budget === null ? undefined : formatSol(budget))}><Radio size={15}/> Ask Odds</button>}
+      onClick={() => ask(side, validSize ? contracts : null, budget === null ? undefined : formatSol(budget), limit ?? undefined)}><Radio size={15}/> Ask Odds</button>}
   </div>;
 }
 

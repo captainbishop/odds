@@ -18,9 +18,10 @@ import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position
 import { PositionReviewDialog } from "./position-review-dialog";
 import { ScenarioSuggestion } from "./scenario-suggestion";
 
-export function LocalPosition({ detail, book, side, contracts, budget, canQuote, now, entryWatch, onWatchDraft, onPostTrade }: {
+export function LocalPosition({ detail, book, side, contracts, budget, canQuote, now, entryLimit, entryWatch, onWatchDraft, onPostTrade }: {
   detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
   budget: bigint | null; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
+  entryLimit?: number;
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
   onPostTrade?: (link: string) => void;
 }) {
@@ -33,7 +34,8 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   const positionsHeading = useId();
   const [allowExit, setAllowExit] = useState(false);
   const [thesis, setThesis] = useState("");
-  const [quote, setQuote] = useState<PositionQuote | null>(null);
+  const [review, setReview] = useState<{ quote: PositionQuote; entryLimit?: number } | null>(null);
+  const quote = review?.entryLimit === entryLimit ? review?.quote : undefined;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -73,17 +75,17 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
       const signer = await localTrader();
       if (!signer) throw new Error("Create a test wallet from Wallet to continue.");
       const next = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
-        trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch });
+        trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch, entryLimit });
       if (!watch && budget !== null && openingCollateral(next.terms.entry, side, amount, scenario).trader > budget) {
-        setQuote(null);
+        setReview(null);
         throw new Error("The price moved above your margin budget. Review the new price.");
       }
-      setQuote(next);
+      setReview({ quote: next, entryLimit });
     });
   }
 
   function dismiss() {
-    setQuote(null);
+    setReview(null);
     setAllowExit(false);
     setThesis("");
     setError("");
@@ -120,6 +122,7 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
       <dl className="ticket perp-breakdown" aria-label="Test position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
+        {entryLimit !== undefined && <div><dt>{side === "down" ? "Minimum entry" : "Maximum entry"}</dt><dd>{cents(entryLimit / 10_000)}</dd></div>}
         <div><dt>Margin + close fee</dt><dd>{sol(amounts.trader)}</dd></div>
         <div><dt>Network fee + account rent</dt><dd>{sol(BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
         <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>

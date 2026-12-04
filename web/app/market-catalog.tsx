@@ -13,7 +13,7 @@ import { LoadingMark } from "./loading-mark";
 export type MarketFilters = { query: string; category: string; venue: Venue | "All"; watching: boolean };
 export const defaultMarketFilters: MarketFilters = { query: "", category: "All", venue: "All", watching: false };
 type Side = "up" | "down";
-const marketsPerPage = 16;
+const marketsPerPage = 12;
 
 const categoryIcons = { Crypto: Bitcoin, Economics: CircleDollarSign, Politics: Landmark,
   Sports: Trophy, Science: FlaskConical, Weather: CloudSun };

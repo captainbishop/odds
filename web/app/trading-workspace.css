@@ -43,7 +43,7 @@
   font-variant-numeric: tabular-nums;
 }
 .workspace-option span { overflow-wrap: anywhere; }
-.workspace-option[aria-pressed="true"] { background: var(--blue-soft); color: var(--link); }
+.workspace-option[aria-pressed="true"] { background: var(--accent-soft); color: var(--link); }
 .workspace-option:focus-visible { outline-offset: -2px; }
 .workspace-board .terminal-chart { min-height: 190px; padding: 15px 17px; }
 .workspace-board .terminal-chart h2 { font-size: 13px; }

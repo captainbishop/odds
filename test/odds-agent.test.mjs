@@ -104,6 +104,15 @@ test("a private ticket question prices the current direction and shows exposure 
     { side: "up", contracts: null }).points.join(" "), /enter a test SOL amount/);
 });
 
+test("the Agent grounds a limit order in the user's limit and the worst fill", () => {
+  const answer = answerOdds("Can my limit order fill?", detail, null, now, {
+    side: "down", contracts: 20, marginBudget: "0.0001", entryLimit: 4600,
+  }).points.join(" ");
+  assert.match(answer, /minimum entry is 46¢/);
+  assert.match(answer, /reaches 45¢.*outside your entry limit/);
+  assert.doesNotMatch(answer, /would enter near/);
+});
+
 test("the headline lookup uses the named subject and puts related contracts ahead of name-only matches", () => {
   const headline = "Obama and Clinton lead tributes after billionaire investor Warren Buffett dies aged 96";
   const query = marketLookupQuery("@odds is there a market for this?", headline);

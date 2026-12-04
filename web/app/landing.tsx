@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesCombined, Copy, GitBranch, NotebookPen, Radio, ShieldCheck, Wallet, Zap } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChartNoAxesCombined, Copy, GitBranch, NotebookPen, Radio, ShieldCheck, Wallet, Zap } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { LandingMarkets } from "./landing-markets";
@@ -48,34 +48,23 @@ function TradeReceipt() {
 export function Landing() {
   return <div className="landing">
     <a className="skip-link" href="#landing-main">Skip to content</a>
+    <header className="landing-header">
+      <div className="landing-wrap landing-nav">
+        <Brand/>
+        <nav aria-label="Primary">
+          <a href="#landing-main" aria-current="page">Markets</a>
+          <Link href={home}>Feed</Link>
+          <Link href={agent}>Odds Agent</Link>
+        </nav>
+        <Link className="landing-signin" href="/sign-in">Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
+      </div>
+    </header>
     <div className="landing-sky">
       <div className="landing-starfield" aria-hidden="true">
         <i/><i/><i/><i/><i/><i/><i/>
       </div>
-      <header className="landing-header">
-        <div className="landing-wrap landing-nav">
-          <Brand/>
-          <nav aria-label="Primary">
-            <Link href={markets}>Markets</Link>
-            <Link href={home}>Feed</Link>
-            <Link href={agent}>Odds Agent</Link>
-          </nav>
-          <Link className="landing-signin" href="/sign-in">Sign in <ArrowUpRight size={16} aria-hidden="true"/></Link>
-        </div>
-      </header>
       <main id="landing-main" className="landing-wrap">
-        <section className="landing-hero" aria-labelledby="landing-title">
-          <div className="landing-lead">
-            <h1 id="landing-title">When news moves,{" "}<br/><span>trade the odds.</span></h1>
-            <p>Follow the story, trade prediction markets, and ask Odds Agent what could change your position.</p>
-            <div className="landing-actions">
-              <Link className="landing-primary" href={markets}>Explore markets <ArrowRight size={18} aria-hidden="true"/></Link>
-              <Link className="landing-secondary" href={home}>Open the feed</Link>
-            </div>
-            <a className="landing-overview-link" href="#how-odds-works">How Odds works <ArrowDown size={15} aria-hidden="true"/></a>
-          </div>
-          <LandingMarkets/>
-        </section>
+        <LandingMarkets/>
       </main>
     </div>
 
@@ -95,7 +84,7 @@ export function Landing() {
       <section className="landing-venues" aria-labelledby="landing-venues-title">
         <div>
           <h2 id="landing-venues-title">Your accounts, together.</h2>
-          <p>Sign in to Odds with a wallet or passkey. Connect Kalshi or Polymarket to place orders in Odds and see your positions and activity in Portfolio.</p>
+          <p>Connect Kalshi or Polymarket to place orders in Odds and see your positions and activity in Portfolio.</p>
           <div className="landing-connections" aria-label="Account options">
             <Link href={accounts}><Image src="/venues/kalshi.png" width={22} height={22} alt=""/> Kalshi</Link>
             <Link href={accounts}><Image src="/venues/polymarket.svg" width={22} height={22} alt=""/> Polymarket</Link>

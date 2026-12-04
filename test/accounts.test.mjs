@@ -65,6 +65,44 @@ async function signIn(signer) {
   return { ...attempt, cookie: session.split(";", 1)[0], profile: (await response.json()).profile };
 }
 
+test("Privy email sign-in verifies application and issuer, then uses an Odds session", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-privy-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const appId = "odds-test-privy-app";
+  configure(context, {
+    ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin,
+    ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "",
+    PRIVY_APP_ID: appId, PRIVY_VERIFICATION_KEY: publicKey.export({ type: "spki", format: "pem" }),
+  });
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { sub: "did:privy:verified-user-1", iss: "privy.io", aud: appId, iat: now, exp: now + 600, sid: "private-session" };
+  function jwt(overrides = {}) {
+    const message = encode({ alg: "ES256", typ: "JWT" }) + "." + encode({ ...claims, ...overrides });
+    const signature = sign("sha256", Buffer.from(message), { key: privateKey, dsaEncoding: "ieee-p1363" });
+    return message + "." + signature.toString("base64url");
+  }
+  const finish = (accessToken, cookies) => POST(request({ action: "privy-finish", accessToken }, cookies));
+  for (const accessToken of [jwt({ aud: "separate-app" }), jwt({ iss: "separate.example" }), jwt({ exp: now - 10 }),
+    jwt({ sub: "a@user.example" }), jwt().split(".").slice(0, 2).join(".") + ".unverified"]) {
+    const rejected = await finish(accessToken);
+    assert.equal(rejected.status, 401);
+    assert.equal(rejected.headers.getSetCookie().length, 0);
+  }
+  const signed = await finish(jwt());
+  assert.equal(signed.status, 200);
+  const session = signed.headers.getSetCookie().find((value) => value.startsWith("__Host-odds-profile-session="));
+  assert.match(session, /; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
+  const cookie = session.split(";", 1)[0];
+  const { profile } = await signed.json();
+  assert.deepEqual((await (await GET(request(undefined, cookie))).json()).profile, profile);
+  assert.deepEqual((await (await finish(jwt())).json()).profile, profile);
+  const different = jwt({ sub: "did:privy:verified-user-2" });
+  assert.equal((await finish(different, cookie)).status, 409);
+  assert.notEqual((await (await finish(different)).json()).profile.id, profile.id);
+});
+
 test("wallet sign-in is single use, stable across sessions and isolates profile data", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-profile-test-"));
   context.after(() => rmSync(join(directory, "accounts.sqlite"), { force: true }));

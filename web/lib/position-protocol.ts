@@ -29,7 +29,7 @@ export type PositionTerms = PositionRequest & {
   blockhash: string; lastValidBlockHeight: string;
 };
 
-export type PositionQuoteRequest = PositionRequest & { thesis?: string; entryWatch?: EntryWatchReference };
+export type PositionQuoteRequest = PositionRequest & { thesis?: string; entryWatch?: EntryWatchReference; entryLimit?: number };
 
 export type PositionQuote = {
   terms: PositionTerms; vault: Address; genesis: string; rent: string; networkFee: string; wire: string;
