@@ -20,7 +20,7 @@ Reply to a headline with `@Odds is there a market for this?` to look for open co
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
-For an attached market, Odds can report price history, quote the venue rules and check exposure against fresh order-book depth. `@Odds open a short for 100 contracts` prepares a private draft with the requested direction and size. Choose the account in the ticket and review the order before submitting it.
+For an attached market, Qwen reads the question and recent private turns before Odds checks venue rules, price history and fresh depth. `@Odds open a short for 100 contracts` prepares a private draft with the requested direction and size. Choose the account in the ticket and review the order before submitting it.
 
 ## Protected positions on Localnet
 

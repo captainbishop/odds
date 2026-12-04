@@ -272,7 +272,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [copyDraft, setCopyDraft] = useState<CopyDraft | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const polyAccount = usePolyAccount();
-  const privateChat = useAgentChat(polyAccount?.address ?? polyWallet);
+  const privateChat = useAgentChat(polyAccount?.address ?? polyWallet, account.profile?.id);
   const agentDialog = useRef<HTMLDialogElement>(null);
   const [showTradeChat, setShowTradeChat] = useState(false);
   useEffect(() => {
@@ -431,7 +431,13 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   }
   function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number) {
     if (!requireAccount()) return;
-    privateChat.start({ market: marketRef(item), trade: side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget, entryLimit } });
+    const trade = side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget, entryLimit };
+    const matchingChat = privateChat.history.find(({ context, turns }) => turns.length > 0 && !context.story &&
+      context.market?.venue === item.venue && context.market.id === item.id &&
+      context.trade?.side === trade?.side && context.trade?.contracts === trade?.contracts &&
+      context.trade?.marginBudget === trade?.marginBudget && context.trade?.entryLimit === trade?.entryLimit);
+    if (matchingChat) privateChat.open(matchingChat.id);
+    else privateChat.start({ market: marketRef(item), trade });
     setShowTradeChat(true);
   }
   function postTrade(link: string) {

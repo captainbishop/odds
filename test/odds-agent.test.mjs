@@ -3,11 +3,107 @@ import assert from "node:assert/strict";
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../web/lib/odds-agent.ts";
 import { marketLookupPrompt, marketLookupQuery, rankMarkets, wantsMarketLookup } from "../web/lib/market-discovery.ts";
 import { validateDraft } from "../web/lib/community.ts";
-import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, protectionFacts } from "../web/lib/agent-explanation.ts";
+import { compareStoryMarkets, composeAgentAnswer, connectionFacts, protectionFacts } from "../web/lib/agent-explanation.ts";
 import { askQwen } from "../web/lib/agent-model.ts";
 import { readStoryAnalysis, storyAnalysisReply } from "../web/lib/story-thesis.ts";
+import { POST as askAgent } from "../web/app/api/agent/route.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
+
+const ask = (input) => askAgent(new Request("https://odds.example/api/agent", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+}));
+
+test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", async (t) => {
+  const before = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (before === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = before; });
+  const upstream = t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url.hostname, "api.groq.com");
+    return Response.json({ error: "Unavailable" }, { status: 503 });
+  });
+  for (const input of [{ mode: "private", prompt: "What can you help me with?" },
+    { prompt: "@Odds is anyone pricing this?", story: "https://example.org/story" },
+    { mode: "private", prompt: "What’s the worst of it?", market: { venue: "Kalshi", id: "KXTEST" } },
+    { mode: "private", prompt: "Find a window trade" },
+    { mode: "private", prompt: "What moved the positions I own?" },
+    { prompt: "@Odds prepare a trade", intentOnly: true }]) {
+    const response = await ask(input);
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /Qwen.*unavailable/i);
+  }
+  assert.equal(upstream.mock.callCount(), 6);
+});
+
+test("a trade decision follow-up builds on the prior Qwen reply and uses current evidence", async (t) => {
+  const before = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (before === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = before; });
+  const market = { venue: "Kalshi", id: "KXNBAGAME-26DEC04PHIATL-PHI" };
+  const tradeContext = { side: "up", contracts: 1, marginBudget: "0.00001" };
+  const firstQuestion = "what do you think about this option";
+  const followUp = "do I proceed with the bet on yes or no";
+  const firstAnswer = "Philadelphia winning is the outcome behind your Long Yes ticket. The market's move alone gives you no edge.";
+  const followUpAnswer = "I’d hold off on both sides. Check the official lineup before deciding whether Philadelphia has a better chance than the price implies.";
+  const requests = [];
+  let stance = "hold";
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === "api.groq.com") {
+      const request = JSON.parse(options.body);
+      const system = request.messages[0].content;
+      const message = JSON.parse(request.messages[1].content);
+      requests.push(message);
+      const output = message.prompt
+        ? { kind: "analysis", focus: message.prompt === followUp && system.includes('"focus":"decision"') ? "decision" : "assessment", side: null, contracts: null }
+        : message.question === followUp ? { answer: followUpAnswer, factIds: [1], stance } : { answer: firstAnswer, factIds: [1] };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(output) } }] });
+    }
+    assert.equal(url.hostname, "api.elections.kalshi.com");
+    if (url.pathname.endsWith("/orderbook")) return Response.json({ orderbook_fp: {
+      yes_dollars: [["0.51", "15"]], no_dollars: [["0.48", "20"]],
+    } });
+    if (url.pathname.endsWith("/candlesticks")) {
+      const hour = Math.floor(Date.now() / 3_600_000) * 3600;
+      return Response.json({ candlesticks: [
+        { end_period_ts: hour - 3600, price: { close_dollars: "0.54" } },
+        { end_period_ts: hour, price: { close_dollars: "0.52" } },
+      ] });
+    }
+    if (url.pathname.endsWith("/series/KXNBAGAME")) return Response.json({ series: {
+      settlement_sources: [{ name: "Official result", url: "https://example.org/result" }],
+    } });
+    assert.ok(url.pathname.endsWith("/markets/" + market.id));
+    return Response.json({ market: { ticker: market.id, event_ticker: "KXNBAGAME-26DEC04PHIATL",
+      status: "active", title: "Philadelphia wins", last_price_dollars: "0.52",
+      close_time: new Date(Date.now() + 3_600_000).toISOString(), rules_primary: "Resolves Yes if Philadelphia wins the game." } });
+  });
+  const attachedTrade = { mode: "private", market, tradeContext };
+  const first = await ask({ ...attachedTrade, prompt: firstQuestion });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).answer, firstAnswer);
+  const history = [{ question: firstQuestion, answer: firstAnswer }];
+  const second = await ask({ ...attachedTrade, prompt: followUp, history });
+  assert.equal(second.status, 200);
+  const reply = await second.json();
+  assert.equal(reply.answer, followUpAnswer);
+  assert.equal(reply.explanationEngine, "qwen");
+  assert.equal(reply.tradeIntent, undefined);
+  assert.equal(reply.evidence[1].label, "Official result");
+  assert.deepEqual(requests[2].history, history);
+  assert.deepEqual(requests[3].conversation, history);
+  assert.equal(requests[3].decision, "hold");
+  const facts = ({ facts }) => facts.map(({ text }) => text).join(" ");
+  assert.match(facts(requests[1]), /fell from 54¢ to 52¢/);
+  assert.match(facts(requests[3]), /Long Yes would enter near 52¢/);
+  assert.match(facts(requests[3]), /margin at risk/);
+  assert.match(facts(requests[3]), /Resolves Yes if Philadelphia wins/);
+  assert.doesNotMatch(facts(requests[3]), /venue history|volume spike/);
+
+  stance = "yes";
+  const unsupported = await ask({ ...attachedTrade, prompt: followUp, history });
+  assert.equal(unsupported.status, 503);
+});
 
 test("a natural-language story question uses the model's take and retains the publisher source", async (t) => {
   const original = process.env.ODDS_QWEN_URL;
@@ -162,31 +258,29 @@ test("forecast and self-reported bet require an exact market with rules", () => 
   assert.equal(validateDraft({ type: "Bet", body: "", attachment: { market, rulesVersion: "verified", side: "no", entry: 57.5 } }), null);
 });
 
-test("Qwen orders only verified evidence and invalid model output falls back", async (t) => {
+test("Qwen writes the answer and must cite supplied evidence", async (t) => {
   const original = process.env.ODDS_QWEN_URL;
   process.env.ODDS_QWEN_URL = "http://127.0.0.1:3180/v1/chat/completions";
   t.after(() => { if (original === undefined) delete process.env.ODDS_QWEN_URL; else process.env.ODDS_QWEN_URL = original; });
-  let content = '["coverage","margin"]';
+  const answer = "Your margin absorbs the first loss. The funded deposit covers the rest up to the amount in the vault.";
+  let content = JSON.stringify({ answer, factIds: [1, 2] });
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(url.hostname, "127.0.0.1");
     const payload = JSON.parse(request.body);
-    assert.deepEqual(JSON.parse(payload.messages[1].content), { topic: "funded protection", facts: protectionFacts });
+    assert.deepEqual(JSON.parse(payload.messages[1].content), {
+      question: "What does protection cover?", conversation: [],
+      facts: protectionFacts.map(({ text }, index) => ({ id: index + 1, text })),
+    });
     return Response.json({ choices: [{ message: { content } }] });
   });
   const reply = { title: "Protection", points: [], evidence: [] };
-  const selected = await explainWithQwen(reply, "funded protection", protectionFacts, 5000);
-  assert.equal(selected.explanationEngine, "qwen");
-  assert.equal(selected.points[0], protectionFacts[1].text);
-  assert.deepEqual(new Set(selected.points), new Set(protectionFacts.map(({ text }) => text)));
-  content = '["coverage","guaranteed returns"]';
-  const rejected = await explainWithQwen(reply, "funded protection", protectionFacts, 5000);
-  assert.deepEqual(rejected, { ...reply, points: protectionFacts.map(({ text }) => text) });
+  const compose = () => composeAgentAnswer(reply, "What does protection cover?", protectionFacts.map(({ text }) => text), [], 5000);
+  assert.deepEqual(await compose(), { ...reply, answer, explanationEngine: "qwen" });
+  content = JSON.stringify({ answer: "Guaranteed returns", factIds: [5] });
+  assert.equal(await compose(), null);
 });
 
-test("headline and protection explanations have separate evidence", () => {
-  assert.equal(explanationQuestion("Why does this headline match a market?"), "market connection");
-  assert.equal(explanationQuestion("What does funded protection cover?"), "funded protection");
-  assert.equal(explanationQuestion("Find markets for this headline"), null);
+test("headline comparisons include the shared subject and exact resolution rule", () => {
   const facts = connectionFacts({ source: "Decrypt", title: "Why GTA 6's Unofficial PC Ports Only Run Well" },
     { ...market, title: "Will the PC version of GTA 6 be released?", rule: "Only an official Rockstar Games PC release qualifies." });
   assert.match(facts.find(({ id }) => id === "subject").text, /GTA 6/);

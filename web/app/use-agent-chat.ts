@@ -3,14 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MarketRef } from "../lib/community";
 import { isScenarioMarket } from "../lib/scenario";
-import { wantsMarketLookup } from "../lib/market-discovery";
 import type { AgentReply } from "../lib/odds-agent";
 import type { TradeContext } from "../lib/odds-agent";
-import { positionIntent } from "../lib/position-intent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
-import { useLocal } from "./use-odds";
-import { compareHeadlineToPortfolio, portfolioQuestion } from "../lib/portfolio-agent";
+import { compareHeadlineToPortfolio } from "../lib/portfolio-agent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 
@@ -21,8 +18,11 @@ type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatRe
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
 const emptyHistory: Conversation[] = [];
 
-export function useAgentChat(polyWallet: string) {
-  const [history, setHistory] = useLocal("odds.agent.chats", emptyHistory);
+export function useAgentChat(polyWallet: string, profileId?: string) {
+  const key = profileId ? "odds.agent.chats." + profileId : null;
+  const [saved, setSaved] = useState<{ key: string; history: Conversation[] } | null>(null);
+  const history = saved?.key === key ? saved.history : emptyHistory;
+  const scope = useRef<{ key: string; requests: AbortController } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pending, setPending] = useState<string[]>([]);
   const [portfolioReplies, setPortfolioReplies] = useState<Record<string, AgentReply>>({});
@@ -32,13 +32,43 @@ export function useAgentChat(polyWallet: string) {
     ? { ...turn, reply: { kind: "answer" as const, value: portfolioReplies[turn.id] } } : turn) }, [thread, portfolioReplies]);
 
   useEffect(() => {
+    if (!key) {
+      setSaved(null);
+      return;
+    }
+    const requests = new AbortController();
+    scope.current = { key, requests };
+    let conversations = emptyHistory;
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (Array.isArray(value)) conversations = value;
+    } catch { /* Chat can still work without browser storage. */ }
+    setSaved({ key, history: conversations });
+    return () => {
+      requests.abort();
+      scope.current = null;
+    };
+  }, [key]);
+
+  useEffect(() => {
+    if (!key || saved?.key !== key) return;
+    try { localStorage.setItem(key, JSON.stringify(saved.history)); }
+    catch { /* Chat can still work without browser storage. */ }
+  }, [key, saved]);
+
+  function setHistory(update: (items: Conversation[]) => Conversation[]) {
+    setSaved(value => value?.key === key && value ? { ...value, history: update(value.history) } : value);
+  }
+
+  useEffect(() => {
     function removeOldReplies() { portfolioRevision.current++; setPortfolioReplies({}); }
     removeOldReplies();
     window.addEventListener("odds-kalshi-connection-changed", removeOldReplies);
     return () => window.removeEventListener("odds-kalshi-connection-changed", removeOldReplies);
-  }, [polyWallet]);
+  }, [key, polyWallet]);
 
   function start(context: ChatContext = {}, seed?: string) {
+    if (!key || scope.current?.key !== key) return;
     const id = crypto.randomUUID();
     const turns: ChatTurn[] = seed ? [{ id: crypto.randomUUID(), text: seed, context }] : [];
     setHistory((items) => [{ id, context, turns }, ...items.filter((item) => item.turns.length)]);
@@ -55,90 +85,86 @@ export function useAgentChat(polyWallet: string) {
   }
 
   async function reply(chatId: string, turn: ChatTurn) {
+    const requests = scope.current?.key === key ? scope.current?.requests : undefined;
+    if (!requests || requests.signal.aborted) return;
     function update(change: Pick<ChatTurn, "reply" | "error">) {
       setHistory((items) => items.map((item) => item.id === chatId
         ? { ...item, turns: item.turns.map((entry) => entry.id === turn.id ? { ...entry, ...change } : entry) } : item));
     }
 
-    const intent = positionIntent("@Odds " + turn.text);
     const sharedFill = parseCopyToken(turn.text);
-
-    if (/\b(?:trade|find|build|price)\s+(?:a|this|the)\s+(?:scenario|window trade)\b/i.test(turn.text)) {
-      const market = turn.context.market;
-      if (market?.venue !== "Polymarket") {
-        update({ reply: { kind: "message", value: "Attach a Polymarket deadline market to check for a window trade." } });
-        return;
-      }
-      if (isScenarioMarket(market)) {
-        update({ reply: { kind: "scenario", value: market } });
-        return;
-      }
-      setPending(items => [...items, turn.id]);
-      try {
-        const query = new URLSearchParams({ id: market.id, size: "1" });
-        const response = await fetch("/api/scenario-suggestion?" + query, { signal: AbortSignal.timeout(20_000) });
-        if (!response.ok) throw new Error();
-        const offer = await response.json() as { id: string; title: string } | null;
-        update({ reply: offer ? { kind: "scenario", value: offer } : { kind: "message",
-          value: "I couldn’t verify an earlier deadline with matching rules and current depth for this market." } });
-      } catch {
-        update({ error: "The window check is temporarily unavailable." });
-      } finally {
-        setPending(items => items.filter(id => id !== turn.id));
-      }
-      return;
-    }
     setPending((items) => [...items, turn.id]);
     update({ error: undefined });
     const currentPortfolio = portfolioRevision.current;
     const previousTurns = history.find(({ id }) => id === chatId)?.turns ?? [];
     const index = previousTurns.findIndex(({ id }) => id === turn.id);
     const recent = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse();
-    const previousTurn = recent.find(({ context, text, reply }) =>
+    const related = recent.filter(({ context }) =>
       context.story?.url === turn.context.story?.url && context.market?.id === turn.context.market?.id &&
-      context.market?.venue === turn.context.market?.venue && (wantsMarketLookup(text) || (reply?.kind === "answer" && reply.value.marketLookup)));
+      context.market?.venue === turn.context.market?.venue);
+    const previousTurn = related.find(({ reply }) => reply?.kind === "answer" && reply.value.marketLookup);
     const previousQuery = previousTurn?.reply?.kind === "answer" ? previousTurn.reply.value.marketLookup?.query : undefined;
-    const previousLookup = previousQuery ? "Find markets for " + previousQuery : previousTurn?.text;
+    const previousLookup = previousQuery;
     const recentFills = [...new Set(recent.flatMap(({ text }) => {
       const fill = parseCopyToken(text);
       return fill ? [fill.token] : [];
     }))];
     const token = sharedFill?.token ?? (recentFills.length === 1 ? recentFills[0] : "");
     try {
-      if (portfolioQuestion.test(turn.text) && !turn.context.trade) {
-        const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story);
-        if (currentPortfolio === portfolioRevision.current) setPortfolioReplies((items) => ({ ...items, [turn.id]: answer }));
-        return;
-      }
       const response = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
           tradeContext: turn.context.trade,
-          headline: turn.context.story?.title, previousLookup, routeTrade: true, sharedFill: Boolean(token), previousUser: recent[0]?.text,
+          headline: turn.context.story?.title, previousLookup, sharedFill: Boolean(token),
+          history: related.slice(0, 3).reverse().map(({ text, reply }) => ({ question: text,
+            answer: reply?.kind === "answer" ? (reply.value.answer ?? reply.value.points.join(" ")).slice(0, 630) : undefined })),
         }),
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.any([requests.signal, AbortSignal.timeout(20_000)]),
       });
       const payload = await response.json();
+      if (requests.signal.aborted) return;
       if (!response.ok) {
         update({ error: typeof payload?.error === "string" ? payload.error : "Odds couldn’t answer right now." });
         return;
       }
-      const { tradeIntent } = payload as AgentReply;
+      const { tradeIntent, clientAction } = payload as AgentReply;
+      if (clientAction === "portfolio") {
+        const answer = await compareHeadlineToPortfolio(polyWallet, turn.context.story);
+        if (currentPortfolio === portfolioRevision.current) setPortfolioReplies((items) => ({ ...items, [turn.id]: answer }));
+        return;
+      }
+      if (clientAction === "scenario") {
+        const market = turn.context.market;
+        if (market?.venue !== "Polymarket") {
+          update({ reply: { kind: "message", value: "Attach a Polymarket deadline market to check for a window trade." } });
+        } else if (isScenarioMarket(market)) {
+          update({ reply: { kind: "scenario", value: market } });
+        } else {
+          const query = new URLSearchParams({ id: market.id, size: "1" });
+          const result = await fetch("/api/scenario-suggestion?" + query, { signal: AbortSignal.any([requests.signal, AbortSignal.timeout(15_000)]) });
+          if (!result.ok) {
+            update({ error: "The window check is temporarily unavailable." });
+          } else {
+            const offer = await result.json() as { id: string; title: string } | null;
+            update({ reply: offer ? { kind: "scenario", value: offer } : { kind: "message",
+              value: "I couldn’t verify an earlier deadline with matching rules and current depth for this market." } });
+          }
+        }
+        return;
+      }
       if (tradeIntent?.kind === "copy") {
         update({ reply: { kind: "copy", value: { token, budget: tradeIntent.budget, drift: tradeIntent.drift }, interpreted: true } });
       } else if (tradeIntent?.kind === "draft") {
         const market = turn.context.market;
         update({ reply: market ? { kind: "draft", value: { market, side: tradeIntent.side, contracts: tradeIntent.contracts } }
           : { kind: "message", value: "Choose the exact market you want to trade, then ask me to prepare the order again." } });
-      } else if (sharedFill || (intent?.kind === "copy" && response.headers.get("X-Odds-Trade-Intent") === "unavailable")) {
-        update({ reply: { kind: "copy", value: { token: sharedFill?.token ?? "" } } });
       } else {
         update({ reply: { kind: "answer", value: payload as AgentReply }, error: undefined });
       }
     } catch {
-      update({ error: "Odds couldn’t answer right now." });
+      if (!requests.signal.aborted) update({ error: "Odds couldn’t answer right now." });
     } finally {
       setPending((items) => items.filter((id) => id !== turn.id));
     }
@@ -146,7 +172,7 @@ export function useAgentChat(polyWallet: string) {
 
   function send(text: string) {
     const question = text.trim();
-    if (!question || question.length > 500 || active?.turns.some((turn) => pending.includes(turn.id))) return false;
+    if (!key || scope.current?.key !== key || !question || question.length > 500 || active?.turns.some((turn) => pending.includes(turn.id))) return false;
     const chatId = active?.id ?? crypto.randomUUID();
     const context = active?.context ?? {};
     const turn: ChatTurn = { id: crypto.randomUUID(), text: question, context };

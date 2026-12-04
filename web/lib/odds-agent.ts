@@ -2,7 +2,7 @@ import { findVolumeRush, reviewDepth, satisfiesEntryLimit } from "./review.ts";
 import type { MarketBrief, MarketDetail, Story } from "./types.ts";
 import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 import type { QwenProvider } from "./agent-model.ts";
-import type { AgentTradeIntent } from "./agent-trade-intent.ts";
+import type { AgentTradeIntent, MarketFocus } from "./agent-trade-intent.ts";
 import { openingCollateral, positionProtection } from "./position-protocol.ts";
 import { isScenarioMarket } from "./scenario.ts";
 import { formatSol, parseSol } from "./wallet-chain.ts";
@@ -12,6 +12,7 @@ export type TradeContext = { side: "up" | "down" | null; contracts: number | nul
 export type AgentReply = {
   title: string;
   points: string[];
+  answer?: string;
   evidence: { label: string; url: string }[];
   markets?: MarketMatch[];
   marketLookup?: { query: string; interpretedBy?: "qwen" };
@@ -20,6 +21,7 @@ export type AgentReply = {
   storyAnalysis?: "qwen" | "unavailable" | "insufficient";
   storyAnalysisProvider?: QwenProvider;
   tradeIntent?: AgentTradeIntent;
+  clientAction?: "portfolio" | "scenario";
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);
 
@@ -41,7 +43,8 @@ export function answerMarketLookup(result: DiscoveryResult, story: Story | null)
   };
 }
 
-export function answerOdds(prompt: string, detail: MarketDetail | null, story: Story | null, now: number, trade?: TradeContext): AgentReply {
+export function answerOdds(prompt: string, detail: MarketDetail | null, story: Story | null, now: number, trade?: TradeContext,
+  interpreted?: { focus: MarketFocus; side: "up" | "down" | null; contracts: number | null }): AgentReply {
   const evidence = story ? [{ label: story.source + " · Original story", url: story.url }] : [];
   if (!detail) {
     return story ? { title: "What I can check", points: [
@@ -55,21 +58,32 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
   evidence.push({ label: "Market on Odds", url: "/?" + new URLSearchParams({ view: "markets", venue: market.venue, market: market.id }) },
     ...resolutionSources.filter(({ url }) => url !== market.url).map(({ name, url }) => ({ label: name, url })));
   const points: string[] = [];
-  const query = prompt.replace(/@odds(?:agent)?\b/gi, "").trim();
-  if (/\b(?:market order|limit order|entry limit|order type|slippage)\b/i.test(query)) {
-    points.push("Market takes a fresh quote from visible depth. Limit keeps your maximum long entry or minimum short entry, and offers a quote only when the entire selected size fits. Odds requires a signature on the resulting quote.");
+  const decision = interpreted?.focus === "decision";
+  if (interpreted?.focus === "assessment") {
+    points.push(`This contract tracks “${market.title}” on ${market.venue}. Its referenced outcome is ${market.outcome}.`);
+    points.push("Live reference prices and recent price movement show what is being priced. They do not establish the chance of an outcome independently or demonstrate an edge.");
   }
-  if (/\b(?:stop[- ]loss|take[- ]profit|tp\/sl|stop market|stop limit|reduce[- ]only)\b/i.test(query)) {
+  if (decision) {
+    points.push("Current venue prices and depth describe the cost of exposure. They do not establish an independent probability or an advantage for either side.");
+    if (!trade && detail.marketClosed) points.push("This market is closed.");
+    else if (!trade && market.price !== null) points.push(`${market.venue} lists ${market.outcome} at ${cents(market.price)}. This reference price is not a fill quote.`);
+  }
+  const query = prompt.replace(/@odds(?:agent)?\b/gi, "").trim();
+  if (interpreted ? interpreted.focus === "entry" : /\b(?:market order|limit order|entry limit|order type|slippage)\b/i.test(query)) {
+    points.push("Market takes a fresh quote from visible depth. Limit can rest in escrow until the full selected size fits at the signed price or better. Cancel it while it is resting.");
+  }
+  if (interpreted ? interpreted.focus === "exit" : /\b(?:stop[- ]loss|take[- ]profit|tp\/sl|stop market|stop limit|reduce[- ]only)\b/i.test(query)) {
     points.push("An Odds take-profit or stop-loss closes the existing position once its configured trigger is reached. It uses a fresh reference mark, which can differ from the trigger price. A close cannot open a new position in the opposite direction.");
   }
-  if (/\b(?:post[- ]only|trailing stop|twap|scale orders?)\b/i.test(query)) {
-    points.push("Odds currently offers Market and price-limited entry reviews, fixed TP/SL, and optional evidence-based thesis exits. The trade ticket calls out which actions require your signature.");
+  if (interpreted ? interpreted.focus === "features" : /\b(?:post[- ]only|trailing stop|twap|scale orders?)\b/i.test(query)) {
+    points.push("Odds offers Market and resting Limit orders, fixed take-profit and stop-loss, and optional evidence-based thesis exits. The trade ticket calls out which actions require your signature.");
   }
-  const risk = /\b(liquidat\w*|risk\w*|margin|protect\w*|long|short|slippage|depth|liquidity|order ?book)\b/i.test(query);
-  const ruleQuery = /\b(resolv\w*|settle\w*|rules?|source|criteria)\b/i.test(query);
-  const rush = market.venue === "Kalshi" ? findVolumeRush(history, now) : null;
-  const priced = history.filter((point) => point.price !== null);
-  if (!risk || /thesis|market|odds/i.test(query)) {
+  const risk = interpreted ? interpreted.focus === "risk" : /\b(liquidat\w*|risk\w*|margin|protect\w*|long|short|slippage|depth|liquidity|order ?book)\b/i.test(query);
+  const ruleQuery = interpreted ? ["resolution", "decision", "assessment", "overview"].includes(interpreted.focus)
+    : /\b(resolv\w*|settle\w*|rules?|source|criteria)\b/i.test(query);
+  if (!decision && (!risk || (!interpreted && /thesis|market|odds/i.test(query)))) {
+    const rush = market.venue === "Kalshi" ? findVolumeRush(history, now) : null;
+    const priced = history.filter((point) => point.price !== null);
     if (priced.length >= 2) {
       const open = priced[0];
       const last = priced.at(-1)!;
@@ -91,7 +105,7 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
     if (detail.marketClosed) {
       points.push("This market is closed.");
     } else if (!side || !contracts) {
-      if (!isScenarioMarket(market) && /\bprotect\w*|\breserve\b/i.test(query)) {
+      if (!isScenarioMarket(market) && (interpreted ? interpreted.focus === "risk" : /\bprotect\w*|\breserve\b/i.test(query))) {
         points.push("At settlement, the funded reserve covers losses beyond your price margin up to its funded amount. Your margin remains at risk.");
       }
       points.push(entryLimit !== undefined && side && marginBudget ? "The ticket has no eligible size at this price and budget." :
@@ -114,17 +128,17 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
       } else points.push("I couldn’t price this order from fresh venue depth and settlement rules.");
     }
   } else if (risk) {
-    const side = /\bshort\b/i.test(query) ? "down" : "up";
-    const requested = query.match(/\b(\d+)\s+(?:unit|contract)s?\b/i)?.[1];
-    const size = requested ? Number(requested) : 100;
-    const order = reviewDepth(book, side, size, now);
-    if (order.status === "ready" && rules) {
+    const side = interpreted ? interpreted.side : /\bshort\b/i.test(query) ? "down" : "up";
+    const requested = interpreted ? interpreted.contracts : query.match(/\b(\d+)\s+(?:unit|contract)s?\b/i)?.[1];
+    const size = requested ? Number(requested) : 0;
+    const order = side && size ? reviewDepth(book, side, size, now) : null;
+    if (order?.status === "ready" && rules) {
       points.push((side === "up" ? "Long" : "Short") + " " + size + " contracts would use about " + cents(order.average) +
         " per contract in visible reference depth. The loss at " + (side === "up" ? "0¢" : "100¢") +
         " is " + dollar.format(order.boundaryLoss) + " before fees and funding.");
-    } else {
+    } else if (order) {
       points.push("An exposure estimate needs available rules, fresh depth and enough contracts at visible prices. The current request does not meet those conditions.");
-    }
+    } else points.push("Choose a side and size to estimate exposure from the current book.");
   }
   if (ruleQuery && rules) {
     const first = rules.trim().split(/\n\s*\n/)[0];
@@ -133,5 +147,5 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
   if (story) points.push("Compare the linked report with the venue rules and named resolution source before attributing a market move to it.");
   if (points.length === 0) points.push("The venue has not returned enough data to judge movement. Check the linked market and its resolution sources.");
   if (!risk && !ruleQuery) points.push("Check what would satisfy or rule out the outcome in the venue’s resolution rules.");
-  return { title: trade ? "About your planned trade" : risk ? "Exposure check" : ruleQuery ? "Resolution check" : "Market thesis", points, evidence };
+  return { title: decision ? "Trade decision" : trade ? "About your planned trade" : risk ? "Exposure check" : ruleQuery ? "Resolution check" : "Market thesis", points, evidence };
 }

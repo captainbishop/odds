@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 export type QwenProvider = "groq" | "local";
 type QwenReply = { content: unknown; provider: QwenProvider };
 
-export async function askQwen(system: string, input: object | string, timeout: number, maxTokens = 72): Promise<QwenReply | null> {
+export async function askQwen(system: string, input: object | string, timeout: number, maxTokens = 72, jsonObject = false): Promise<QwenReply | null> {
   if (timeout < 1200) return null;
   try {
     const keyFile = process.env.ODDS_GROQ_API_KEY_FILE;
@@ -18,7 +18,8 @@ export async function askQwen(system: string, input: object | string, timeout: n
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeout),
       headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ temperature: 0,
-        ...(groqKey ? { model: "qwen/qwen3.8-27b", max_completion_tokens: maxTokens, reasoning_effort: "none" }
+        ...(groqKey ? { model: "qwen/qwen3.8-27b", max_completion_tokens: maxTokens, reasoning_effort: "none",
+          ...(jsonObject ? { response_format: { type: "json_object" } } : {}) }
           : { model: process.env.ODDS_QWEN_MODEL ?? "Qwen3-4B-Instruct-2507", max_tokens: maxTokens }),
         messages: [{ role: "system", content: system }, { role: "user", content: typeof input === "string" ? input : JSON.stringify(input) }] }),
     });

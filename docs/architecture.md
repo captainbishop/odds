@@ -5,7 +5,7 @@
 ## From a headline to an order
 
 1. The news adapter polls publisher and official feeds. Odds links each story to its publisher and opens the article text or excerpt available from that source. [News adapter](../web/lib/news.ts)
-2. A public mention or a private chat provides a story or a market as context. The server resolves that context, looks up current venue data and assembles the evidence returned to the trader. When configured, Qwen interprets questions and explains the evidence. [Agent route](../web/app/api/agent/route.ts) · [Model adapter](../web/lib/agent-model.ts)
+2. Qwen interprets each public mention or private message, including recent turns for a private follow-up. Odds retrieves evidence for the requested action and returns an answer grounded in that evidence or a structured order review. [Agent route](../web/app/api/agent/route.ts) · [Model adapter](../web/lib/agent-model.ts)
 3. A trade request creates a draft with the selected venue, outcome, side and quantity. The order review fetches the contract and walks visible depth at that quantity. A quote includes the resulting entry, required deposits, fixed close fee and estimated network costs. [Depth review](../web/lib/review.ts) · [Quote service](../web/lib/position-server.ts)
 
 ## Finding and pricing a window

@@ -1,20 +1,36 @@
-import { answerMarketLookup, answerOdds, mentionsOdds } from "../../../lib/odds-agent";
-import type { TradeContext } from "../../../lib/odds-agent";
-import { discoverMarkets } from "../../../lib/markets";
-import { readPositionMarket } from "../../../lib/scenario-market";
-import { marketLookupPrompt, marketLookupQuery } from "../../../lib/market-discovery";
-import { readNews } from "../../../lib/news";
-import { httpsLink } from "../../../lib/upstream";
-import { compareStoryMarkets, connectionFacts, explainWithQwen, explanationQuestion, protectionFacts } from "../../../lib/agent-explanation";
-import { readMarketBriefs, signalFocus } from "../../../lib/market-briefs";
-import { diverseBriefs, signalLabels } from "../../../lib/types";
-import { analyzePublicPost, readStoryAnalysis, storyAnalysisReply } from "../../../lib/story-thesis";
-import { interpretTradeIntent } from "../../../lib/agent-trade-intent";
+import { answerMarketLookup, answerOdds, mentionsOdds } from "../../../lib/odds-agent.ts";
+import type { AgentReply, TradeContext } from "../../../lib/odds-agent.ts";
+import { discoverMarkets } from "../../../lib/markets.ts";
+import { readPositionMarket } from "../../../lib/scenario-market.ts";
+import { marketWords } from "../../../lib/market-discovery.ts";
+import { readNews } from "../../../lib/news.ts";
+import { httpsLink } from "../../../lib/upstream.ts";
+import { compareStoryMarkets, composeAgentAnswer, connectionFacts, protectionFacts } from "../../../lib/agent-explanation.ts";
+import type { DecisionStance } from "../../../lib/agent-explanation.ts";
+import { readMarketBriefs } from "../../../lib/market-briefs.ts";
+import { diverseBriefs, signalLabels } from "../../../lib/types.ts";
+import { interpretAgentRequest, modelQuestion } from "../../../lib/agent-trade-intent.ts";
+import type { AgentConversationTurn } from "../../../lib/agent-trade-intent.ts";
+
+function conversation(value: unknown): AgentConversationTurn[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-3).flatMap(turn => {
+    if (!turn || typeof turn.question !== "string" || !turn.question.trim()) return [];
+    return [{ question: turn.question.slice(0, 500), answer: typeof turn.answer === "string" ? turn.answer.slice(0, 630) : undefined }];
+  });
+}
+
+const capabilities = [
+  "Odds Agent can find active contracts across Kalshi and Polymarket, explain their rules, reference prices and order books, and compare verified publisher reports with markets.",
+  "Odds Perp offers Market and resting Limit orders on Solana Devnet in test SOL, with optional exits and funded protection for eligible positions. Venue orders use the connected venue account.",
+  "The Agent can prepare an order or a verified-fill copy review. The wallet holder reviews and signs any new trade separately.",
+  "If a question requires live facts, a source, or an exact market and those facts have not been retrieved, ask for that context.",
+];
 
 export async function POST(request: Request) {
   const deadline = Date.now() + 17_000;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
-    story?: unknown; headline?: unknown; previousLookup?: unknown; routeTrade?: unknown; intentOnly?: unknown;
+    story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown;
     sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
@@ -32,90 +48,101 @@ export async function POST(request: Request) {
     return Response.json({ error }, { status: 400 });
   }
   const { id, venue } = input?.market ?? {};
+  const hasMarket = typeof id === "string" && id.length <= 160 && /^[a-z0-9][a-z0-9.:_-]*$/i.test(id) && (venue === "Kalshi" || venue === "Polymarket");
+  const storyUrl = httpsLink(input?.story);
+  const attachedHeadline = typeof input?.headline === "string" ? input.headline.slice(0, 600) : undefined;
+  const history = privateChat ? conversation(input?.history) : [];
+  const post = input?.postContext;
+  const postContext = !privateChat && typeof post?.id === "string" && /^[0-9a-f-]{36}$/i.test(post.id) &&
+    typeof post.body === "string" && post.body.trim() && post.body.length <= 500 ? { id: post.id, body: post.body } : null;
   const draft = privateChat && input?.tradeContext;
   const trade = draft && (draft.side === "up" || draft.side === "down" || draft.side === null) ? {
     side: draft.side,
     contracts: Number.isInteger(draft.contracts) && draft.contracts! >= 1 && draft.contracts! <= 100_000 ? draft.contracts! : null,
-    marginBudget: typeof draft.marginBudget === "string" ? draft.marginBudget.slice(0, 20) : undefined,
+    marginBudget: typeof draft.marginBudget === "string" && /^\d{1,10}(?:\.\d{1,9})?$/.test(draft.marginBudget) ? draft.marginBudget : undefined,
     entryLimit: Number.isInteger(draft.entryLimit) && draft.entryLimit! >= 1 && draft.entryLimit! < 10_000 ? draft.entryLimit : undefined,
   } : undefined;
-  const post = input?.postContext;
-  const postContext = !privateChat && typeof post?.id === "string" && /^[0-9a-f-]{36}$/i.test(post.id) &&
-    typeof post.body === "string" && post.body.trim() && post.body.length <= 500 ? { id: post.id, body: post.body } : null;
-  const hasMarket = typeof id === "string" && id.length <= 160 && (venue === "Kalshi" || venue === "Polymarket");
-  const topic = explanationQuestion(prompt);
+
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
-  if (input?.routeTrade === true) {
-    const classified = await interpretTradeIntent(prompt, { attachedMarket: hasMarket, sharedFill: input.sharedFill === true,
-      previousUser: typeof input.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined }, 5_000);
-    headers["X-Odds-Trade-Intent"] = classified.available ? "qwen" : "unavailable";
-    if (input.intentOnly === true) return Response.json(classified, { headers });
-    if (classified.intent) return Response.json({
-      title: classified.intent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
-      points: [], evidence: [], tradeIntent: classified.intent,
-    }, { headers });
-  }
-  if (topic === "funded protection" && !trade) {
-    const reply = { title: "What funded protection covers", points: [], evidence: [
-      { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" },
-    ] };
-    return Response.json(await explainWithQwen(reply, topic, protectionFacts, deadline - Date.now()), { headers });
-  }
-  const storyUrl = httpsLink(input?.story);
-  const focus = hasMarket || storyUrl ? null : signalFocus(prompt);
-  if (focus) {
-    const { items } = await readMarketBriefs(focus, prompt, deadline);
+  const unavailable = () => Response.json({ error: "Qwen is temporarily unavailable. Try again." }, { status: 503, headers });
+  const route = await interpretAgentRequest(prompt, {
+    attachedMarket: hasMarket, attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
+    sharedFill: input?.sharedFill === true, headline: attachedHeadline, history,
+    previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
+    previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
+  }, 5_000);
+  headers["X-Odds-Trade-Intent"] = route ? "qwen" : "unavailable";
+  if (!route) return unavailable();
+  const tradeIntent = route.kind === "copy" || route.kind === "draft" ? route : null;
+  if (input?.intentOnly === true) return Response.json({ available: true, intent: tradeIntent }, { headers });
+  if (tradeIntent) return Response.json({
+    title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
+    points: [], evidence: [], tradeIntent,
+  }, { headers });
+
+  const explain = async (reply: AgentReply, facts = reply.points, decision?: DecisionStance) => {
+    const result = await composeAgentAnswer(reply, prompt, facts, history, deadline - Date.now(), decision);
+    return result ? Response.json(result, { headers }) : unavailable();
+  };
+  if (privateChat && (route.kind === "portfolio" || route.kind === "scenario")) return Response.json({
+    title: route.kind === "portfolio" ? "Check my positions" : "Check a window trade",
+    points: [], evidence: [], clientAction: route.kind,
+  }, { headers });
+  if (route.kind === "protection" && !trade) return explain({ title: "Funded protection", points: [], evidence: [
+    { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" },
+  ] }, protectionFacts.map(({ text }) => text));
+
+  if (route.kind === "signals" && !hasMarket && !storyUrl) {
+    const focus = route.signal;
+    const { items } = await readMarketBriefs(focus, modelQuestion(prompt), deadline);
     const briefs = (focus === "all" ? diverseBriefs(items) : items).slice(0, 5);
-    return Response.json({ title: focus === "all" ? "Market activity" : signalLabels[focus], briefs, evidence: [],
-      points: briefs.length ? [] : [focus === "unusual" ? "I couldn’t verify a contract that met both the volume and price-move thresholds in the latest data. Those measures flag activity for review and cannot establish insider trading."
-        : focus === "wallet" ? "I couldn’t verify a qualifying recent fill from the tracked Polymarket leaderboard wallets on a currently open contract."
-          : "I couldn’t verify a qualifying signal in the markets Odds tracks."],
-    }, { headers });
+    const facts = briefs.length ? briefs.map(({ market, observation, check }) => market.venue + " · " + market.title + " · " + observation + " " + check) :
+      [focus === "unusual" ? "The latest checked markets have no verified signals that meet both volume and price-move thresholds. These thresholds cannot establish insider trading." :
+        focus === "wallet" ? "No qualifying recent, verified fill was found from the tracked Polymarket leaderboard wallets on an open contract." :
+          "There were no qualifying verified signals in the checked markets."];
+    return explain({ title: focus === "all" ? "Market activity" : signalLabels[focus], briefs, points: [], evidence: [] }, facts);
   }
-  const attachedHeadline = typeof input?.headline === "string" ? input.headline.slice(0, 600) : "";
-  const storyRequest = storyUrl ? readNews().then((sources) => sources.flatMap((source) => source.items).find((item) => item.url === storyUrl) ?? null) : null;
-  const previous = privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined;
-  const lookup = topic === "market connection" && hasMarket ? null : marketLookupPrompt(prompt, previous) ??
-    (topic === "market connection" && storyUrl ? "Find markets for this headline" : null);
-  if (lookup || (storyUrl && !hasMarket)) {
+
+  const storyRequest = storyUrl ? readNews().then((sources) => sources.flatMap((source) => source.items).find((item) => item.url === storyUrl) ?? null).catch(() => null) : null;
+  if (route.kind === "search" || (route.kind === "connection" && !hasMarket)) {
     const story = await storyRequest;
-    const headline = story?.title ?? attachedHeadline;
-    let query = lookup && marketLookupQuery(lookup, headline);
-    let interpretedByModel = false;
-    if (!lookup && story) {
-      const analysis = await readStoryAnalysis(prompt, story, deadline - Date.now());
-      if (analysis.kind !== "market_search") return Response.json(storyAnalysisReply(story, analysis), { headers });
-      query = marketLookupQuery("Find markets for this headline", story.title);
-      interpretedByModel = true;
+    const query = route.query;
+    if (!query || !marketWords(query).length) return explain({ title: "Market search", points: [], evidence: [] },
+      ["No exact subject was supplied for this requested market search. The user can name an event or attach its headline."]);
+    const lookup = answerMarketLookup(await discoverMarkets(query, story?.title ?? ""), story);
+    const reply = story ? await compareStoryMarkets(lookup, story, deadline - Date.now() - 3500) : lookup;
+    reply.marketLookup = { query, interpretedBy: "qwen" };
+    const facts = [...reply.points, ...(reply.markets ?? []).slice(0, 5).map(market => market.venue + " lists an open contract: " + market.title +
+      (market.rule ? ". Venue rule: " + market.rule : ""))];
+    if (route.kind === "connection" && story && reply.markets?.[0]) {
+      facts.push(...connectionFacts(story, reply.markets[0]).map(({ text }) => text));
     }
-    if (query) {
-      const reply = answerMarketLookup(await discoverMarkets(query, headline), story);
-      if (interpretedByModel) reply.marketLookup = { query, interpretedBy: "qwen" };
-      const related = reply.markets?.[0];
-      if (topic === "market connection" && story && related) {
-        return Response.json(await explainWithQwen(reply, topic, connectionFacts(story, related), deadline - Date.now()), { headers });
-      }
-      return Response.json(story ? await compareStoryMarkets(reply, story, deadline - Date.now()) : reply, { headers });
-    }
-    if (lookup || interpretedByModel) return Response.json({ title: "Which event?", points: ["Name the person or event you want to find, or ask from a headline."], evidence: [] }, { headers });
-    return Response.json({ error: "I couldn’t verify this story in the publisher’s feed." }, { status: 502, headers });
+    return explain(reply, facts);
   }
+
   const [market, story] = await Promise.all([
     hasMarket ? readPositionMarket(venue, id).catch(() => null) : null,
     storyRequest,
   ]);
-  if (hasMarket && !market) return Response.json({ error: "Couldn’t verify the attached market. Try again after the venue refreshes." }, { status: 502 });
-  const reply = answerOdds(prompt, market, story, Date.now(), trade);
-  if (topic === "market connection" && market && story) {
-    return Response.json(await explainWithQwen({ ...reply, title: "How the headline and contract relate" }, topic,
-      connectionFacts(story, { ...market.market, rule: market.rules.trim().split(/\n\s*\n/)[0] }), deadline - Date.now()), { headers });
+  if (hasMarket && !market) return Response.json({ error: "Couldn’t verify the attached market. Try again after the venue refreshes." }, { status: 502, headers });
+  if (storyUrl && !story && !market && !postContext) {
+    return Response.json({ error: "I couldn’t verify this story in the publisher’s feed." }, { status: 502, headers });
   }
-  if (postContext && !story) {
-    return Response.json(await analyzePublicPost(prompt, postContext, market ? reply.points.join("\n") : "", deadline - Date.now()), { headers });
+  const interpreted = route.kind === "analysis" ? route : { focus: "overview" as const, side: null, contracts: null };
+  const reply = market ? answerOdds(prompt, market, story, Date.now(), trade, interpreted) :
+    { title: story ? "About this story" : postContext ? "About this post" : "Odds Agent", points: [],
+      evidence: story ? [{ label: story.source + " · Original story", url: story.url }] : [] };
+  const facts = [...reply.points];
+  if (story) facts.push(story.source + " reports “" + story.title + "”.", story.excerpt ?? "");
+  if (route.kind === "connection" && market && story) {
+    facts.push(...connectionFacts(story, { ...market.market, rule: market.rules.trim().split(/\n\s*\n/)[0] }).map(({ text }) => text));
   }
-  if (market && reply.points.length >= 2) {
-    const facts = reply.points.map((text, index) => ({ id: String(index + 1), text }));
-    return Response.json(await explainWithQwen({ ...reply, points: [] }, prompt, facts, deadline - Date.now()), { headers });
+  if (postContext) {
+    facts.push("Unverified public post, attribute any claims to its author: “" + postContext.body + "”");
+    reply.evidence.push({ label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) });
   }
-  return Response.json(reply, { headers });
+  if (!market && !story && !postContext) facts.push(...capabilities);
+  if (route.kind === "protection" && trade) facts.push(...protectionFacts.map(({ text }) => text));
+  const decision = interpreted.focus === "decision" && market ? market.marketClosed ? "closed" : "hold" : undefined;
+  return explain(reply, facts, decision);
 }

@@ -6,7 +6,6 @@ import type { FormEvent, ReactNode, Ref } from "react";
 import { marketRef, validateDraft } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import { mentionsOdds } from "../lib/odds-agent";
-import { positionIntent } from "../lib/position-intent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 import type { AgentTradeIntent } from "../lib/agent-trade-intent";
@@ -78,11 +77,11 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
         const fill = parseCopyToken(draft.body);
         const response = await fetch("/api/agent", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: draft.body, market, routeTrade: true, intentOnly: true, sharedFill: Boolean(fill) }),
+          body: JSON.stringify({ prompt: draft.body, market, intentOnly: true, sharedFill: Boolean(fill) }),
           signal: AbortSignal.timeout(8_000),
         });
-        if (!response.ok) throw new Error();
-        const result: { available: boolean; intent: AgentTradeIntent | null } = await response.json();
+        const result: { error?: string; intent: AgentTradeIntent | null } = await response.json();
+        if (!response.ok) { setError(result.error ?? "Odds couldn’t check this request. Try again."); return; }
         if (!panel.current?.open) return;
         if (result.intent?.kind === "copy") {
           panel.current.close();
@@ -93,10 +92,6 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
           if (!market) { setError("Attach the market you want to trade."); return; }
           panel.current.close();
           reviewPosition({ market: marketRef(market), side: result.intent.side, contracts: result.intent.contracts });
-          return;
-        }
-        if (!result.available && positionIntent(draft.body)) {
-          setError("Odds couldn’t interpret this trade request. You can use the order ticket or Copy a fill in Agent.");
           return;
         }
       } catch {
@@ -238,7 +233,8 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, askOdds,
 export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarket?: (market: MarketRef) => void }) {
   return <>
     <strong>{answer.title}</strong>
-    {answer.explanationEngine === "qwen" && <p className="fine">Evidence ordered with Qwen</p>}
+    {answer.explanationEngine === "qwen" && answer.answer && <p className="fine">Answered by Qwen</p>}
+    {answer.answer && <p className="agent-copy">{answer.answer}</p>}
     {answer.storyAnalysis && answer.points.length === 1 ? <p className="agent-copy">{answer.points[0]}</p>
       : answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
     {answer.storyAnalysis === "qwen" && <p className="fine">{answer.storyAnalysisProvider === "groq" ? "Qwen 3.8 via Groq" : "Answered by Qwen"}</p>}

@@ -1,9 +1,9 @@
-import { askQwen } from "./agent-model";
-import { readMarkets, readNewMarkets, readOpenPolyMarkets, readVolumeSignals } from "./markets";
-import { isPolyWallet } from "./portfolio";
-import { marketKey } from "./types";
-import type { Market, MarketBrief, SignalKind } from "./types";
-import { jsonSource, numeric, probability } from "./upstream";
+import { askQwen } from "./agent-model.ts";
+import { readMarkets, readNewMarkets, readOpenPolyMarkets, readVolumeSignals } from "./markets.ts";
+import { isPolyWallet } from "./portfolio.ts";
+import { marketKey } from "./types.ts";
+import type { Market, MarketBrief, SignalKind } from "./types.ts";
+import { jsonSource, numeric, probability } from "./upstream.ts";
 
 const dataApi = "https://data-api.polymarket.com/v2/";
 const minute = 60_000;

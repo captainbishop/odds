@@ -3,7 +3,6 @@ import { fetchKalshiConnection, fetchPortfolio } from "./portfolio.ts";
 import type { PortfolioPage, PortfolioRow } from "./portfolio";
 import type { Story, Venue } from "./types";
 
-export const portfolioQuestion = /\b(?:my\s+(?:(?:open|current)\s+)?positions?|my\s+(?:holdings|portfolio|exposure)|what\s+i\s+hold)\b/i;
 type Headline = Pick<Story, "url" | "title" | "source">;
 type Contract = { venue: Venue; id: string };
 
@@ -53,7 +52,7 @@ export async function compareHeadlineToPortfolio(wallet: string, story?: Headlin
   const points = ["Compared market search results with the first page of positions from " + checked.join(" and ") + "."];
   if (unavailable.length) points.push("Portfolio data was unavailable from " + unavailable.join(" and ") + ".");
   if (!matched.length) return { title: lookup.title === "Market lookup unavailable" ? "Market evidence unavailable" : "No matching position found",
-    points: [...points, ...lookup.points], evidence: lookup.evidence };
+    points: [...points, ...(lookup.answer ? [lookup.answer] : lookup.points)], evidence: lookup.evidence };
   const markets = matched.slice(0, 2);
   const results = await Promise.allSettled(markets.map(({ venue, id }) =>
     headlineAgent(story, "Show the price movement and how this contract resolves", signal, { venue, id })));
@@ -62,7 +61,7 @@ export async function compareHeadlineToPortfolio(wallet: string, story?: Headlin
     const outcomes = [...new Set(held.flatMap(({ outcome }) => outcome ? [outcome] : []))];
     points.push((market.venue === "Polymarket" ? "The tracked Polymarket" : "Your Kalshi") + " position matches “" + market.title + "”" + (outcomes.length ? " · " + outcomes.join(" and ") : "") + ".");
     const evidence = results[index];
-    if (evidence.status === "fulfilled") points.push(...evidence.value.points.slice(0, 2));
+    if (evidence.status === "fulfilled") points.push(...(evidence.value.answer ? [evidence.value.answer] : evidence.value.points.slice(0, 2)));
     else points.push("The venue evidence is temporarily unavailable for this contract.");
   }
   const links = new Map([...lookup.evidence, ...results.flatMap((result) => result.status === "fulfilled" ? result.value.evidence : [])]

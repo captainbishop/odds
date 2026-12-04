@@ -3,8 +3,6 @@
 import { ArrowUp, History, LockKeyhole, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { marketRef } from "../lib/community";
-import { wantsMarketLookup } from "../lib/market-discovery";
-import { portfolioQuestion } from "../lib/portfolio-agent";
 import type { PositionDraft } from "../lib/position-intent";
 import type { CopyDraft } from "../lib/copy-fill";
 import type { Market } from "../lib/types";
@@ -92,7 +90,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                   <button type="button" className="text-button" onClick={() => active && !busy && void chat.reply(active.id, turn)}>Retry reply</button></>
                 : turn.reply?.kind === "answer" ? <>
                   <OddsAnswer answer={turn.reply.value} useMarket={compact ? undefined : (next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
-                  {(turn.reply.value.markets || wantsMarketLookup(turn.text)) && <button type="button" className="text-button"
+                  {turn.reply.value.marketLookup && <button type="button" className="text-button"
                     onClick={() => active && !busy && void chat.reply(active.id, turn)}>Search markets again</button>}
                 </>
                 : turn.reply?.kind === "scenario" ? turn.reply.value ? <>
@@ -106,12 +104,12 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                 : turn.reply?.kind === "copy" ? <>
                   <p>{turn.reply.value.token ? "Verify the source fill, then size the order against today’s book."
                     : "Paste the trader’s Odds fill link to check the position and current price."}</p>
-                  {turn.reply.interpreted && <p className="fine">Intent interpreted by Qwen</p>}
+                  {turn.reply.interpreted && <p className="fine">Odds Agent trade intent</p>}
                   <button type="button" className="text-button" onClick={() => {
                     if (turn.reply?.kind === "copy") reviewCopy(turn.reply.value);
                   }}>{turn.reply.value.token ? "Verify and review fill" : "Paste a fill link"}</button>
                 </> : turn.reply?.kind === "message" ? <p>{turn.reply.value}</p>
-                : <><p>{portfolioQuestion.test(turn.text) ? "Run the check again to load your latest positions." : "The reply was interrupted."}</p>
+                : <><p>The reply was interrupted.</p>
                   <button type="button" className="text-button" onClick={() => active && void chat.reply(active.id, turn)}>Retry reply</button></>}
             </div>
           </div>
@@ -129,7 +127,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
           }}/>
         <button type="submit" className="icon-button chat-send" aria-label="Send message" disabled={busy || !input.trim()}><ArrowUp size={20}/></button>
       </div>
-      <p className="fine chat-privacy">Chat history stays in this browser.</p>
+      <p className="fine chat-privacy">History is saved in this browser. Odds sends recent messages to Qwen for follow-ups.</p>
     </form>
   </>;
 }
