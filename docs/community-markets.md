@@ -1,0 +1,34 @@
+# Community markets on Devnet
+
+Open **Markets → Community markets → Create market**. Enter a binary question, the rule for Yes to win, an HTTPS source, a closing time and the public Solana address of a separate resolver. Pick the side you will fund and enter both stakes. Review the deposit, receipt rent and network fee before signing.
+
+A second wallet can accept the other side at the stated stake before close. For example, a 0.002 test SOL Yes stake and a 0.003 test SOL No stake fund a 0.005 test SOL payout. The matched market pays the whole pot to the winner. Market pages hold these receipts separately from the leveraged positions in Portfolio.
+
+Choose **Ask Odds** on a community market, or paste its link into private Agent chat. Ask in your own words to take the offer. Odds checks the on-chain terms and prepares **Review trade** for the exact available side and stake. If your requested terms differ, Odds shows the fixed offer. Review rereads the program account before the wallet can sign.
+
+Polymarket and Kalshi run order books where many traders can trade the same listed market. Polymarket prediction markets generally use UMA’s optimistic oracle. Kalshi publishes market-specific rules and a settlement timeline. Odds community markets accept one matched stake and use the resolver wallet named in the signed terms. [Polymarket order book](https://docs.polymarket.com/concepts/prices-orderbook) · [Polymarket resolution](https://docs.polymarket.com/concepts/resolution) · [Kalshi order book](https://docs.kalshi.com/getting_started/orderbook_responses) · [Kalshi settlement](https://help.kalshi.com/en/articles/13823825-timeline-and-payout)
+
+## Contract authority
+
+| Action | Authorization and effect |
+| --- | --- |
+| Publish | The creator signs the immutable terms and deposits its stake. The market address is derived from the creator, a nonce and the program. |
+| Match | A wallet other than the creator and resolver signs and deposits the exact counter-stake before close. Each market accepts one match. |
+| Cancel an unmatched offer | Before close, only the creator can cancel. After close, anyone can submit the cancellation, which returns the stake to the creator's original wallet. |
+| Resolve | For seven days after close, the designated resolver can sign Yes, No, or Void. Yes and No pay the winning wallet. Void returns each contribution. Participants trust the resolver to apply the published rule. |
+| Refund an unresolved match | After the seven-day window, anyone can submit the refund. The original wallets receive their own stakes. |
+
+The program holds the receipt rent in the market account after payout or cancellation. The market's two stakes are fully funded before a match resolves. The settlement instruction records the terminal state and disburses funds atomically. The browser signs these transactions directly against Solana. The venue-based position service remains separate. [Program source](../contracts/odds-community-market/src/lib.rs) · [Devnet program](https://explorer.solana.com/address/BQUEvcyaXFCr6WHDW2k3rNtCwUnysTmg7npEHj42C8ka?cluster=devnet)
+
+## Devnet proof
+
+Three wallets created, matched and settled a real Solana Devnet block-height question. The target was block height 516845123. Devnet reached height 516845147 before the cutoff. The resolver submitted Yes, the winning wallet received 0.0001 test SOL, and the market retained its receipt rent. A separate unmatched offer returned its creator's stake on cancellation. [Market account](https://explorer.solana.com/address/A8poPYa8FY7bhoxw3jojrivUQUv2GxfVLdr1z3KfAFi4?cluster=devnet) · [Create](https://explorer.solana.com/tx/5FoPCaTgogMjrw6KZfbmuK3WtdzbyUqKnXTtLdCUJymySUCtxkMCpzP7VAV7cYbj9sht3hSGuof9bPY3NpAt5JqT?cluster=devnet) · [Match](https://explorer.solana.com/tx/s7X7tAn5VFK3HysG66cerhVJjXmFmoCATC87asxvvFtDm1zGrgvkvL1CsruVA5oEmCoezSgRYyfpcK9vQvqvR5M?cluster=devnet) · [Settle](https://explorer.solana.com/tx/3DqNYMw5kw46tTycHGv75sTYaDqK9r7Gaqmo5GaTuLRgJaAjWKturo5fxTHCUDivEzvpy15uTXaSR9Y7mCjS8gkg?cluster=devnet) · [Cancel](https://explorer.solana.com/tx/3wRnN4XwCF48GLA8gXV2zkQZYu7caPoJvoLYsRB3B1sQdZj34qttZTmqwTBVw2Wuifotb8KREiwx216Ucr1jjH4f?cluster=devnet)
+
+A separate run used **Ask Odds** in a mobile browser, requested the other side in plain language, opened the reviewed trade and signed with the funded wallet. Solana recorded the match. [Agent-prepared match](https://explorer.solana.com/tx/4guUDaP81nFMTQX3zj1beozR5q7GNr96M9NCYkEr2aeMjZSXTK5xaUM5iNLfwYWkHZdMWXXKfG5PNNTxrqKFFT7y?cluster=devnet)
+
+From the repository root, run the payout and market-creation tests and compile the program using Cargo and the Anza SBF toolchain.
+
+```sh
+cargo test --locked --manifest-path contracts/odds-community-market/Cargo.toml
+cargo build-sbf --manifest-path contracts/odds-community-market/Cargo.toml
+```

@@ -7,12 +7,32 @@ import { compareStoryMarkets, composeAgentAnswer, connectionFacts, protectionFac
 import { askQwen } from "../web/lib/agent-model.ts";
 import { readStoryAnalysis, storyAnalysisReply } from "../web/lib/story-thesis.ts";
 import { POST as askAgent } from "../web/app/api/agent/route.ts";
+import { interpretAgentRequest } from "../web/lib/agent-trade-intent.ts";
 
 const now = Date.parse("2026-12-01T14:00:00Z");
 
 const ask = (input) => askAgent(new Request("https://odds.example/api/agent", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
 }));
+
+test("the community trade interpreter checks an explicitly requested stake and needs attached market context", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const context = JSON.parse(JSON.parse(options.body).messages[1].content);
+    assert.equal(typeof context.attachedCommunity, "boolean");
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      kind: "community", side: "no", amount: "0.002", custom: false,
+    }) } }] });
+  });
+  const context = { attachedMarket: false, sharedFill: false, attachedCommunity: true };
+  assert.deepEqual(await interpretAgentRequest("Take No for 0.002 test SOL.", context, 5000),
+    { kind: "community", side: "no", amount: "2000000", custom: false, provider: "groq" });
+  assert.deepEqual(await interpretAgentRequest("Take No for 0.003 test SOL.", context, 5000),
+    { kind: "community", side: "no", custom: true, provider: "groq" });
+  assert.equal(await interpretAgentRequest("Take No for 0.002 test SOL.", { ...context, attachedCommunity: false }, 5000), null);
+});
 
 test("a market brief shows only the events cited in its answer and finds other events on follow-up", async (t) => {
   const key = process.env.GROQ_API_KEY;

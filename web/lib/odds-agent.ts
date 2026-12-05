@@ -12,6 +12,7 @@ export type TradeContext = { side: "up" | "down" | null; contracts: number | nul
 
 export type AgentEngine = "qwen" | "gemini";
 export type AgentReply = {
+  communityTrade?: import("./community-market.ts").CommunityTradeDraft;
   title: string;
   points: string[];
   answer?: string;

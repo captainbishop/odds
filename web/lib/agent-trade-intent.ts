@@ -13,13 +13,14 @@ export type AgentTradeIntent = ({ kind: "copy"; budget?: string; drift?: number 
 const marketFocuses = ["assessment", "decision", "resolution", "risk", "entry", "exit", "features", "activity", "overview"] as const;
 export type MarketFocus = typeof marketFocuses[number];
 export type AgentRouting = (AgentTradeIntent |
+  { kind: "community"; side: "yes" | "no" | null; amount?: string; custom: boolean } |
   { kind: "search" | "connection"; query?: string } |
   { kind: "signals"; signal: SignalKind | "all"; revisit: boolean } |
   { kind: "analysis"; focus: MarketFocus; side: PositionRequest["side"] | null; contracts: number | null } |
   { kind: "protection" | "portfolio" | "scenario" | "answer" }) & { provider: Provider };
 export type AgentConversationTurn = { question: string; answer?: string };
 type IntentContext = { attachedMarket: boolean; sharedFill: boolean; attachedOrder?: boolean; previousUser?: string; headline?: string;
-  attachedStory?: boolean; attachedPost?: boolean; postText?: string; previousLookup?: string; history?: AgentConversationTurn[] };
+  attachedStory?: boolean; attachedPost?: boolean; attachedCommunity?: boolean; postText?: string; previousLookup?: string; history?: AgentConversationTurn[] };
 
 export function modelQuestion(text: string) {
   return text
@@ -43,6 +44,7 @@ const system = [
   "For copy, return a decimal string for budget only when the user explicitly gives an amount in SOL. Return numerical drift in cents only when the user explicitly states how much worse the entry can be.",
   'Use {"kind":"draft","side":null,"contracts":null,"budget":null,"leverage":null,"ticketOnly":false} when the user asks to prepare a new standalone trade. Use "up" for long exposure or "down" for short exposure only if clear. Copy a whole contract count or an explicitly given margin budget in SOL (a decimal string). Set leverage only for an explicitly stated multiplier. Set ticketOnly to true for a venue order, a particular entry price, a limit order, or other requested controls such as take profit, stop loss or delegated exits.',
   "If attachedOrder is true, set useAttachedOrder to true only when the user asks to take the existing order from the open ticket. Any new terms the user states take priority.",
+  'If attachedCommunity is true and the user asks to take the trade, use {"kind":"community","side":null,"amount":null,"custom":false}. Set side to "yes" or "no" only for a requested side, and amount to the explicit stake in test SOL if provided. Set custom=true if the request needs a different price, size unit, leverage, an exit trigger or any custom terms. This market has one fixed offer. A request for opinion or an explanation is not a trade request.',
   'Use {"kind":"search","query":null} to find open contracts on a subject or headline, including requests like "Is anyone pricing this yet?". For query, copy the smallest exact named subject from the question, conversation, headline or attached post. Use null if the subject is missing.',
   'Use {"kind":"connection","query":null} to compare a story with how a contract resolves. Copy an exact subject when useful.',
   'Use {"kind":"signals","signal":"all","revisit":false} for market activity or signals. Other signal values are "unusual", "wallet", "rush", "new" and "trending". Set revisit to true only if the newest request explicitly asks to return to or get an update on previously shown events.',
@@ -70,6 +72,15 @@ export async function interpretAgentRequest(prompt: string, context: IntentConte
   const contractValue = modelInteger(output.contracts);
   const contracts = typeof contractValue === "number" && Number.isSafeInteger(contractValue) && contractValue >= 1 &&
     contractValue <= 100_000 && statedUnits.includes(contractValue) ? contractValue : null;
+  if (output.kind === "community" && context.attachedCommunity) {
+    const stated = Array.from(prompt.matchAll(/(?<![\d.,-])(\d{1,10}(?:\.\d{1,9})?|\.\d{1,9})\s*(?:test\s+)?SOL\b/gi),
+      ([, amount]) => parseSol(amount.startsWith(".") ? "0" + amount : amount));
+    const amount = typeof output.amount === "string" ? parseSol(output.amount) : null;
+    const verified = amount !== null && stated.includes(amount);
+    return { kind: "community", provider, side: output.side === "yes" || output.side === "no" ? output.side : null,
+      ...(verified && { amount: amount.toString() }), custom: output.custom === true || (output.amount != null && !verified)
+        || (stated.length > 0 && (!verified || stated.some(value => value !== amount))) };
+  }
   if (output.kind === "copy" || output.kind === "draft") {
     const requestedBudgets = Array.from(prompt.matchAll(/(?<![\d.,-])(\d{1,10}(?:\.\d{1,9})?|\.\d{1,9})\s*(?:test\s+)?SOL\b/gi),
       ([, amount]) => parseSol(amount.startsWith(".") ? "0" + amount : amount));

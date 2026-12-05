@@ -109,7 +109,10 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
 
   return <>
     <div className="catalog-toolbar">
-      <h1>{filters.watching ? "Watching" : "All markets"}</h1>
+      <div className="catalog-title-group">
+        <h1>{filters.watching ? "Watching" : "All markets"}</h1>
+        <a className="text-button" href="/community-markets">Community markets</a>
+      </div>
       <div className="catalog-tools">
         <div className="search catalog-search" role="search">
           <Search size={18} aria-hidden="true"/>

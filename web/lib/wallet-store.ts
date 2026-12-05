@@ -61,8 +61,8 @@ export async function createWallet(scope: string) {
   return saved;
 }
 
-export function readPending(scope: string) {
-  return storeValue<PendingTransfer>("pending:" + scope);
+export function readPending<T extends PendingTransfer = PendingTransfer>(scope: string) {
+  return storeValue<T>("pending:" + scope);
 }
 
 export async function reserveTransfer(scope: string, transfer: PendingTransfer) {

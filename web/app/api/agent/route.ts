@@ -13,6 +13,11 @@ import { diverseBriefs, marketEventKey, signalLabels } from "../../../lib/types.
 import { interpretAgentRequest, modelQuestion } from "../../../lib/agent-trade-intent.ts";
 import type { AgentConversationTurn } from "../../../lib/agent-trade-intent.ts";
 import { agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-timing.ts";
+import { isAddress } from "@solana/kit";
+import { communityMarketLink, communityMarketUrl, communitySource, communityStates } from "../../../lib/community-market.ts";
+import { readCommunityMarket } from "../../../lib/community-market-chain.ts";
+import { serverWalletRpc } from "../../../lib/server-wallet-chain.ts";
+import { formatSol } from "../../../lib/wallet-chain.ts";
 
 function conversation(value: unknown): AgentConversationTurn[] {
   if (!Array.isArray(value)) return [];
@@ -33,7 +38,7 @@ export async function POST(request: Request) {
   const deadline = Date.now() + agentRequestTimeout;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
     story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown; seenBriefEvents?: unknown;
-    sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
+    community?: unknown; sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
     if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
@@ -50,6 +55,8 @@ export async function POST(request: Request) {
     return Response.json({ error }, { status: 400 });
   }
   const { id, venue } = input?.market ?? {};
+  const community = privateChat && (communityMarketLink(prompt) ||
+    (typeof input?.community === "string" && isAddress(input.community) ? input.community : undefined));
   const hasMarket = typeof id === "string" && id.length <= 160 && /^[a-z0-9][a-z0-9.:_-]*$/i.test(id) && (venue === "Kalshi" || venue === "Polymarket");
   const storyUrl = httpsLink(input?.story);
   const attachedHeadline = typeof input?.headline === "string" ? input.headline.slice(0, 600) : undefined;
@@ -78,7 +85,7 @@ export async function POST(request: Request) {
   const postLink = postContext && { label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) };
   const route = await interpretAgentRequest(prompt, {
     attachedMarket: hasMarket, attachedOrder: Boolean(trade), attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
-    sharedFill: input?.sharedFill === true, headline: attachedHeadline, postText: postContext?.body, history,
+    sharedFill: input?.sharedFill === true, attachedCommunity: Boolean(community), headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
   }, Math.min(agentRoutingTimeout, deadline - Date.now()), onQuota);
@@ -87,15 +94,42 @@ export async function POST(request: Request) {
   if (!route) return unavailable();
   const tradeIntent = route.kind === "copy" || route.kind === "draft" ? route : null;
   if (input?.intentOnly === true) return Response.json({ available: true, intent: tradeIntent, routingEngine }, { headers });
-  if (tradeIntent) return Response.json({
-    title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
-    points: [], evidence: [], tradeIntent, routingEngine,
-  }, { headers });
 
   const explain = async (reply: AgentReply, facts: AnswerFact[] = reply.points, decision?: DecisionStance) => {
     const result = await composeAgentAnswer({ ...reply, routingEngine }, prompt, facts, history, deadline - Date.now(), decision, onQuota);
     return result ? Response.json(result, { headers }) : unavailable();
   };
+  if (community) {
+    const market = await readCommunityMarket(community, serverWalletRpc).catch(() => null);
+    if (!market) return Response.json({ error: "Odds couldn’t verify this community market on Solana." }, { status: 502, headers });
+    const source = communitySource(market.source);
+    const evidence = [{ label: "Community market", url: communityMarketUrl(market.address) },
+      ...(source ? [{ label: "Published resolution source", url: source }] : [])];
+    const side = market.creatorYes ? "No" : "Yes";
+    const available = market.status === 0 && Date.now() < market.closes * 1000;
+    const stake = formatSol(BigInt(market.takerStake));
+    const payout = formatSol(BigInt(market.creatorStake) + BigInt(market.takerStake));
+    if (route.kind === "community") {
+      const matches = !route.custom && (!route.amount || route.amount === market.takerStake) &&
+        (!route.side || route.side === side.toLowerCase());
+      const answer = !available ? "This offer is no longer open for matching."
+        : !matches ? "This offer is fixed at " + stake + " test SOL for " + side + ". Your requested terms don’t match."
+        : "I prepared " + side + " for " + stake + " test SOL. The winner receives " + payout + " test SOL. Review the terms and sign with your wallet.";
+      return Response.json({ title: market.question, points: [], answer, evidence, routingEngine,
+        ...(available && matches && { communityTrade: { market: market.address, side, stake, payout } }) } satisfies AgentReply, { headers });
+    }
+    return explain({ title: market.question, points: [], evidence }, [
+      "On-chain community market question: “" + market.question + "”. Published Yes rule: “" + market.rule + "”.",
+      "This is a fixed-stake Devnet market. State: " + (market.status === 0 && !available ? "closed to matching" : communityStates[market.status]) +
+        ". The listed matching side is " + side + " for " + stake + " test SOL. Winner receives " + payout + " test SOL. Offers close at " +
+        new Date(market.closes * 1000).toISOString() + ".",
+      "A designated, separate resolver can report Yes, No, or Void over seven days after close. If unresolved after seven days, both stakes can be refunded.",
+    ]);
+  }
+  if (tradeIntent) return Response.json({
+    title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
+    points: [], evidence: [], tradeIntent, routingEngine,
+  }, { headers });
   if (privateChat && (route.kind === "portfolio" || route.kind === "scenario")) return Response.json({
     title: route.kind === "portfolio" ? "Check my positions" : "Check a window trade",
     points: [], evidence: [], clientAction: route.kind, routingEngine,

@@ -46,6 +46,7 @@ import { useOddsAccount } from "./use-odds-account";
 import { OddsWalletProvider } from "./use-odds-wallet";
 import { handleSearchPrefix, validHandle } from "../lib/account-model";
 import type { AccountState } from "../lib/account-model";
+import { isAddress } from "@solana/kit";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
@@ -294,7 +295,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [agentOrder, setAgentOrder] = useState<{ draft: AgentPositionDraft; profile: string } | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const polyAccount = usePolyAccount();
-  const privateChat = useAgentChat(polyAccount?.address ?? polyWallet, account.profile?.id);
+  const communityContext = new URLSearchParams(initialQuery).get("community");
+  const privateChat = useAgentChat(polyAccount?.address ?? polyWallet, account.profile?.id,
+    communityContext && isAddress(communityContext) ? communityContext : undefined);
   const agentDialog = useRef<HTMLDialogElement>(null);
   const [showTradeChat, setShowTradeChat] = useState(false);
   useEffect(() => {

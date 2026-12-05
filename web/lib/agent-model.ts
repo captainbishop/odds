@@ -60,7 +60,9 @@ export async function askAgentModel(system: string, input: object | string, time
   const key = process.env.GEMINI_API_KEY?.trim();
   const started = Date.now();
   const canFailOver = Boolean(key) && timeout >= minimumTimeout * 2;
-  const qwenBudget = canFailOver ? Math.min(4_000, Math.max(minimumTimeout, Math.floor(timeout / 3))) : timeout;
+  const qwenBudget = canFailOver
+    ? Math.min(8_000, timeout - minimumTimeout, Math.floor(timeout * 0.6))
+    : timeout;
   const qwen = await queryQwen(system, input, qwenBudget, maxTokens, jsonObject);
   if (qwen.reply) return qwen.reply;
   const remaining = timeout - (Date.now() - started);

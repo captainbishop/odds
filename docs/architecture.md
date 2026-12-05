@@ -14,6 +14,7 @@
 | Wallet and Accounts | Privy handles email and Google with an embedded Solana wallet. An existing Solana wallet can connect through Wallet Standard, including Solflare. Passkeys sign the user into their Odds profile. Venue connections live in Accounts. |
 | Portfolio | The app reads Odds vaults and receipts alongside separately connected venue orders, fills and positions. |
 | Market chart embed | The public embed reuses the market data and outcome history routes. The trading link opens Odds in a new tab for account access and order review. [Embed walkthrough](x-interface.md#embed-a-market-chart) |
+| Community markets | The browser reads and signs directly against a separate Devnet program. One program account stores the agreed rules, escrow, designated resolver and result for each fixed-stake market. [Community market flow](community-markets.md) |
 
 Vercel serves the Next.js app and its public data and Agent routes. It forwards authorized account, position and faucet requests to Railway. The Railway service runs the thesis watcher, settlement keeper and, when enabled, resting limit worker. SQLite on a persistent volume stores profiles, interactions, watches and settlement jobs. The browser keeps private chat history and connected venue signing material scoped to the relevant connection. [API routes](../web/app/api/) · [Railway launcher](../scripts/run-position-service.mjs) · [Integration setup](../integrations/)
 

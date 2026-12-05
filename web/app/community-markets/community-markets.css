@@ -1,0 +1,21 @@
+.community-markets { max-width: 680px; margin-inline: auto; padding: 0 18px 32px; }
+.community-markets > .fine { margin: 12px 0; }
+.community-top { display: flex; gap: 8px; align-items: center; min-height: 58px; }
+.community-top h1 { flex: 1; min-width: 0; font-size: clamp(16px, 5vw, 21px); }
+.community-top > .text-button { padding-inline: 5px; white-space: nowrap; }
+.community-draft, .community-review, .community-market-detail { display: grid; gap: 12px; padding-block: 14px; border-block-start: 1px solid var(--line); }
+.community-draft:has(fieldset[hidden]) { display: none; }
+.community-draft fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.community-draft label { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 600; }
+.community-draft :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 44px; padding: 7px 9px; color: var(--ink);
+  background: var(--paper); border: 1px solid var(--outline); border-radius: 8px; font: inherit; font-size: 16px; }
+.community-market-stakes, .community-market-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.community-market-facts dt { color: var(--muted); font-size: 13px; }
+.community-market-facts dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.community-market-rule, .community-markets code, .community-market-list h2 { overflow-wrap: anywhere; }
+.community-market-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.community-market-detail > .text-button { justify-self: start; }
+.community-market-list article { padding-block: 13px; border-block-end: 1px solid var(--line); }
+.community-market-list h2, .community-market-detail h2, .community-review h2 { font-size: 18px; }
+.community-market-list a:hover { text-decoration: underline; }
+.community-source { justify-self: start; min-height: 42px; align-content: center; }

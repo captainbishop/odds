@@ -1,5 +1,7 @@
 # Solana programs
 
+[Odds Community Market](odds-community-market/) settles independent, fixed-stake binary markets in Devnet test SOL. The program records immutable terms, escrows each side's deposit, and enforces who can settle or refund the match. [Community market lifecycle and proof](../docs/community-markets.md)
+
 [Odds Position](odds-position/) is a bounded odds-settlement program. A trader, maker, protection provider and price signer approve the same opening terms. The program escrows the trader’s margin, the maker’s maximum price loss, and the protection needed to cover the trader’s remaining maximum price loss. Every position has its own vault.
 
 The price runs from 0 to 10,000 ticks. A long at 4,000 loses 4,000 ticks if the mark jumps straight to zero. At two lamports per tick, that is 8,000 lamports. If the trader locks 3,000 with a fixed 1,000 close fee, 2,000 is available for price loss. The program requires the protection provider to lock the remaining 6,000.

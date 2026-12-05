@@ -846,6 +846,8 @@ dialog::backdrop { background: #0008; }
 .catalog-toolbar, .catalog-tools { display: flex; align-items: center; gap: 8px; }
 .catalog-toolbar { justify-content: space-between; flex-wrap: wrap; column-gap: 20px; }
 .catalog-toolbar h1 { font-size: clamp(25px,3vw,32px); letter-spacing: -.04em; line-height: 1.13; }
+.catalog-title-group { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.catalog-title-group a { display: inline-flex; align-items: center; min-height: 44px; }
 .catalog-tools { flex: 0 1 auto; min-width: 0; }
 .catalog-search { width: clamp(136px,21vw,288px); min-width: 0; min-height: 44px; }
 .catalog-topics { gap: 4px; margin: 15px 0 17px; }
