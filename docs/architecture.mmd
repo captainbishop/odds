@@ -2,7 +2,7 @@ flowchart TB
   subgraph Desk["Odds desk · Next.js on Vercel"]
     direction LR
     Home["Landing, Home and story reader<br/>Live headlines, profiles and notifications"]
-    Markets["Markets and trade ticket<br/>Outcome charts and reference depth"]
+    Markets["Markets and trade ticket<br/>Venue books and community markets"]
     Chat["Public @Odds and private Agent<br/>Cited answers and order drafts"]
     Account["Wallet, Accounts and Portfolio<br/>Sign in and track activity"]
   end
@@ -21,14 +21,15 @@ flowchart TB
   Models -->|Order draft| Review
   Auth -->|Solana wallet| Review
 
-  Service["Railway position and account service<br/>Resting limit worker, Qwen thesis watch and settlement keeper"]
+  Service["Railway position and account service<br/>Resting limits, thesis watch, settlement and refund workers"]
   Storage[("Persistent SQLite<br/>Profiles, watches and settlement jobs")]
-  Devnet["Solana Devnet<br/>Funded Odds vaults and test SOL faucet"]
+  Devnet["Solana Devnet<br/>Funded position vaults, community order books and pools<br/>Resolution votes and receipts"]
   Venues["Connected venue orders<br/>Polymarket CLOB / Polygon or Kalshi Trade API"]
   Portfolio["Portfolio and market views<br/>Odds receipts, venue orders and fills"]
 
   Review -->|Odds quotes and job registration| Service
   Review -->|Wallet broadcasts over public RPC| Devnet
+  Markets -->|Server market reads via OrbitFlare| Devnet
   Review -->|Signed venue order| Venues
   Service --> Storage
   Service -->|OrbitFlare RPC| Devnet

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="910" viewBox="0 0 1280 910" role="img" aria-labelledby="title desc">
   <title id="title">Odds architecture</title>
-  <desc id="desc">The Odds desk on Vercel connects the feed, market views, public and private Agent, and wallets to publishers, venues and model providers. The wallet opens positions on Solana Devnet. Railway quotes and monitors Odds positions and uses OrbitFlare for RPC. Connected venue orders go to Kalshi or Polymarket. Both paths report back to Portfolio.</desc>
+  <desc id="desc">The Odds desk on Vercel connects the feed, markets, Agent and wallets to publishers, venues and model providers. Wallets sign protected positions and community-market trades on Solana Devnet. Vercel and Railway use OrbitFlare for server RPC. Railway monitors positions and can refund expired fixed-stake escrows. Connected venue orders go to Kalshi or Polymarket.</desc>
   <defs>
     <linearGradient id="background" x2="0" y2="1" gradientUnits="objectBoundingBox">
       <stop stop-color="#181a19"/><stop offset="1" stop-color="#0c0d0c"/>
@@ -42,7 +42,7 @@
     <text x="351" y="235" class="ui">Odds Agent</text>
     <text x="351" y="263" class="body">Public replies, private chat</text>
     <text x="651" y="235" class="ui">Markets &amp; ticket</text>
-    <text x="651" y="263" class="body">Outcome charts, depth</text>
+    <text x="651" y="263" class="body">Venue and community trading</text>
     <text x="958" y="235" class="ui">Wallet &amp; Accounts</text>
     <text x="958" y="263" class="body">Sign-in and Portfolio</text>
   </g>
@@ -90,8 +90,9 @@
   <rect x="42" y="562" width="696" height="130" rx="13" class="solana"/>
   <rect x="762" y="562" width="476" height="130" rx="13" class="panel"/>
   <text x="64" y="603" class="head">Railway position &amp; account service</text>
-  <text x="64" y="635" class="body">Quotes, resting limits, Qwen thesis watch and settlement keeper</text>
-  <text x="64" y="663" class="body">Workers check new reporting, fresh venue marks and final payouts</text>
+  <text x="64" y="628" class="body">Quotes, resting limits, thesis watch and position settlement</text>
+  <text x="64" y="652" class="body">Workers verify reports, venue marks and final payouts</text>
+  <text x="64" y="676" class="body">Refund worker handles expired fixed-stake escrows</text>
   <text x="784" y="603" class="head">Connected venues</text>
   <text x="784" y="635" class="body">Polymarket CLOB · Polygon signer</text>
   <text x="784" y="663" class="body">Kalshi Trade API · scoped signed request</text>
@@ -107,10 +108,11 @@
   <text x="64" y="779" class="head">Persistent SQLite</text>
   <text x="64" y="811" class="body">Profiles, interactions, watches</text>
   <text x="64" y="839" class="body">and settlement jobs</text>
-  <text x="420" y="772" class="head">Solana Devnet</text>
-  <text x="420" y="802" class="body">Wallet broadcasts over public RPC</text>
-  <text x="420" y="827" class="body">Railway uses OrbitFlare RPC</text>
-  <text x="420" y="852" class="body">Funded vaults and test SOL faucet</text>
+  <text x="420" y="768" class="head">Solana Devnet</text>
+  <text x="420" y="791" class="body">Wallet broadcasts via public RPC</text>
+  <text x="420" y="813" class="body">Server reads via OrbitFlare</text>
+  <text x="420" y="835" class="body">Protected and community trades</text>
+  <text x="420" y="857" class="body">Books, pools and resolver votes</text>
   <text x="784" y="779" class="head">Portfolio &amp; market views</text>
   <text x="784" y="811" class="body">Odds positions and confirmed receipts</text>
   <text x="784" y="839" class="body">Venue positions, orders and fills</text>

@@ -16,7 +16,7 @@ A second wallet can accept the other side at the stated stake before close. For 
 
 Choose **Ask Odds** on a community market, or paste its link into private Agent chat. Ask in your own words to take the offer. Odds checks the on-chain terms and prepares **Review trade** for the exact available side and stake. If your requested terms differ, Odds shows the fixed offer. Review rereads the program account before the wallet can sign.
 
-Polymarket and Kalshi run order books where many traders can trade the same listed market. Polymarket prediction markets generally use UMA’s optimistic oracle. Kalshi publishes market-specific rules and a settlement timeline. Odds community markets accept one matched stake and use the resolver wallet named in the signed terms. [Polymarket order book](https://docs.polymarket.com/concepts/prices-orderbook) · [Polymarket resolution](https://docs.polymarket.com/concepts/resolution) · [Kalshi order book](https://docs.kalshi.com/getting_started/orderbook_responses) · [Kalshi settlement](https://help.kalshi.com/en/articles/13823825-timeline-and-payout)
+Polymarket and Kalshi run order books where many traders can trade the same listed market. Polymarket prediction markets generally use UMA’s optimistic oracle. Kalshi publishes market-specific rules and a settlement timeline. Each Odds fixed-stake market accepts one match and uses the resolver wallet named in its signed terms. [Polymarket order book](https://docs.polymarket.com/concepts/prices-orderbook) · [Polymarket resolution](https://docs.polymarket.com/concepts/resolution) · [Kalshi order book](https://docs.kalshi.com/getting_started/orderbook_responses) · [Kalshi settlement](https://help.kalshi.com/en/articles/13823825-timeline-and-payout)
 
 ## Contract authority
 
