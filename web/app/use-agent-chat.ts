@@ -5,15 +5,16 @@ import type { MarketRef } from "../lib/community";
 import { isScenarioMarket } from "../lib/scenario";
 import type { AgentReply } from "../lib/odds-agent";
 import type { TradeContext } from "../lib/odds-agent";
-import type { PositionDraft } from "../lib/position-intent";
+import type { AgentPositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
+import { marketEventKey } from "../lib/types";
 import { compareHeadlineToPortfolio } from "../lib/portfolio-agent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 import { agentClientTimeout } from "../lib/agent-timing";
 
 type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source">; trade?: TradeContext };
-type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: PositionDraft } | { kind: "message"; value: string } |
+type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: AgentPositionDraft } | { kind: "message"; value: string } |
   { kind: "scenario"; value?: { id: string; title: string } } | { kind: "copy"; value: CopyDraft; interpreted?: true };
 type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
@@ -106,6 +107,8 @@ export function useAgentChat(polyWallet: string, profileId?: string) {
     const previousTurn = related.find(({ reply }) => reply?.kind === "answer" && reply.value.marketLookup);
     const previousQuery = previousTurn?.reply?.kind === "answer" ? previousTurn.reply.value.marketLookup?.query : undefined;
     const previousLookup = previousQuery;
+    const seenBriefEvents = [...new Set(related.flatMap(({ reply }) =>
+      reply?.kind === "answer" ? (reply.value.briefs ?? []).map(({ market }) => marketEventKey(market)) : []))].slice(0, 12);
     const recentFills = [...new Set(recent.flatMap(({ text }) => {
       const fill = parseCopyToken(text);
       return fill ? [fill.token] : [];
@@ -118,7 +121,7 @@ export function useAgentChat(polyWallet: string, profileId?: string) {
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
           tradeContext: turn.context.trade,
-          headline: turn.context.story?.title, previousLookup, sharedFill: Boolean(token),
+          headline: turn.context.story?.title, previousLookup, sharedFill: Boolean(token), seenBriefEvents,
           history: related.slice(0, 3).reverse().map(({ text, reply }) => ({ question: text,
             answer: reply?.kind === "answer" ? (reply.value.answer ?? reply.value.points.join(" ")).slice(0, 630) : undefined })),
         }),
@@ -161,7 +164,12 @@ export function useAgentChat(polyWallet: string, profileId?: string) {
         update({ reply: { kind: "copy", value: { token, budget: tradeIntent.budget, drift: tradeIntent.drift }, interpreted: true } });
       } else if (tradeIntent?.kind === "draft") {
         const market = turn.context.market;
-        update({ reply: market ? { kind: "draft", value: { market, side: tradeIntent.side, contracts: tradeIntent.contracts } }
+        const ticket = tradeIntent.useAttachedOrder ? turn.context.trade : undefined;
+        const budget = tradeIntent.budget ?? (tradeIntent.contracts === null ? ticket?.marginBudget : undefined);
+        update({ reply: market ? { kind: "draft", value: { market, side: tradeIntent.side ?? ticket?.side ?? null,
+          contracts: tradeIntent.contracts ?? (budget ? null : ticket?.contracts ?? null), budget,
+          leverage: tradeIntent.leverage ?? ticket?.leverage,
+          ticketOnly: tradeIntent.ticketOnly ?? (ticket?.entryLimit !== undefined ? true : undefined) } }
           : { kind: "message", value: "Choose the exact market you want to trade, then ask me to prepare the order again." } });
       } else {
         update({ reply: { kind: "answer", value: payload as AgentReply }, error: undefined });

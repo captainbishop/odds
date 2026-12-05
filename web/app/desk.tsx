@@ -13,16 +13,18 @@ import { marketRef, readProfileActivity } from "../lib/community";
 import { feedSnapshot, reconcileFeed, timelineTime } from "../lib/timeline";
 import type { FeedSnapshot } from "../lib/timeline";
 import type { Draft, Engagement, MarketRef, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile, TradeShare } from "../lib/community";
-import type { PositionDraft } from "../lib/position-intent";
+import type { AgentPositionDraft, PositionDraft } from "../lib/position-intent";
 import type { PositionLeverage } from "../lib/position-protocol";
 import { previewContracts } from "../lib/position-intent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 import { CopyTicket } from "./copy-ticket";
 import { AgentChat } from "./agent-chat";
+import { AgentOrderReview } from "./agent-order-review";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
+import { isScenarioMarket } from "../lib/scenario";
 import { AgentThreadReply, Avatar, Composer, PostRow, PublisherProfile, ReplyComposer, SocialHeader } from "./community";
 import { SocialInbox, TraderActivity } from "./trader-social";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -286,6 +288,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const drawerTitle = useRef<HTMLHeadingElement>(null);
   const [walletOpen, setWalletOpen] = useState(false);
   const [copyDraft, setCopyDraft] = useState<CopyDraft | null>(null);
+  const [agentOrder, setAgentOrder] = useState<{ draft: AgentPositionDraft; profile: string } | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const polyAccount = usePolyAccount();
   const privateChat = useAgentChat(polyAccount?.address ?? polyWallet, account.profile?.id);
@@ -425,6 +428,14 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     if (!requireAccount()) return;
     setShowTradeChat(false);
     open(draft.market, draft.side ?? undefined, draft.contracts, true);
+  }
+  function reviewAgentOrder(draft: AgentPositionDraft) {
+    if (draft.ticketOnly || isScenarioMarket(draft.market)) {
+      reviewPosition(draft);
+    } else if (account.profile && draft.side && (draft.contracts || draft.budget)) {
+      agentDialog.current?.close();
+      setAgentOrder({ draft, profile: account.profile.id });
+    }
   }
   function goBack() {
     const restore = origin.current;
@@ -777,7 +788,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} openAccounts={() => changeView("Accounts")} back={() => changeView("Profile")} onOpen={open} onPostTrade={postTrade}
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
-      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewPosition} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
+      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
@@ -900,10 +911,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       request={composer} author={account.profile?.handle} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={reviewPosition} reviewCopy={setCopyDraft}/>}
     {account.profile && showTradeChat && <dialog ref={agentDialog} className="trade-agent-dialog" aria-label="Ask Odds privately" onClose={() => setShowTradeChat(false)}>
       <div className="trade-agent-chat">
-        <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewPosition} compact
+        <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder} compact
           dismiss={() => agentDialog.current?.close()} reviewCopy={(draft) => { agentDialog.current?.close(); setCopyDraft(draft); }}/>
       </div>
     </dialog>}
+    {agentOrder && agentOrder.profile === account.profile?.id && <AgentOrderReview draft={agentOrder.draft} close={() => setAgentOrder(null)}
+      onPositions={() => { setAgentOrder(null); changeView("Portfolio"); }}/>}
     {account.profile && copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
       onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
     {account.profile && walletOpen && <WalletPanel close={() => setWalletOpen(false)} repairWallet={repairWallet}

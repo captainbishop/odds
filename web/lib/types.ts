@@ -90,3 +90,4 @@ export type MarketDetail = {
 };
 
 export const marketKey = ({ venue, id }: Pick<Market, "venue" | "id">) => venue + ":" + id;
+export const marketEventKey = ({ venue, eventId, id }: Market) => venue + ":" + (eventId || id);

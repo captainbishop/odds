@@ -4,9 +4,10 @@ import { modelQuestion } from "./agent-trade-intent.ts";
 import type { AgentConversationTurn } from "./agent-trade-intent.ts";
 import { marketLookupQuery, rankMarkets } from "./market-discovery.ts";
 import type { MarketMatch } from "./market-discovery.ts";
-import type { Story } from "./types.ts";
+import type { MarketBrief, Story } from "./types.ts";
 
 type Fact = { id: string; text: string };
+export type AnswerFact = string | { text: string; brief: MarketBrief };
 export type DecisionStance = "hold" | "closed";
 
 export const protectionFacts: Fact[] = [
@@ -14,6 +15,7 @@ export const protectionFacts: Fact[] = [
   { id: "coverage", text: "The funded protection deposit pays the remaining price loss up to the amount locked in the position vault." },
   { id: "payout", text: "The trader can lose their full margin and receive a zero payout. Unused protection goes back to its provider." },
   { id: "scope", text: "This describes Odds’ fixed-term test position. Your position receipt shows whether protection was actually funded." },
+  { id: "liquidation", text: "These vaults have no price-triggered liquidation. The reserve is applied to losses when the position closes." },
 ];
 
 export function connectionFacts(story: Story, market: MarketMatch): Fact[] {
@@ -63,9 +65,12 @@ const answerInstruction = [
   'Return one JSON object only: {"answer":"plain text","factIds":[1,2]}. Include a "stance" field equal to the supplied decision when present. Cite supporting facts by number in factIds, with each choice referring to an actual supplied fact. Return plain text without markdown or links; the interface shows verified links separately.',
 ].join(" ");
 
-export async function composeAgentAnswer(reply: AgentReply, question: string, factTexts: string[], history: AgentConversationTurn[],
+export async function composeAgentAnswer(reply: AgentReply, question: string, factTexts: AnswerFact[], history: AgentConversationTurn[],
   remainingMs: number, decision?: DecisionStance, onQuota?: (seconds: number | null) => void): Promise<AgentReply | null> {
-  const facts = factTexts.filter(Boolean).slice(0, 14).map((text, index) => ({ id: index + 1, text: modelQuestion(text.slice(0, 620)) }));
+  const supplied = factTexts.filter(Boolean).slice(0, 14);
+  const facts = supplied.map((fact, index) => ({
+    id: index + 1, text: modelQuestion((typeof fact === "string" ? fact : fact.text).slice(0, 620)),
+  }));
   const conversation = history.map(({ question, answer }) => ({
     question: modelQuestion(question), answer: answer ? modelQuestion(answer) : undefined,
   }));
@@ -77,5 +82,10 @@ export async function composeAgentAnswer(reply: AgentReply, question: string, fa
   if (!answer || answer.length > 630 || modelQuestion(answer) !== answer || (decision && response?.stance !== decision) ||
       !Array.isArray(ids) || ids.length < 1 || ids.length > 8 ||
       !ids.every((id) => Number.isInteger(id) && facts.some((fact) => fact.id === id))) return null;
-  return { ...reply, explanationEngine: result?.provider === "gemini" ? "gemini" : "qwen", answer, points: [] };
+  const citedBriefs = [...new Set(ids)].flatMap(id => {
+    const fact = supplied[id - 1];
+    return typeof fact === "string" ? [] : [fact.brief];
+  });
+  return { ...reply, ...(citedBriefs.length > 0 && { briefs: citedBriefs }),
+    explanationEngine: result?.provider === "gemini" ? "gemini" : "qwen", answer, points: [] };
 }

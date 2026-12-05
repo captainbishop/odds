@@ -26,7 +26,7 @@ Reply to a headline with `@Odds is there a market for this?` to look for open co
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
-For an attached market, Qwen reads the question and recent private turns before Odds checks venue rules, price history and fresh depth. `@Odds open a short for 100 contracts` prepares a private draft with the requested direction and size. Choose the account in the ticket and review the order before submitting it.
+For an attached market, Qwen reads the question and recent private turns before Odds checks venue rules, price history and fresh depth. Ask Odds to open a short for 100 units and use **Review order** in private chat to get a Devnet quote with the market, size, margin and fees. **Confirm open** requests your wallet signature. Use the trade ticket for resting limits, venue orders, and advanced exit controls.
 
 ## Protected positions on Localnet
 
@@ -68,7 +68,7 @@ For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS orig
 
 ### Trading with a venue account
 
-In a market or agent draft, choose **Polymarket** or **Kalshi** in the order ticket. Review the outcome, quantity, limit and venue balance, then confirm. The ticket shows the order ID and the quantity reported by the venue. Open orders can be canceled from the market or Portfolio. Check **Portfolio → Activity** for venue fills.
+In the order ticket, choose **Polymarket** or **Kalshi**. Review the outcome, quantity, limit and venue balance, then confirm. The ticket shows the order ID and the quantity reported by the venue. Open orders can be canceled from the market or Portfolio. Check **Portfolio → Activity** for venue fills.
 
 - **Polymarket**. Enter the account address shown in your Polymarket profile and approve with its Polygon browser wallet. The connection requires an existing CLOB credential and supports an externally controlled account, a Deposit Wallet with a verifiable owner, or a single-owner-approval Safe. Wallet connections end on reload. Orders use the account’s pUSD or shares.
 - **Kalshi**. Import a dedicated Live or Demo key with `read` and `write::trade`. The browser holds the signing key. Removing it from Odds clears that copy. Revoke it in Kalshi to end its authority there. Demo orders require matching market terms in the demo environment. Sell orders reduce existing exposure immediately up to the available fill and cancel the remainder.

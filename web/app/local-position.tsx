@@ -3,7 +3,7 @@
 import type { TradeShare } from "../lib/community";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
+import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote } from "../lib/position-chain";
 import { positionCollateral } from "../lib/position-protocol";
 import type { PositionLeverage, PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
@@ -13,11 +13,11 @@ import { ScenarioEntryWatch, TestScenarioThesis } from "./scenario-tools";
 import { thesisLimit } from "../lib/position-thesis";
 import { positionReference } from "../lib/review";
 import { broadcastTransfer, walletNetwork } from "../lib/wallet-chain";
-import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
+import { readLocalPositions } from "../lib/wallet-store";
 import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
-import { cents, clock } from "./display";
-import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
+import { PositionReceipt, usePositionReceipts } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
+import { OpenQuoteDetails, signAndReservePosition } from "./open-position-review";
 import { useOddsWallet } from "./use-odds-wallet";
 import { ScenarioSuggestion } from "./scenario-suggestion";
 import { RestingLimitReview, RestingLimitRow } from "./resting-limit-order";
@@ -104,8 +104,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   function open() {
     if (!active || !seconds || !matchesApproval || pending || !withinBudget) return;
     run(async () => {
-      const position = await signLocalPosition(active, read);
-      if (!await reserveLocalPosition({ ...position, title: detail.market.title })) throw new Error("A position is already pending in this wallet.");
+      const position = await signAndReservePosition(active, detail.market.title, read);
       submitted.current = position.signature;
       setRecords(await readLocalPositions(position.terms.trader));
       dismiss();
@@ -130,28 +129,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
         !detail.marketClosed && active.terms.side === "up" &&
         <ScenarioSuggestion id={active.terms.id} rules={active.terms.rulesVersion} contracts={active.terms.contracts}
           currentEntry={seconds ? active.terms.entry / 10_000 : null} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
-      <dl className="ticket perp-breakdown" aria-label="Test position quote">
-        <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
-        <div><dt>Entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
-        <div><dt>Auto-settlement</dt><dd>{scenario ? "After both outcomes are final" : clock(active.terms.expires * 1_000)}</dd></div>
-        {!scenario && <div><dt>Isolated leverage</dt><dd>{active.terms.leverage ?? 2}×</dd></div>}
-        {entryLimit !== undefined && <div><dt>{side === "down" ? "Minimum entry" : "Maximum entry"}</dt><dd>{cents(entryLimit / 10_000)}</dd></div>}
-        <div><dt>Margin + close fee</dt><dd>{sol(amounts.trader)}</dd></div>
-        <div><dt>Network fee + account rent</dt><dd>{sol(BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
-        <div className="perp-total"><dt>From your wallet now</dt><dd>{sol(amounts.trader + BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>
-      </dl>
-      <details className="perp-scenarios review-details"><summary>Size, fees and settlement</summary>
-        <dl className="ticket perp-breakdown">
-          <div><dt>Position units</dt><dd>{active.terms.contracts.toLocaleString("en")}</dd></div>
-          <div><dt>Per 1¢ move</dt><dd>{sol(BigInt(active.terms.contracts) * 100n)}</dd></div>
-          {!scenario && <div><dt>Funded protection</dt><dd>{sol(amounts.protection)}</dd></div>}
-          {active.worstFill !== undefined && <div><dt>Worst reference fill</dt><dd>{cents(active.worstFill / 10_000)}</dd></div>}
-          <div><dt>Close fee included above</dt><dd>{sol(amounts.closeFee)}</dd></div>
-          <div><dt>Vault rent held after close</dt><dd>{sol(BigInt(active.rent))}</dd></div>
-          {active.thesisExit && <div><dt>Thesis authorization rent</dt><dd>{sol(BigInt(active.thesisExit.rent))}</dd></div>}
-          <div><dt>Network fee</dt><dd>{sol(BigInt(active.networkFee))}</dd></div>
-        </dl>
-      </details>
+      <OpenQuoteDetails quote={active} entryLimit={entryLimit}/>
       {detail.scenario && <TestScenarioThesis window={detail.scenario}/>}
       {localThesisExitsEnabled && <div className="position-thesis-form position-opening-thesis">
         <label className="position-thesis-opt-in">

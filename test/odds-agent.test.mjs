@@ -14,6 +14,51 @@ const ask = (input) => askAgent(new Request("https://odds.example/api/agent", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
 }));
 
+test("a market brief shows only the events cited in its answer and finds other events on follow-up", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  const first = "What’s happening in prediction markets?";
+  const next = "what else is happening on the market?";
+  const california = {
+    ticker: "KXCALIFORNIA-27-YES", event_ticker: "KXCALIFORNIA-27", title: "California signs the bill",
+    status: "active", volume_24h_fp: "100000", last_price_dollars: "0.48", close_time: new Date(Date.now() + 86_400_000).toISOString(),
+    created_time: new Date(Date.now() - 10_800_000).toISOString(),
+  };
+  const philly = { ...california, ticker: "KXPHILADELPHIA-27-YES", event_ticker: "KXPHILADELPHIA-27", title: "Philadelphia wins", volume_24h_fp: "400000" };
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === "api.groq.com") {
+      const { messages } = JSON.parse(options.body);
+      const request = JSON.parse(messages[1].content);
+      let result;
+      if (request.prompt) result = { kind: "signals", signal: "all" };
+      else if (request.cards) result = request.cards.map(({ n }) => n);
+      else {
+        assert.ok(request.facts.length > 0);
+        assert.equal(request.facts.filter(({ text }) => text.includes("Philadelphia wins")).length, request.question === first ? 1 : 0);
+        const cited = request.facts.find(({ text }) => text.includes(request.question === first ? "Philadelphia wins" : "California signs the bill"));
+        assert.ok(cited);
+        result = { answer: request.question === first ? "Philadelphia recorded substantial volume." : "California recorded substantial volume.", factIds: [cited.id] };
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
+    }
+    if (url.hostname === "api.elections.kalshi.com" && url.pathname.endsWith("/markets")) return Response.json({ markets: [philly, california] });
+    if (url.hostname === "api.elections.kalshi.com" && url.pathname.endsWith("/candlesticks")) return Response.json({ candlesticks: [] });
+    if (url.hostname === "gamma-api.polymarket.com") return Response.json(url.pathname.endsWith("keyset") ? { events: [] } : []);
+    if (url.hostname === "data-api.polymarket.com") return Response.json({ data: [] });
+    throw new Error("Unexpected venue request");
+  });
+  const previous = await ask({ mode: "private", prompt: first });
+  assert.equal(previous.status, 200);
+  const reply = await previous.json();
+  assert.deepEqual(reply.briefs.map(({ market }) => market.title), ["Philadelphia wins"]);
+  const response = await ask({ mode: "private", prompt: next,
+    history: [{ question: first, answer: reply.answer }], seenBriefEvents: ["Kalshi:KXPHILADELPHIA-27"] });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).briefs.map(({ market }) => market.title), ["California signs the bill"]);
+});
+
 test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", async (t) => {
   const before = process.env.GROQ_API_KEY;
   const fallback = process.env.GEMINI_API_KEY;
@@ -36,6 +81,30 @@ test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", 
     assert.match((await response.json()).error, /Odds Agent couldn’t finish/i);
   }
   assert.equal(upstream.mock.callCount(), 6);
+});
+
+test("the Agent accepts only the requested market order size or budget and leverage", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  let model = { kind: "draft", side: "down", contracts: null, budget: "0.00005", leverage: "3" };
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(input.hostname, "api.groq.com");
+    return Response.json({ choices: [{ message: { content: JSON.stringify(model) } }] });
+  });
+  const market = { venue: "Kalshi", id: "KXTEST" };
+  const response = await ask({ mode: "private", market,
+    prompt: "Could you short this with a margin budget of 0.00005 test SOL and 3× leverage?" });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).tradeIntent, { kind: "draft", provider: "groq", side: "down",
+    contracts: null, budget: "0.00005", leverage: 3 });
+
+  const invented = await ask({ mode: "private", market, prompt: "Could you prepare a short on this?" });
+  assert.deepEqual((await invented.json()).tradeIntent, { kind: "draft", provider: "groq", side: "down", contracts: null, ticketOnly: true });
+
+  model = { kind: "draft", side: "down", contracts: "25", leverage: "3" };
+  const sized = await ask({ mode: "private", market, prompt: "Can you open a short for 25 units at 3x leverage on this market for me?" });
+  assert.deepEqual((await sized.json()).tradeIntent, { kind: "draft", provider: "groq", side: "down", contracts: 25, leverage: 3 });
 });
 
 test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded", async (t) => {
@@ -399,7 +468,7 @@ test("Qwen writes the answer and must cite supplied evidence", async (t) => {
   const reply = { title: "Protection", points: [], evidence: [] };
   const compose = () => composeAgentAnswer(reply, "What does protection cover?", protectionFacts.map(({ text }) => text), [], 5000);
   assert.deepEqual(await compose(), { ...reply, answer, explanationEngine: "qwen" });
-  content = JSON.stringify({ answer: "Guaranteed returns", factIds: [5] });
+  content = JSON.stringify({ answer: "Guaranteed returns", factIds: [99] });
   assert.equal(await compose(), null);
 });
 

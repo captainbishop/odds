@@ -3,7 +3,8 @@
 import { ArrowUp, History, LockKeyhole, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { marketRef } from "../lib/community";
-import type { PositionDraft } from "../lib/position-intent";
+import type { AgentPositionDraft } from "../lib/position-intent";
+import { isScenarioMarket } from "../lib/scenario";
 import type { CopyDraft } from "../lib/copy-fill";
 import type { Market } from "../lib/types";
 import { marketKey } from "../lib/types";
@@ -17,7 +18,7 @@ import "./trade-agent.css";
 const suggestions = ["Find a window trade", "What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
 
 export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact = false, dismiss }: {
-  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: PositionDraft) => void; reviewCopy: (draft: CopyDraft) => void;
+  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: AgentPositionDraft) => void; reviewCopy: (draft: CopyDraft) => void;
   compact?: boolean; dismiss?: () => void;
 }) {
   const [input, setInput] = useState("");
@@ -98,10 +99,19 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                   <p>{turn.reply.value.title}</p>
                   <a className="primary-button" href={"/?view=markets&venue=Polymarket&market=" + encodeURIComponent(turn.reply.value.id)}>Review window</a>
                 </> : <p>Attach a deadline market to check for a current window trade.</p>
-                : turn.reply?.kind === "draft" ? <><p>Review current venue prices and your exposure before taking a position.</p>
-                  <button type="button" className="primary-button" onClick={() => {
-                    if (turn.reply?.kind === "draft") reviewPosition(turn.reply.value);
-                  }}>Review position</button></>
+                : turn.reply?.kind === "draft" ? (() => {
+                  const draft = turn.reply.value;
+                  if (draft.ticketOnly || isScenarioMarket(draft.market)) return <>
+                    <p>Set the requested order controls in the trade ticket.</p>
+                    <button type="button" className="text-button" onClick={() => reviewPosition(draft)}>Open trade ticket</button>
+                  </>;
+                  if (!draft.side || (!draft.contracts && !draft.budget)) return <p>Tell me the direction and the size in units or your margin budget in test SOL.</p>;
+                  return <>
+                    <p>{draft.side === "up" ? "Long" : "Short"} · {draft.market.outcome} · {draft.contracts ?
+                      draft.contracts.toLocaleString("en") + " units" : draft.budget + " test SOL margin"} · {draft.leverage ?? 2}×</p>
+                    <button type="button" className="primary-button" onClick={() => reviewPosition(draft)}>Review order</button>
+                  </>;
+                })()
                 : turn.reply?.kind === "copy" ? <>
                   <p>{turn.reply.value.token ? "Verify the source fill, then size the order against today’s book."
                     : "Paste the trader’s Odds fill link to check the position and current price."}</p>

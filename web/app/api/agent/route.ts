@@ -7,9 +7,9 @@ import { marketWords } from "../../../lib/market-discovery.ts";
 import { readNews } from "../../../lib/news.ts";
 import { httpsLink } from "../../../lib/upstream.ts";
 import { compareStoryMarkets, composeAgentAnswer, connectionFacts, protectionFacts } from "../../../lib/agent-explanation.ts";
-import type { DecisionStance } from "../../../lib/agent-explanation.ts";
+import type { AnswerFact, DecisionStance } from "../../../lib/agent-explanation.ts";
 import { readMarketBriefs } from "../../../lib/market-briefs.ts";
-import { diverseBriefs, signalLabels } from "../../../lib/types.ts";
+import { diverseBriefs, marketEventKey, signalLabels } from "../../../lib/types.ts";
 import { interpretAgentRequest, modelQuestion } from "../../../lib/agent-trade-intent.ts";
 import type { AgentConversationTurn } from "../../../lib/agent-trade-intent.ts";
 import { agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-timing.ts";
@@ -24,7 +24,7 @@ function conversation(value: unknown): AgentConversationTurn[] {
 
 const capabilities = [
   "Odds Agent can find active contracts across Kalshi and Polymarket, explain their rules, reference prices and order books, and compare verified publisher reports with markets.",
-  "Odds Perp offers Market and resting Limit orders on Solana Devnet in test SOL, with optional exits and funded protection for eligible positions. Venue orders use the connected venue account.",
+  "Odds offers fixed-term test positions on Solana Devnet, with Market and resting Limit orders, signed optional exits and funded protection for eligible positions. Standard positions can settle after 15 minutes even if the position is healthy. Venue orders use the connected venue account.",
   "The Agent can prepare an order or a verified-fill copy review. The wallet holder reviews and signs any new trade separately.",
   "If a question requires live facts, a source, or an exact market and those facts have not been retrieved, ask for that context.",
 ];
@@ -32,7 +32,7 @@ const capabilities = [
 export async function POST(request: Request) {
   const deadline = Date.now() + agentRequestTimeout;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
-    story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown;
+    story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown; seenBriefEvents?: unknown;
     sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
   };
   const postLink = postContext && { label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) };
   const route = await interpretAgentRequest(prompt, {
-    attachedMarket: hasMarket, attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
+    attachedMarket: hasMarket, attachedOrder: Boolean(trade), attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
     sharedFill: input?.sharedFill === true, headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
     points: [], evidence: [], tradeIntent, routingEngine,
   }, { headers });
 
-  const explain = async (reply: AgentReply, facts = reply.points, decision?: DecisionStance) => {
+  const explain = async (reply: AgentReply, facts: AnswerFact[] = reply.points, decision?: DecisionStance) => {
     const result = await composeAgentAnswer({ ...reply, routingEngine }, prompt, facts, history, deadline - Date.now(), decision, onQuota);
     return result ? Response.json(result, { headers }) : unavailable();
   };
@@ -107,12 +107,22 @@ export async function POST(request: Request) {
   if (route.kind === "signals" && !hasMarket && !storyUrl) {
     const focus = route.signal;
     const { items } = await readMarketBriefs(focus, modelQuestion(prompt), deadline);
-    const briefs = (focus === "all" ? diverseBriefs(items) : items).slice(0, 5);
-    const facts = briefs.length ? briefs.map(({ market, observation, check }) => market.venue + " · " + market.title + " · " + observation + " " + check) :
-      [focus === "unusual" ? "The latest checked markets have no verified signals that meet both volume and price-move thresholds. These thresholds cannot establish insider trading." :
+    const seen = new Set<string>(privateChat && !route.revisit && Array.isArray(input?.seenBriefEvents)
+      ? input.seenBriefEvents.slice(0, 16).filter(key => typeof key === "string" && /^(Kalshi|Polymarket):[a-z\d.:_-]{1,256}$/i.test(key)) : []);
+    const events = new Set(seen);
+    const briefs = (focus === "all" ? diverseBriefs(items) : items).filter(({ market }) => {
+      const key = marketEventKey(market);
+      if (events.has(key)) return false;
+      events.add(key);
+      return true;
+    }).slice(0, 5);
+    const facts = briefs.length ? briefs.map(brief => ({ brief,
+      text: [brief.market.venue, brief.market.title, brief.observation, brief.check].join(" · "),
+    })) : [seen.size && items.length ? "The current verified signals are all for events already shown. There are no additional qualifying events in the checked data." :
+      focus === "unusual" ? "The latest checked markets have no verified signals that meet both volume and price-move thresholds. These thresholds cannot establish insider trading." :
         focus === "wallet" ? "No qualifying recent, verified fill was found from the tracked Polymarket leaderboard wallets on an open contract." :
           "There were no qualifying verified signals in the checked markets."];
-    return explain({ title: focus === "all" ? "Market activity" : signalLabels[focus], briefs, points: [], evidence: [] }, facts);
+    return explain({ title: focus === "all" ? "Market activity" : signalLabels[focus], points: [], evidence: [] }, facts);
   }
 
   const storyRequest = storyUrl ? readNews().then((sources) => sources.flatMap((source) => source.items).find((item) => item.url === storyUrl) ?? null).catch(() => null) : null;
