@@ -1,0 +1,29 @@
+
+.exchange-page { max-width: 740px; }
+.exchange-row { display: flex; justify-content: space-between; gap: 12px; }
+.exchange-tabs, .exchange-outcomes { display: flex; flex-wrap: wrap; gap: 6px; }
+.exchange-tabs :is(a, span, button), .exchange-outcomes button {
+  appearance: none; color: var(--muted); background: transparent; border: 0; border-radius: 9px;
+  min-height: 42px; padding: 0 11px; display: inline-flex; align-items: center; font: inherit; font-weight: 650;
+}
+.exchange-tabs :is([aria-pressed="true"], [aria-current="page"]), .exchange-outcomes button[aria-pressed="true"] {
+  color: var(--ink); background: var(--surface, var(--line));
+}
+.exchange-tabs button, .exchange-outcomes button { cursor: pointer; }
+.exchange-outcomes button { min-width: 84px; justify-content: center; border: 1px solid var(--line); }
+.exchange-outcomes button:first-child[aria-pressed="true"] { color: var(--up, var(--ink)); }
+.exchange-outcomes button:last-child[aria-pressed="true"] { color: var(--down, var(--ink)); }
+.exchange-book, .exchange-holdings, .exchange-order { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.exchange-book h3, .exchange-holdings h3, .exchange-ticket legend { font-size: 15px; font-weight: 700; }
+.exchange-book-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.exchange-book table { width: 100%; text-align: left; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.exchange-book table caption { text-align: left; font-weight: 650; padding-block: 4px; }
+.exchange-book :is(th, td) { padding: 4px 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.exchange-book th { color: var(--muted); font-weight: normal; }
+.exchange-ticket legend { margin-bottom: 8px; }
+.exchange-ticket .primary-button, .exchange-withdraw button { justify-self: start; }
+.exchange-order { margin-top: 5px; }
+.exchange-page summary { cursor: pointer; width: fit-content; }
+.exchange-page details p { margin-bottom: 5px; }
+.exchange-review { scroll-margin-top: 20px; }
+@media (max-width: 380px) { .exchange-tabs :is(a, span, button) { padding-inline: 8px; } }

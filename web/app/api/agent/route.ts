@@ -16,7 +16,9 @@ import { agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-tim
 import { isAddress } from "@solana/kit";
 import { communityMarketLink, communityMarketUrl, communitySource, communityStates } from "../../../lib/community-market.ts";
 import { readCommunityMarket } from "../../../lib/community-market-chain.ts";
-import { serverWalletRpc } from "../../../lib/server-wallet-chain.ts";
+import { serverWalletRpc, verifiedServerGenesis } from "../../../lib/server-wallet-chain.ts";
+import { exchangeBookDraft, exchangeMarketLink, exchangeMarketUrl } from "../../../lib/exchange-market.ts";
+import { readExchangeMarket } from "../../../lib/exchange-market-chain.ts";
 import { formatSol } from "../../../lib/wallet-chain.ts";
 
 function conversation(value: unknown): AgentConversationTurn[] {
@@ -38,7 +40,7 @@ export async function POST(request: Request) {
   const deadline = Date.now() + agentRequestTimeout;
   let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
     story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown; seenBriefEvents?: unknown;
-    community?: unknown; sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
+    community?: unknown; exchange?: unknown; sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
     const declared = Number(request.headers.get("content-length"));
     if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
@@ -55,7 +57,9 @@ export async function POST(request: Request) {
     return Response.json({ error }, { status: 400 });
   }
   const { id, venue } = input?.market ?? {};
-  const community = privateChat && (communityMarketLink(prompt) ||
+  const exchange = privateChat && (exchangeMarketLink(prompt) ||
+    (typeof input?.exchange === "string" && isAddress(input.exchange) ? input.exchange : undefined));
+  const community = privateChat && !exchange && (communityMarketLink(prompt) ||
     (typeof input?.community === "string" && isAddress(input.community) ? input.community : undefined));
   const hasMarket = typeof id === "string" && id.length <= 160 && /^[a-z0-9][a-z0-9.:_-]*$/i.test(id) && (venue === "Kalshi" || venue === "Polymarket");
   const storyUrl = httpsLink(input?.story);
@@ -85,7 +89,7 @@ export async function POST(request: Request) {
   const postLink = postContext && { label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) };
   const route = await interpretAgentRequest(prompt, {
     attachedMarket: hasMarket, attachedOrder: Boolean(trade), attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
-    sharedFill: input?.sharedFill === true, attachedCommunity: Boolean(community), headline: attachedHeadline, postText: postContext?.body, history,
+    sharedFill: input?.sharedFill === true, attachedCommunity: Boolean(community), attachedExchange: Boolean(exchange), headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
   }, Math.min(agentRoutingTimeout, deadline - Date.now()), onQuota);
@@ -99,6 +103,34 @@ export async function POST(request: Request) {
     const result = await composeAgentAnswer({ ...reply, routingEngine }, prompt, facts, history, deadline - Date.now(), decision, onQuota);
     return result ? Response.json(result, { headers }) : unavailable();
   };
+  if (exchange) {
+    const market = await verifiedServerGenesis().then(() => readExchangeMarket(exchange, serverWalletRpc)).catch(() => null);
+    if (!market) return Response.json({ error: "Odds couldn’t verify this order book on Solana." }, { status: 502, headers });
+    const source = communitySource(market.source);
+    const evidence = [{ label: "Community order book", url: exchangeMarketUrl(market.address) },
+      ...(source ? [{ label: "Published resolution source", url: source }] : [])];
+    const available = market.result === 0 && Date.now() < market.closes * 1000;
+    if (route.kind === "exchange") {
+      const draft = available && !route.custom && route.side
+        ? exchangeBookDraft(market, route.side === "yes", route.units ? BigInt(route.units) : null,
+          route.budget ? BigInt(route.budget) : undefined, route.limit) : null;
+      const answer = !available ? "This book has closed."
+        : route.custom ? "Use the market ticket to set those terms. I can prepare an immediate book order here."
+        : !route.side || (!route.units && !route.budget) ? "Tell me Yes or No and give me a budget in test SOL or a number of units."
+        : !draft ? "The current book can’t fill that order within your terms. You can set a resting limit in the market ticket."
+        : "I prepared " + draft.units + " " + (draft.yes ? "Yes" : "No") + " units at up to " + draft.limit / 100 +
+          "%. Review the price and stake, then sign with your wallet.";
+      return Response.json({ title: market.question, points: [], answer, evidence, routingEngine,
+        ...(draft && { exchangeTrade: draft }) } satisfies AgentReply, { headers });
+    }
+    return explain({ title: market.question, points: [], evidence }, [
+      "User-published market question: “" + market.question + "”. The rule for Yes is “" + market.rule + "”.",
+      "This is a community order book on Solana Devnet. State: " + (available ? "open" :
+        (["closed to trading", "Yes won", "No won", "Void"][market.result])) + ". Closes " + new Date(market.closes * 1000).toISOString() + ".",
+      "The published resolver can act after closing during a seven-day window. After that an unresolved market can be marked void.",
+      "The market pairs complementary bids. An immediate order must fill fully at or below the approved price. The user can also provide liquidity to the outcome pool.",
+    ]);
+  }
   if (community) {
     const market = await readCommunityMarket(community, serverWalletRpc).catch(() => null);
     if (!market) return Response.json({ error: "Odds couldn’t verify this community market on Solana." }, { status: 502, headers });

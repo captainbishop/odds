@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AccountState } from "../../lib/account-model";
 import { communityRefundDeadline, communitySource, communityStates } from "../../lib/community-market";
+import { exchangeProgram } from "../../lib/exchange-market";
 import type { CommunityAction, CommunityDraft, CommunityMarket } from "../../lib/community-market";
 import { confirmCommunity, prepareCommunity, signCommunity } from "../../lib/community-market-chain";
 import { explorerLink, formatSol, parseSol, walletNetwork, walletScope } from "../../lib/wallet-chain";
@@ -273,6 +274,7 @@ function CommunityDesk({ signedIn, signIn, initialMarket, reviewOffer }: {
       </div>
     </section>}
     {!selected && !creating && <section className="community-market-list" aria-label="Markets">
+      {exchangeProgram && <a className="text-button community-source" href="/community-exchange">Trade community order books ↗</a>}
       {list.loading && <LoadingMark compact label="Loading community markets"/>}
       {list.error && <p className="fine" role="status">Couldn’t load markets. <button type="button" className="text-button"
         onClick={() => refresh(value => value + 1)}>Retry</button></p>}

@@ -295,9 +295,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [agentOrder, setAgentOrder] = useState<{ draft: AgentPositionDraft; profile: string } | null>(null);
   const [polyWallet, setPolyWallet] = useLocal("odds.portfolio.polymarket", "");
   const polyAccount = usePolyAccount();
-  const communityContext = new URLSearchParams(initialQuery).get("community");
+  const chatQuery = new URLSearchParams(initialQuery);
+  const communityContext = chatQuery.get("community");
+  const exchangeContext = chatQuery.get("exchange");
   const privateChat = useAgentChat(polyAccount?.address ?? polyWallet, account.profile?.id,
-    communityContext && isAddress(communityContext) ? communityContext : undefined);
+    communityContext && isAddress(communityContext) ? communityContext : undefined,
+    exchangeContext && isAddress(exchangeContext) ? exchangeContext : undefined);
   const agentDialog = useRef<HTMLDialogElement>(null);
   const [showTradeChat, setShowTradeChat] = useState(false);
   useEffect(() => {

@@ -9,6 +9,7 @@ import type { CopyDraft } from "../lib/copy-fill";
 import type { Market } from "../lib/types";
 import { marketKey } from "../lib/types";
 import { communityMarketUrl } from "../lib/community-market";
+import { exchangeMarketUrl, exchangeReviewLink } from "../lib/exchange-market";
 import { OddsAnswer } from "./community";
 import { AgentThinking } from "./loading-mark";
 import { MarketPicker } from "./market-picker";
@@ -30,6 +31,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
   const market = active?.context.market;
   const story = active?.context.story;
   const community = active?.context.community;
+  const exchange = active?.context.exchange;
   const turns = active?.turns;
   const busy = turns?.some((turn) => chat.pending.includes(turn.id)) ?? false;
   const choices: MarketChoice[] = [...markets];
@@ -80,7 +82,8 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
         {!turns?.length && !compact && <div className="chat-empty">
           <img src="/odds-mark.svg" alt="" width={56} height={56}/>
           <h2>Ask Odds</h2>
-          <div className="chat-suggestions">{(community ? ["Prepare the trade for me", "What would make this market resolve Yes?"]
+          <div className="chat-suggestions">{(exchange ? ["What would make this market resolve Yes?", "Prepare a Yes trade with 0.001 test SOL"]
+            : community ? ["Prepare the trade for me", "What would make this market resolve Yes?"]
             : story ? ["Find markets for this headline", "Why does this headline match a market?"] : suggestions)
             .map((text) => <button type="button" key={text} onClick={() => { setInput(text); prompt.current?.focus(); }}>{text}</button>)}</div>
         </div>}
@@ -97,6 +100,9 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                   <OddsAnswer answer={turn.reply.value} useMarket={compact ? undefined : (next) => { chat.setMarket(next); prompt.current?.focus(); }}/>
                   {turn.reply.value.communityTrade && <a className="primary-button"
                     href={communityMarketUrl(turn.reply.value.communityTrade.market, true)}>Review trade</a>}
+                  {turn.reply.value.exchangeTrade && <a className="primary-button"
+                    href={exchangeReviewLink(turn.reply.value.exchangeTrade.market,
+                      { ...turn.reply.value.exchangeTrade, kind: "order", immediate: true })}>Review order</a>}
                   {turn.reply.value.marketLookup && <button type="button" className="text-button"
                     onClick={() => active && !busy && void chat.reply(active.id, turn)}>Search markets again</button>}
                 </>
@@ -137,7 +143,8 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
     <form className="chat-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
       {story && <p className="fine chat-story">{story.source} · {story.title}</p>}
       {community && <p className="fine chat-story"><a className="outbound" href={communityMarketUrl(community)}>Attached community market</a></p>}
-      {!compact && !community && <MarketPicker label="Market context" value={market} markets={choices} onChange={(next) => chat.setMarket(next && marketRef(next))}/>}
+      {exchange && <p className="fine chat-story"><a className="outbound" href={exchangeMarketUrl(exchange)}>Attached community order book</a></p>}
+      {!compact && !community && !exchange && <MarketPicker label="Market context" value={market} markets={choices} onChange={(next) => chat.setMarket(next && marketRef(next))}/>}
       <div className="chat-input">
         <textarea ref={prompt} rows={2} maxLength={500} aria-label="Ask Odds privately" placeholder="Ask Odds privately…" value={input}
           onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => {

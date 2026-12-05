@@ -14,15 +14,16 @@ import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
 import { agentClientTimeout } from "../lib/agent-timing";
 import { communityMarketLink } from "../lib/community-market";
+import { exchangeMarketLink } from "../lib/exchange-market";
 
-type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source">; trade?: TradeContext; community?: Address };
+type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source">; trade?: TradeContext; community?: Address; exchange?: Address };
 type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: AgentPositionDraft } | { kind: "message"; value: string } |
   { kind: "scenario"; value?: { id: string; title: string } } | { kind: "copy"; value: CopyDraft; interpreted?: true };
 type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
 const emptyHistory: Conversation[] = [];
 
-export function useAgentChat(polyWallet: string, profileId?: string, attachedCommunity?: Address) {
+export function useAgentChat(polyWallet: string, profileId?: string, attachedCommunity?: Address, attachedExchange?: Address) {
   const key = profileId ? "odds.agent.chats." + profileId : null;
   const [saved, setSaved] = useState<{ key: string; history: Conversation[] } | null>(null);
   const history = saved?.key === key ? saved.history : emptyHistory;
@@ -80,22 +81,23 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
     setActiveId(id);
     if (seed) void reply(id, turns[0]);
   }
-  const startCommunity = useEffectEvent((market: Address) => start({ community: market }));
+  const startAttached = useEffectEvent((context: ChatContext) => start(context));
   const ready = Boolean(key && saved?.key === key);
   useEffect(() => {
-    const handoff = key && attachedCommunity ? key + ":" + attachedCommunity : null;
-    if (handoff && ready && attachedCommunity && attached.current !== handoff) {
+    const market = attachedExchange ?? attachedCommunity;
+    const handoff = key && market ? key + ":" + (attachedExchange ? "exchange:" : "community:") + market : null;
+    if (handoff && ready && market && attached.current !== handoff) {
       attached.current = handoff;
-      startCommunity(attachedCommunity);
+      startAttached(attachedExchange ? { exchange: market } : { community: market });
     }
-  }, [attachedCommunity, key, ready]);
+  }, [attachedCommunity, attachedExchange, key, ready]);
 
   function setMarket(market?: MarketRef) {
     if (!active) {
       if (market) start({ market });
       return;
     }
-    setHistory((items) => items.map((item) => item.id === active.id ? { ...item, context: { ...item.context, market, community: undefined } } : item));
+    setHistory((items) => items.map((item) => item.id === active.id ? { ...item, context: { ...item.context, market, community: undefined, exchange: undefined } } : item));
   }
 
   async function reply(chatId: string, turn: ChatTurn) {
@@ -115,7 +117,7 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
     const recent = previousTurns.slice(0, index === -1 ? undefined : index).slice(-6).reverse();
     const related = recent.filter(({ context }) =>
       context.story?.url === turn.context.story?.url && context.market?.id === turn.context.market?.id &&
-      context.market?.venue === turn.context.market?.venue && context.community === turn.context.community);
+      context.market?.venue === turn.context.market?.venue && context.community === turn.context.community && context.exchange === turn.context.exchange);
     const previousTurn = related.find(({ reply }) => reply?.kind === "answer" && reply.value.marketLookup);
     const previousQuery = previousTurn?.reply?.kind === "answer" ? previousTurn.reply.value.marketLookup?.query : undefined;
     const previousLookup = previousQuery;
@@ -132,7 +134,7 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "private", prompt: turn.text, market: turn.context.market, story: turn.context.story?.url,
-          tradeContext: turn.context.trade, community: turn.context.community,
+          tradeContext: turn.context.trade, community: turn.context.community, exchange: turn.context.exchange,
           headline: turn.context.story?.title, previousLookup, sharedFill: Boolean(token), seenBriefEvents,
           history: related.slice(0, 3).reverse().map(({ text, reply }) => ({ question: text,
             answer: reply?.kind === "answer" ? (reply.value.answer ?? reply.value.points.join(" ")).slice(0, 630) : undefined })),
@@ -196,6 +198,11 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
   function send(text: string) {
     const question = text.trim();
     if (!key || scope.current?.key !== key || !question || question.length > 500 || active?.turns.some((turn) => pending.includes(turn.id))) return false;
+    const exchange = exchangeMarketLink(question);
+    if (exchange && active?.context.exchange !== exchange) {
+      start({ exchange }, question);
+      return true;
+    }
     const community = communityMarketLink(question);
     if (community && active?.context.community !== community) {
       start({ community }, question);
