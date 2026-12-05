@@ -145,6 +145,12 @@
   border-radius: 15px;
 }
 .landing-featured, .landing-activity { padding: clamp(14px, 2.2vw, 25px); box-shadow: 0 12px 50px -40px var(--landing-glow); }
+.landing-featured-slot { position: relative; min-width: 0; }
+.landing-featured-slot:has(.landing-feature-controls) .landing-featured > header .landing-market-meta {
+  min-height: 30px; padding-inline-end: 85px;
+}
+.landing-feature-controls { position: absolute; inset-block-start: 5px; inset-inline-end: 10px; display: flex; }
+.landing-feature-controls .icon-button { width: 44px; height: 44px; }
 .landing-featured > header, .landing-market-card-head { display: flex; align-items: flex-start; gap: 12px; }
 .landing-featured > header > div, .landing-market-card-head > div { min-width: 0; }
 .landing-market-meta { color: var(--muted); font-size: 12px; margin-block-end: 4px; }

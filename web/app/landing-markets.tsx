@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, Bitcoin, ChartNoAxesCombined, CloudSun, FlaskConical, Globe2, Landmark, Search, Trophy } from "lucide-react";
+import { ArrowRight, Bitcoin, ChartNoAxesCombined, ChevronRight, CloudSun, FlaskConical, Globe2, Landmark, Pause, Play, Search, Trophy } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { referenceMark } from "../lib/review";
 import type { Feed, Market, MarketCardDetails, MarketDetail } from "../lib/types";
 import { marketKey } from "../lib/types";
@@ -18,6 +18,7 @@ const primaryCategories = ["All", "Sports", "Politics", "Crypto", "Economics", "
 const catalog = "/?view=markets";
 const feedUrl = "/api/feed?section=markets";
 const rotationInterval = 18_000;
+type Preview = { value: MarketDetail; received: number };
 
 function marketHref(market: Market) {
   return catalog + "&" + new URLSearchParams({ venue: market.venue, market: market.id });
@@ -49,9 +50,15 @@ function MarketArt({ market, imageUrl }: { market: Market; imageUrl?: string | n
   </span>;
 }
 
-function FeaturedChart({ market, visible }: { market: Market; visible: boolean }) {
-  const query = new URLSearchParams({ venue: market.venue, id: market.id });
-  const { value, loading, error, received } = useRemote<MarketDetail>(visible ? "/api/market?" + query : null, 15_000);
+function detailPath(market: Market) {
+  return "/api/market?" + new URLSearchParams({ venue: market.venue, id: market.id });
+}
+
+function FeaturedChart({ market, visible, preview }: { market: Market; visible: boolean; preview?: Preview }) {
+  const quote = useRemote<MarketDetail>(visible ? detailPath(market) : null, 15_000);
+  const { loading, error } = quote;
+  const value = quote.value ?? preview?.value;
+  const received = quote.received ?? preview?.received;
   const prices = value?.history.flatMap(({ price, time }) => price === null ? [] : [{ price, time }]).slice(-90) ?? [];
   const book = value?.book;
   const mark = value && !error && received && !value.marketClosed ? referenceMark(value.book, received) : null;
@@ -88,7 +95,9 @@ function FeaturedChart({ market, visible }: { market: Market; visible: boolean }
   </figure>;
 }
 
-function FeaturedMarket({ market, card, delayed, visible }: { market: Market; card?: MarketCardDetails; delayed: boolean; visible: boolean }) {
+function FeaturedMarket({ market, card, delayed, visible, preview }: {
+  market: Market; card?: MarketCardDetails; delayed: boolean; visible: boolean; preview?: Preview;
+}) {
   const title = card?.title ?? market.title;
   return <article className="landing-featured" data-market-tone={market.category} aria-labelledby="landing-featured-title">
     <header>
@@ -105,9 +114,9 @@ function FeaturedMarket({ market, card, delayed, visible }: { market: Market; ca
         </dl>
         <Link className="landing-primary" href={marketHref(market)} prefetch={false}>Open market <ArrowRight size={16} aria-hidden="true"/></Link>
       </div>
-      <FeaturedChart market={market} visible={visible}/>
+      <FeaturedChart key={marketKey(market)} market={market} visible={visible} preview={preview}/>
     </div>
-    <MarketNews market={market} includeRecent/>
+    <MarketNews key={marketKey(market)} market={market} includeRecent/>
   </article>;
 }
 
@@ -129,7 +138,10 @@ export function LandingMarkets() {
   const [retry, setRetry] = useState(0);
   const [rotation, setRotation] = useState(0);
   const [visible, setVisible] = useState(true);
-  const [featuredKey, setFeaturedKey] = useState<string | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const [playing, setPlaying] = useState<boolean>();
+  const [selection, setSelection] = useState<{ key: string; preview?: Preview }>();
+  const hero = useRef<HTMLDivElement>(null);
   const browse = useRef<HTMLDivElement>(null);
   const activity = useRef<HTMLElement>(null);
   const { value, loading, error, received } = useRemote<Feed>(feedUrl, visible ? 45_000 : null, retry);
@@ -143,7 +155,12 @@ export function LandingMarkets() {
     const text = [market.title, market.venue, market.outcome, market.id, card?.title, ...(card?.options.map(({ label }) => label) ?? [])].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
-  const featured = !terms.length ? results.find((market) => marketKey(market) === featuredKey) ?? results[0] : undefined;
+  const featuredPool = terms.length ? [] : results.filter(({ volume24h }) => volume24h > 0).slice(0, 8);
+  const selected = featuredPool.findIndex(market => marketKey(market) === selection?.key);
+  const featured = featuredPool[Math.max(0, selected)] ?? (!terms.length ? results[0] : undefined);
+  const next = featuredPool.length > 1 ? featuredPool[(Math.max(0, selected) + 1) % featuredPool.length] : undefined;
+  const detail = useRemote<MarketDetail>(visible && next ? detailPath(next) : null, null);
+  const autoRotate = playing ?? !reducedMotion;
   const otherMarkets = results.filter((market) => market !== featured);
   const activityMarkets = markets.filter((market) => market !== featured);
   const slice = (items: Market[], capacity: number, step: number) => {
@@ -152,29 +169,41 @@ export function LandingMarkets() {
   };
   const shown = slice(otherMarkets, 9, 4);
   const trending = slice(activityMarkets, 4, 3);
-  const canRotate = !terms.length && (otherMarkets.length > 9 || Boolean(featured && activityMarkets.length > 4));
+  const rotateLists = !terms.length && (otherMarkets.length > 9 || Boolean(featured && activityMarkets.length > 4));
   const delayed = (market: Market) => Boolean(error || value?.sources.some(({ name, state }) => name === market.venue && state === "delayed"));
 
-  useEffect(() => {
-    if (featured && marketKey(featured) !== featuredKey) setFeaturedKey(marketKey(featured));
-  }, [featured, featuredKey]);
+  function advance() {
+    if (!next) return;
+    const key = marketKey(next);
+    const preview = detail.value && detail.received && marketKey(detail.value.market) === key
+      ? { value: detail.value, received: detail.received } : undefined;
+    setSelection({ key, preview });
+  }
 
   useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function updateMotion() { setReducedMotion(motion.matches); }
     function updateVisibility() { setVisible(!document.hidden); }
+    updateMotion();
     updateVisibility();
+    motion.addEventListener("change", updateMotion);
     document.addEventListener("visibilitychange", updateVisibility);
-    return () => document.removeEventListener("visibilitychange", updateVisibility);
+    return () => {
+      motion.removeEventListener("change", updateMotion);
+      document.removeEventListener("visibilitychange", updateVisibility);
+    };
   }, []);
 
+  const rotate = useEffectEvent(() => {
+    const hover = window.matchMedia("(hover: hover)").matches;
+    const interacting = (element: HTMLElement | null) => element?.matches(":focus-within") || (hover && element?.matches(":hover"));
+    if (autoRotate && !interacting(hero.current)) advance();
+    if (!reducedMotion && rotateLists && !interacting(browse.current) && !interacting(activity.current)) setRotation(value => value + 1);
+  });
+  const canRotate = Boolean(next && autoRotate) || rotateLists && !reducedMotion;
   useEffect(() => {
     if (!visible || !canRotate) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const hover = window.matchMedia("(hover: hover)");
-    const timer = window.setInterval(() => {
-      const interacting = [browse.current, activity.current].some((element) =>
-        element?.matches(":focus-within") || (hover.matches && element?.matches(":hover")));
-      if (!motion.matches && !interacting) setRotation((previous) => previous + 1);
-    }, rotationInterval);
+    const timer = window.setInterval(() => rotate(), rotationInterval);
     return () => window.clearInterval(timer);
   }, [visible, canRotate, category]);
 
@@ -184,17 +213,27 @@ export function LandingMarkets() {
       <div className="search landing-search" role="search">
         <Search size={18} aria-hidden="true"/>
         <input type="search" aria-label="Search markets" name="market" autoComplete="off" placeholder="Search markets"
-          value={search} onChange={(event) => { setSearch(event.currentTarget.value); setRotation(0); }}/>
+          value={search} onChange={(event) => { setSearch(event.currentTarget.value); setSelection(undefined); setRotation(0); }}/>
       </div>
     </div>
     <CategoryBar categories={categories} featured={primaryCategories} wideOnly={["Business", "World"]}
-      selected={category} select={(next) => { setCategory(next); setFeaturedKey(null); setRotation(0); }}
+      selected={category} select={(category) => { setCategory(category); setSelection(undefined); setRotation(0); }}
       label="Market categories" moreLabel="More market categories" className="landing-category-nav"/>
     {loading ? <div className="landing-market-placeholder" role="status">Loading markets…</div> : error && !value ? <div className="landing-market-placeholder" role="status">
       <p>Market prices are temporarily unavailable.</p><button type="button" className="text-button" onClick={() => setRetry((count) => count + 1)}>Try again</button>
     </div> : null}
     {featured && <div className="landing-discover-hero">
-      <FeaturedMarket key={marketKey(featured)} market={featured} card={value?.marketCards?.[marketKey(featured)]} delayed={delayed(featured)} visible={visible}/>
+      <div className="landing-featured-slot" ref={hero}>
+        <FeaturedMarket market={featured} card={value?.marketCards?.[marketKey(featured)]} delayed={delayed(featured)}
+          visible={visible} preview={selection?.key === marketKey(featured) ? selection?.preview : undefined}/>
+        {next && <div className="landing-feature-controls" aria-label="Trending markets" role="group">
+          <button type="button" className="icon-button" title={autoRotate ? "Pause market rotation" : "Play market rotation"}
+            aria-label={autoRotate ? "Pause market rotation" : "Play market rotation"} onClick={() => setPlaying(!autoRotate)}>
+            {autoRotate ? <Pause size={16}/> : <Play size={16}/>}
+          </button>
+          <button type="button" className="icon-button" title="Next trending market" aria-label="Next trending market" onClick={advance}><ChevronRight size={18}/></button>
+        </div>}
+      </div>
       {trending.length > 0 && <aside className="landing-activity" aria-labelledby="landing-activity-title" ref={activity}>
         <header><h2 id="landing-activity-title">Market activity</h2></header>
         <ul>{trending.map((market) => <li key={marketKey(market)}>
