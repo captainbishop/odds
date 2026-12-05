@@ -1,4 +1,13 @@
-import type { Market, Venue } from "./types.ts";
+import type { Market, Venue, VolumeSignal } from "./types.ts";
+
+export function rankTrendingMarkets(markets: Market[], signals: ReadonlyMap<string, VolumeSignal>) {
+  const venueVolume = new Map<Venue, number>();
+  for (const { venue, volume24h } of markets) venueVolume.set(venue, (venueVolume.get(venue) ?? 0) + volume24h);
+  // Venue volume uses different units. Compare each market with the activity tracked on its own venue.
+  const share = (market: Market) => market.volume24h / (venueVolume.get(market.venue) || 1);
+  const rush = (market: Market) => market.venue === "Kalshi" ? signals.get(market.id)?.ratio ?? 0 : 0;
+  return [...markets].sort((a, b) => rush(b) - rush(a) || share(b) - share(a));
+}
 
 const mention = /(?:^|[^\w@])@odds(?:agent)?\b/gi;
 const request = /\b(?:is there|are there|which|what|find|search(?: for)?|show me|look up)\s+(?:(?:me|a|an|any|all|the|some|open|active|live|current|listed|tradable|related|prediction)\s+)*markets?\b/i;

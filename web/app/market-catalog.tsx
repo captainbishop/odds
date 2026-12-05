@@ -5,7 +5,7 @@ import { ArrowDownRight, ArrowUpRight, Bitcoin, Bookmark, ChartNoAxesCombined, C
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { Market, MarketCardDetails, Venue, VolumeSignal } from "../lib/types";
-import { marketKey } from "../lib/types";
+import { marketEventKey, marketKey } from "../lib/types";
 import { compact, count } from "./display";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
@@ -42,11 +42,12 @@ function Directions({ market, onReview, compactButtons }: {
   </div>;
 }
 
-export function MarketCatalog({ markets, cards, watching, signals, filters, onFilter, onWatch, onOpen, href, onReview, loading, children }: {
+export function MarketCatalog({ markets, cards, watching, signals, trending, filters, onFilter, onWatch, onOpen, href, onReview, loading, children }: {
   markets: Market[];
   cards?: Record<string, MarketCardDetails>;
   watching: Market[];
   signals: Map<string, VolumeSignal>;
+  trending: ReadonlySet<string>;
   filters: MarketFilters;
   onFilter: (filters: MarketFilters) => void;
   onWatch: (market: Market) => void;
@@ -177,6 +178,7 @@ export function MarketCatalog({ markets, cards, watching, signals, filters, onFi
             <p><span>{market.venue}</span>
               {volumeText && <span title="24-hour venue volume">{volumeText}</span>}
               {signal && <span className="catalog-rush" title="Volume rush against the previous 12-hour median">{count.format(signal.ratio)}× rush</span>}
+              {!signal && !filters.watching && trending.has(marketEventKey(market)) && <span className="catalog-rush">Trending</span>}
             </p>
             {group ? <details className="catalog-menu">
               <summary className="icon-button catalog-control" title="Watch outcomes" aria-label={"Watch outcomes in " + title}>

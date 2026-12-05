@@ -199,6 +199,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
             <button type="button" className="text-button watch-button" aria-pressed={watching} onClick={() => { if (requireAccount()) onWatch(market); }}>
               {watching ? <BellRing size={15}/> : <Bell size={15}/>} {watching ? "Watching" : "Watch"}
             </button>
+            {!detail.scenario && <a className="text-button" href={"/embed?" + query + "&preview=1"} target="_blank" rel="noopener noreferrer">Embed chart</a>}
           </div>
           <details className="market-section terminal-book">
             <summary><strong>Order book</strong><ChevronDown size={15} aria-hidden="true"/></summary>

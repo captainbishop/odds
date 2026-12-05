@@ -4,16 +4,18 @@ import { readNews, readStoryText } from "../web/lib/news.ts";
 import { marketHeadlines } from "../web/lib/market-headlines.ts";
 import { feedSnapshot, reconcileFeed } from "../web/lib/timeline.ts";
 
-test("feed refresh drops removed rows and only queues newly published items", () => {
+test("feed refresh drops removed rows and queues fresh items that arrived late", () => {
   const post = (id, time) => ({ id, createdAt: new Date(time).toISOString() });
-  const retained = post("kept", 2000);
-  const snapshot = feedSnapshot([retained, post("removed", 1500)], 4000);
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const retained = post("kept", now - 3_600_000);
+  const snapshot = feedSnapshot([retained, post("removed", now - 17_000)], now);
   const updated = { ...retained, author: "new_handle" };
-  const delayed = post("late archive row", 3000);
-  const incoming = post("new", 6000);
-  assert.deepEqual(reconcileFeed(snapshot, [incoming, updated, delayed], post => post.id),
-    { visible: [updated], incoming: [incoming] });
-  assert.deepEqual(reconcileFeed(feedSnapshot([], 4000), [delayed, incoming], post => post.id),
+  const delayed = post("late archive row", now - 86_400_000);
+  const recovered = post("late publisher row", now - 30_000);
+  const incoming = post("new", now + 2_000);
+  assert.deepEqual(reconcileFeed(snapshot, [incoming, recovered, updated, delayed], post => post.id),
+    { visible: [updated], incoming: [incoming, recovered] });
+  assert.deepEqual(reconcileFeed(feedSnapshot([], now), [delayed, incoming], post => post.id),
     { visible: [], incoming: [incoming] });
 });
 

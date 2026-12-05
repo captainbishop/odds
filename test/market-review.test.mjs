@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { reviewDepth, findVolumeRush, referenceMark, positionReference } from "../web/lib/review.ts";
 import { polyDetail, readChartHistory } from "../web/lib/markets.ts";
 import { pointAtOrBefore } from "../web/lib/market-history.ts";
+import { rankTrendingMarkets } from "../web/lib/market-discovery.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
 import { sizeForDollars, sizeForMargin } from "../web/lib/trade-size.ts";
 
@@ -13,6 +14,18 @@ const book = {
   bids: [{ price: 0.42, size: 45 }],
   asks: [{ price: 0.44, size: 10 }, { price: 0.47, size: 20 }],
 };
+
+test("trending order updates with venue activity and ranks a verified rush first", () => {
+  const markets = [
+    { venue: "Kalshi", id: "A", volume24h: 100_000 },
+    { venue: "Kalshi", id: "B", volume24h: 120_000 },
+    { venue: "Polymarket", id: "C", volume24h: 80 },
+    { venue: "Polymarket", id: "D", volume24h: 20 },
+  ];
+  assert.deepEqual(rankTrendingMarkets(markets, new Map()).map(({ id }) => id), ["C", "B", "A", "D"]);
+  assert.equal(rankTrendingMarkets(markets, new Map([["A", { ratio: 4 }]]))[0].id, "A");
+  assert.equal(rankTrendingMarkets(markets.map((market) => market.id === "D" ? { ...market, volume24h: 500 } : market), new Map())[0].id, "D");
+});
 
 test("market chart aligns separate Kalshi histories on the same time range", async (t) => {
   const end = Math.floor(Date.now() / 60_000) * 60;

@@ -9,6 +9,9 @@ export async function GET(request: Request) {
     section === "headlines" ? [] : readMarkets(),
     section === "markets" ? [] : readNews(),
   ]);
+  if (section === "headlines" && publishers.every(({ state }) => state === "unavailable")) {
+    return Response.json({ error: "Headlines are temporarily unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
   const seen = new Set<string>();
   const stories = publishers.flatMap((source) => source.items)
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))

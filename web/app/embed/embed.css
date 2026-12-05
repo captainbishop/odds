@@ -1,0 +1,15 @@
+.market-embed {
+  display: grid;
+  gap: 14px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 18px;
+  color: var(--ink);
+}
+.market-embed header { display: grid; gap: 5px; }
+.market-embed-brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; }
+.market-embed h1 { font-size: 18px; line-height: 1.25; }
+.market-embed header p, .market-embed footer { color: var(--muted); font-size: 13px; }
+.market-embed .outcome-plot svg { height: 150px; }
+.market-embed footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.market-embed footer a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }

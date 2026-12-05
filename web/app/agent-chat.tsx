@@ -139,7 +139,7 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
           }}/>
         <button type="submit" className="icon-button chat-send" aria-label="Send message" disabled={busy || !input.trim()}><ArrowUp size={20}/></button>
       </div>
-      <p className="fine chat-privacy">History is saved in this browser. Follow-ups send recent messages to Qwen, with Gemini available as a backup.</p>
+      <p className="fine chat-privacy">Chat history is saved in this browser. Odds sends recent messages to answer follow-ups.</p>
     </form>
   </>;
 }

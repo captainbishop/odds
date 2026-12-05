@@ -54,6 +54,7 @@ The funded reserve is locked in the Solana vault at opening. It counts toward ma
 | --- | --- |
 | News and social | Read publisher stories in Odds, follow traders and publishers, post forecasts, and see follows, likes and replies in Notifications. Profiles separate posts, replies, theses and bets. |
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
+| Market chart embeds | Share an interactive outcome chart on a site that accepts iframes. The chart links back to the exact Odds market. [Embed a chart](docs/x-interface.md#embed-a-market-chart) |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |
 | Verified fill copying | Share an open Odds position. Ask the Agent to follow it in your own words. Odds sizes the copy against live venue depth using your margin and price limits. [Copy a fill](docs/x-interface.md#copy-a-verified-odds-fill) |
 | Protected positions | Trade long or short on Devnet with isolated leverage, a funded reserve, a liquidation mark and optional take profit or stop loss. Market orders use fresh depth. Signed resting limits can fill once the whole size fits the price. |

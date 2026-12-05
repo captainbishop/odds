@@ -8,7 +8,8 @@ import dynamic from "next/dynamic";
 import { createElement, Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "../lib/types";
-import { diverseBriefs, marketKey, signalLabels } from "../lib/types";
+import { diverseBriefs, marketEventKey, marketKey, signalLabels } from "../lib/types";
+import { rankTrendingMarkets } from "../lib/market-discovery";
 import { marketRef, readProfileActivity } from "../lib/community";
 import { feedSnapshot, reconcileFeed, timelineTime } from "../lib/timeline";
 import type { FeedSnapshot } from "../lib/timeline";
@@ -136,7 +137,7 @@ function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractio
   story: Story; now: number; href: string; thread: () => void;
 }) {
   return <article className="timeline-row">
-    <PublisherAvatar source={story.source}/>
+    <PublisherAvatar source={story.source} open={interactions.profile}/>
     <div className="post-body">
       <div className="post-meta">
         <button type="button" className="identity-link" onClick={interactions.profile}>{story.source}</button>
@@ -171,7 +172,7 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
   const article = useRemote<StoryText[]>(story.fullTextAvailable ? "/api/story?" + new URLSearchParams({ url: story.url }) : null, null, revision);
   return <article className="story-article" aria-labelledby="story-title">
     <div className="story-byline">
-      <PublisherAvatar source={story.source}/>
+      <PublisherAvatar source={story.source} open={interactions.profile}/>
       <div>
         <button type="button" className="identity-link" onClick={interactions.profile}>{story.source}</button>
         <p className="fine">{story.category} · <time dateTime={story.publishedAt}>{clock(story.publishedAt)}</time></p>
@@ -313,7 +314,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   }, [profileId]);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
-  const headlines = useRemote<Feed>("/api/feed?section=headlines", 45_000, newsRevision);
+  const headlines = useRemote<Feed>("/api/feed?section=headlines", 15_000, newsRevision, true);
   const marketFeed = useRemote<Feed>("/api/feed?section=markets", 45_000, marketRevision);
   const watchedKalshi = watching.filter(({ venue }) => venue === "Kalshi").map(({ id }) => id);
   const signalUrl = "/api/signals" + (watchedKalshi.length ? "?" + new URLSearchParams(watchedKalshi.map((id) => ["watch", id])).toString() : "");
@@ -334,7 +335,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     ? "/api/account?" + new URLSearchParams({ profileSearch: handlePrefix }) : null, null);
   const handles = people.value?.handles ?? [];
   const peopleOnly = view === "Explore" && query.trimStart().startsWith("@");
-  const timeline = useRemote<SocialFeed>(account.ready ? "/api/account?timeline=1" : null, 30_000, socialRevision);
+  const timeline = useRemote<SocialFeed>("/api/account?timeline=1", 12_000, socialRevision, true);
   const discussionFeed = useRemote<SocialFeed>(postId || storyId
     ? "/api/account?" + new URLSearchParams({ timeline: "1", ...(postId ? { thread: postId } : { story: storyId! }) }) : null, 20_000, socialRevision);
   const publicProfile = useRemote<TraderProfile & { viewer: string | null }>(
@@ -448,6 +449,13 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   function changeView(next: View) {
     profileDrawer.current?.close();
     if (["Portfolio", "Accounts", "Bookmarks", "Agent", "Profile", "Notifications"].includes(next) && !requireAccount()) return;
+    if (next === "Home") {
+      setVisiblePosts(null);
+      setVisibleNews(null);
+      refreshSocial((value) => value + 1);
+      retryNews((value) => value + 1);
+      retryMarkets((value) => value + 1);
+    }
     if (next !== view) { setQuery(""); setTopic("All"); }
     origin.current = null;
     socialOrigin.current = null;
@@ -577,18 +585,17 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     .map((signal) => [signal.id, signal]));
   const allMarkets = leadMarkets(marketFeed.value?.markets ?? []);
   const listed = leadMarkets(directory.loaded.flatMap((page) => page.markets));
-  const eventKey = (item: Market) => item.venue + ":" + item.eventId;
-  const listedByEvent = new Map(listed.map((item) => [eventKey(item), item]));
+  const discoveries = rankTrendingMarkets(allMarkets.length ? allMarkets : directory.loaded[0]?.markets ?? [], currentSignals);
+  const trending = discoveries.filter(({ volume24h }) => volume24h > 0).slice(0, 8);
+  const listedByEvent = new Map(listed.map((item) => [marketEventKey(item), item]));
   const catalogMarkets = new Map<string, Market>();
-  for (const item of [...allMarkets.slice(0, 8), ...listed, ...allMarkets.slice(8)]) {
-    const key = eventKey(item);
+  for (const item of [...trending, ...listed, ...allMarkets]) {
+    const key = marketEventKey(item);
     if (!catalogMarkets.has(key)) catalogMarkets.set(key, listedByEvent.get(key) ?? item);
   }
   const catalogCards: NonNullable<Feed["marketCards"]> = Object.assign({}, marketFeed.value?.marketCards, ...directory.loaded.map((page) => page.cards));
   const selectedEvent = market && (catalogCards[marketKey(market)] ??
     Object.values(catalogCards).find((card) => card.options.some((option) => marketKey(option.market) === marketKey(market))));
-  const discoveries = [...allMarkets].sort((a, b) =>
-    (currentSignals.get(b.id)?.ratio ?? 0) - (currentSignals.get(a.id)?.ratio ?? 0));
   const briefItems = briefs.error ? [] : briefs.value?.items ?? [];
   const railBriefs = diverseBriefs(briefItems).slice(0, 5);
   const normalized = query.trim().toLowerCase();
@@ -655,7 +662,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const shownStories = view === "Bookmarks" ? bookmarks
     : view === "Home" ? tab === "Traders" ? [] : stableStories.filter((story) => tab !== "Following" || following.includes(story.source))
     : allStories.filter((story) => (topic === "All" || topic === story.category) && matches(story.title + " " + story.source));
-  const leadBrief = briefItems[0];
+  const leadBrief = briefItems.find(({ kind }) => kind !== "new") ?? briefItems[0];
+  const newListing = briefItems.find(({ kind, market }) => kind === "new"
+    && marketEventKey(market) !== (leadBrief ? marketEventKey(leadBrief.market) : null));
   const lead = view === "Home" && tab === "For you" ? leadBrief?.market ?? discoveries[0] : null;
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
   const forYou = view === "Home" && tab === "For you";
@@ -793,6 +802,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
+          trending={new Set(trending.map(marketEventKey))}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
           href={(item) => pagePath({ view, market: item })} onReview={open}
           loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size}>
@@ -838,8 +848,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           </div>)}
         </section>}
         {view === "Home" && !forYou && visibleTimeline.slice(0, 80).map(postRow)}
-        {view === "Home" && tab === "Traders" && !visibleTimeline.length && !timeline.loading && <p className="empty">No trader posts yet.</p>}
-        {view === "Home" && tab !== "News" && timeline.error && <p className="notice" role="status">Trader posts couldn’t refresh. <button className="text-button" onClick={() => refreshSocial((value) => value + 1)}>Retry</button></p>}
+        {view === "Home" && tab === "Traders" && !visibleTimeline.length && !timeline.loading && !timeline.error && <p className="empty">No trader posts yet.</p>}
+        {view === "Home" && tab !== "News" && timeline.error && !timeline.value
+          && <p className="fine" role="status">Reconnecting to trader posts…</p>}
         {view === "Bookmarks" && savedPosts.map((id) => {
           const post = postsById.get(id);
           return post ? postRow(post) : <article className="timeline-row saved-post" key={id}><button type="button" className="text-button"
@@ -860,7 +871,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
             : peopleOnly && people.loading ? <p className="fine" role="status">Searching people…</p>
             : peopleOnly && handles.length === 0 && <p className="fine">No matching handles.</p>}
         </section>}
-        {showHeadlines && view !== "Bookmarks" && headlines.error && <p className="notice" role="status">Headlines couldn’t refresh. <button className="text-button" onClick={() => retryNews((value) => value + 1)}>Retry</button></p>}
+        {showHeadlines && view !== "Bookmarks" && headlines.error && !headlines.value
+          && <p className="fine" role="status">Reconnecting to headlines…</p>}
         {view === "Explore" && !peopleOnly && (query || topic !== "All") && shownMarkets.length > 0 && <>
           <h2 className="feed-label">Markets</h2>
           {shownMarkets.slice(0, 4).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)}/>)}
@@ -869,9 +881,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         {showHeadlines && view !== "Bookmarks" && headlines.loading && <LoadingMark label="Loading headlines"/>}
         {forYou ? homeItems.map((item, index) => <Fragment key={"id" in item ? item.id : item.url}>
           {index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>}
+          {index === 4 && newListing && <AgentRow market={newListing.market} view={view} open={open} brief={newListing} askMarket={askMarket} more={moreSignals}/>}
           {"id" in item ? postRow(item) : row(item)}
         </Fragment>) : showHeadlines && homeNews.map(row)}
         {homeItems.length < 2 && !headlines.loading && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>}
+        {forYou && homeItems.length <= 4 && !headlines.loading && newListing && <AgentRow market={newListing.market} view={view} open={open}
+          brief={newListing} askMarket={askMarket} more={moreSignals}/>}
         {showHeadlines && homeNews.length === 0 && (view === "Bookmarks" ? !savedPosts.length
           : view === "Home" && (tab === "Traders" || visibleTimeline.length) ? false : !headlines.loading && !headlines.error) &&
           <p className="empty">{view === "Bookmarks" ? "Bookmark a post or headline to find it here." : view === "Home" && tab === "Following" ? "Follow traders and publishers to build this timeline." : "No headlines found."}</p>}

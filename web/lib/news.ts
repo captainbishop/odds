@@ -7,6 +7,7 @@ import type { Story, StoryText } from "./types";
 
 const takeTwoFeed = ["Take-Two Interactive", "Entertainment", "https://ir.take2games.com/rss/news-releases.xml"] as const;
 const nasaFeed = ["NASA", "Science", "https://www.nasa.gov/news-release/feed/"] as const;
+const headlineTtl = 15_000;
 const feeds = [
   ["The Guardian", "World", "https://www.theguardian.com/world/rss"],
   ["ESPN", "Sports", "https://www.espn.com/espn/rss/news"],
@@ -77,7 +78,7 @@ function publisherExcerpt(value: unknown) {
 
 async function readNewsFeed([name, category, url]: typeof feeds[number] | typeof takeTwoFeed) {
     try {
-      const result = await readSource(url, listingTtl, async (response) => {
+      const result = await readSource(url, name === "Take-Two Interactive" ? listingTtl : headlineTtl, async (response) => {
         const xml = await response.text();
         if (xml.length > 1_000_000 || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw new Error("Unsupported RSS document");
         const items = parser.parse(xml).rss?.channel?.item;

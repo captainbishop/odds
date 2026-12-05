@@ -1,4 +1,5 @@
 export type FeedSnapshot<T> = { items: T[]; asOf: number };
+const publicationDelay = 30 * 60_000;
 
 export function timelineTime(item: { createdAt: string } | { publishedAt: string }) {
   const time = Date.parse("createdAt" in item ? item.createdAt : item.publishedAt);
@@ -16,6 +17,6 @@ export function reconcileFeed<T extends { createdAt: string } | { publishedAt: s
   const previous = new Set(snapshot.items.map(key));
   return {
     visible: latest.filter(item => previous.has(key(item))),
-    incoming: latest.filter(item => !previous.has(key(item)) && timelineTime(item) > snapshot.asOf),
+    incoming: latest.filter(item => !previous.has(key(item)) && timelineTime(item) > snapshot.asOf - publicationDelay),
   };
 }

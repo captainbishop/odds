@@ -4,7 +4,7 @@
 
 The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. The headline ticker scrolls upward. **Log in / Sign up** opens over the landing page and launches the desk after setup.
 
-Home has **For you** and **Following**. Open a headline to read and reply inside Odds. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. The discovery rail surfaces measured market activity and opens the exact contract. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
+Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 Type a handle in **Explore** to find a profile under **People**, even before that person has posted. Start a search with `@` to see only people.
 
@@ -16,7 +16,11 @@ Trader and publisher profiles show posts and a follow control. You can like, boo
 
 ## Markets
 
-Browse events from both venues in a card grid. Use **More** for additional market categories. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Choose **Long** or **Short** to open trading with that side selected. Bookmark a contract to find it under **Watching**.
+Browse events from both venues in a card grid. Fresh volume rushes and markets with high reported activity relative to other tracked markets on the same venue appear first. **For you** gives a qualifying new listing its own Odds Agent brief with observed activity and a check to make before trading. Use **More** for additional market categories. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Choose **Long** or **Short** to open trading with that side selected. Bookmark a contract to find it under **Watching**.
+
+### Embed a market chart
+
+Open a Kalshi or Polymarket market in Odds. Select **Embed chart** below the trade view, then **Copy embed code**. Add the iframe to a site that accepts embeds. Readers can inspect outcome prices, change the chart range and open the exact market in Odds to trade.
 
 ## Market and agent
 

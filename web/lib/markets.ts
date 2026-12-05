@@ -232,7 +232,7 @@ export async function readNewMarkets(now: number) {
       return market && active(market) ? [market] : [];
     }));
   const batches = await Promise.allSettled([
-    recentKalshi(current - 7200), recentKalshi(current - 28_800),
+    recentKalshi(current), recentKalshi(current - 7200), recentKalshi(current - 28_800),
     jsonSource<{ events: PolyEvent[] }>(gamma + "/events/keyset?active=true&closed=false&order=createdAt&ascending=false&volume_min=500&limit=45", listingTtl)
       .then(({ value }) => value.events.flatMap((event) => polyChoices(event, catalogTags.find(([tag]) =>
         event.tags?.some(({ slug }) => slug === tag))?.[1] ?? "Markets").map(({ market }) => market))),
