@@ -2,11 +2,25 @@
 
 [System overview](architecture.svg) · [Protected trade flow](architecture-flow.svg) · [Interface walkthrough](x-interface.md)
 
+![Odds system overview showing the desk, connected providers, Railway services, and Solana Devnet](architecture.svg)
+
+## Desk and services
+
+| Surface | Data and actions |
+| --- | --- |
+| Landing, Home and story reader | The landing page rotates trending markets. Home merges publisher stories with public trader activity. The reader preserves the supported article body and links. Profiles and Notifications use the account service. |
+| Markets and trade ticket | Kalshi and Polymarket supply rules, outcome history and depth. The same market view holds Odds positions, connected venue order entry and related stories. |
+| Public and private Agent | A public @Odds reply stays in its thread. Private chat keeps conversation history in the browser and sends relevant turns for model context. Either can look up a market. Private chat can prepare a reviewed Odds order. |
+| Wallet and Accounts | Privy handles email and Google with an embedded Solana wallet. An existing Solana wallet can connect through Wallet Standard, including Solflare. Passkeys sign the user into their Odds profile. Venue connections live in Accounts. |
+| Portfolio | The app reads Odds vaults and receipts alongside separately connected venue orders, fills and positions. |
+
+Vercel serves the Next.js app and its public data and Agent routes. It forwards authorized account, position and faucet requests to Railway. The Railway service runs the thesis watcher, settlement keeper and, when enabled, resting limit worker. SQLite on a persistent volume stores profiles, interactions, watches and settlement jobs. The browser keeps private chat history and connected venue signing material scoped to the relevant connection. [API routes](../web/app/api/) · [Railway launcher](../scripts/run-position-service.mjs) · [Integration setup](../integrations/)
+
 ## From a headline to an order
 
-1. The news adapter polls publisher and official feeds. Odds links each story to its publisher and opens the article text or excerpt available from that source. [News adapter](../web/lib/news.ts)
-2. Qwen interprets each public mention or private message, including recent turns for a private follow-up. Odds retrieves evidence for the requested action and returns an answer grounded in that evidence or a structured order review. [Agent route](../web/app/api/agent/route.ts) · [Model adapter](../web/lib/agent-model.ts)
-3. A trade request creates a draft with the selected venue, outcome, side and quantity. The order review fetches the contract and walks visible depth at that quantity. A quote includes the resulting entry, required deposits, fixed close fee and estimated network costs. [Depth review](../web/lib/review.ts) · [Quote service](../web/lib/position-server.ts)
+1. **Interpretation.** Qwen on Groq reads the Agent request and the applicable story, market or conversation context. A configured Gemini model can handle eligible Qwen chat failures. Odds retrieves evidence and either returns a cited answer or proposes an order draft. The background thesis worker uses Qwen. [Agent route](../web/app/api/agent/route.ts) · [Model adapter](../web/lib/agent-model.ts)
+2. **Consent.** The quote service checks the selected contract and walks fresh depth at the requested size. Review shows the price, deposits, fees and settlement rule before the trader signs. Where the rules and depth support a window, the user can review it as an alternative. [Depth review](../web/lib/review.ts) · [Quote service](../web/lib/position-server.ts)
+3. **Enforcement.** The wallet verifies the reviewed transaction. The Devnet program accepts the funded opening and later checks the applicable signer, approval, price and payout before moving funds. A connected venue order follows a separate signing and matching path. [Wallet verification](../web/lib/position-chain.ts) · [Rust program](../contracts/odds-position/src/lib.rs)
 
 ## Finding and pricing a window
 
@@ -43,6 +57,8 @@ The Rust program derives a vault from the trader and nonce. A protected position
 
 The SQLite registry lets the workers resume checks after restarting. Model responses are used for interpretation and evidence. Signing authority stays with the browser wallet and the configured program signers. The oracle is trusted to report real venue marks and final results. [Watch worker](../scripts/watch-local-theses.mjs) · [Settlement worker](../scripts/settle-local-positions.mjs) · [Approval checks](../contracts/odds-position/src/thesis_exit.rs)
 
+![Position flow from source evidence and signed review to a funded vault, authorized exits, and a receipt](architecture-flow.svg)
+
 ## From payout to receipt
 
 The confirmed vault supplies the settled mark and trader payout. Odds uses the original entry and quantity to compute price P&L, credits protection used, and deducts the fixed close fee if charged. It reads the opening, control and closing transactions to attribute Solana fees to the trader and identify rent left in the accounts.
@@ -51,6 +67,6 @@ Realized P&L after fees excludes rent held in the accounts. The wallet change in
 
 ## Current deployment
 
-Odds uses live public market data as its reference and test SOL for funded positions on Solana Devnet. A connected wallet keeps its own key and approves the reviewed transaction. The hosted service keeps signed order jobs, settlement records and Odds profiles on its persistent volume. The local validator is available for development. [Deployment setup](../web/README.md#public-devnet-preview-on-vercel)
+Odds uses live public market data and settles funded positions in test SOL on Solana Devnet. The browser uses the public Devnet RPC for trader-signed transactions. The hosted service uses OrbitFlare for program access, vault verification, worker submissions and the sponsored faucet. The local validator is available for development. [Deployment setup](../web/README.md#public-devnet-preview-on-vercel) · [Devnet program](https://explorer.solana.com/address/CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH?cluster=devnet)
 
 The ticket also accepts a venue account. Polymarket wallet approval derives a browser session and signs the reviewed order before sending it directly to the CLOB. Kalshi requests are signed with a browser-held key and forwarded to the documented trade API. The relay checks the Kalshi ticker, market rules and price increments before submission. Orders draw on the connected account's funds. Each venue reports its orders and fills. [Polymarket client](../web/lib/polymarket-trade.ts) · [Kalshi relay](../web/app/api/portfolio/kalshi-trade/route.ts)

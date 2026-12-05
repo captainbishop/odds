@@ -16,7 +16,7 @@ The trader signs one entry authorization with a market hash, side, size, price b
 
 The [window matcher](../web/lib/scenario-market.ts) requires two different deadlines with compatible Polymarket rules. The earlier NO and later YES legs give a full payout only when both resolve in the trader’s favor. The trader and maker fund this payout in the vault at opening. Final settlement records the two source outcomes and rejects the contradictory pair where both legs lose. A window can also close early by a fresh price, an armed TP/SL, or an optional thesis approval.
 
-When a trade closes, the vault account retains rent and its settlement receipt. Any TP/SL or thesis approval accounts retain their rent too. The [closed position receipt](../docs/x-interface.md#protected-positions-on-localnet) shows these balances separately from trading P&L and network fees.
+When a trade closes, the vault account retains rent and its settlement receipt. Any TP/SL or thesis approval accounts retain their rent too. The [closed position receipt](../docs/x-interface.md#agent-protected-positions) shows these balances separately from trading P&L and network fees.
 
 ## Verify locally
 

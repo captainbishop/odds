@@ -1,24 +1,19 @@
-flowchart TD
-  Story["Headline, market or chat context"] --> Agent["Odds Agent checks sources and rules"]
-  Agent --> Draft["Draft market, side and size"]
-  Draft --> Verify["Venue rules and fresh depth"]
-  Verify --> Fits{"Compatible window available?"}
-  Fits -->|Yes| Compare["Show the window and current quote"]
-  Fits -->|Skip or no match| Quote["Review the selected order"]
-  Compare --> Quote
-  Quote --> Sign["Wallet verifies and signs"]
-  Sign --> Vault["Solana funds one position vault"]
-  Vault --> Monitor["Monitor live prices and publisher evidence"]
-  Monitor --> Price["Manual close, TP/SL or maturity mark"]
-  Monitor --> Thesis["Evidence matches a trader-approved thesis exit"]
-  Monitor --> Final["Both window outcomes are final"]
-  Monitor --> Refund["Settlement window expires"]
-  Price --> Result["Program verifies authority and pays"]
-  Thesis --> Result
-  Final --> Result
-  Refund --> Result
-  Result --> Receipt["Receipt reconciles the vault payout, fees and rent"]
-  classDef odds fill:#edf7ff,stroke:#94c7ec,color:#102234
-  classDef solana fill:#f1edfd,stroke:#b9a2ea,color:#211745
-  class Agent,Compare,Quote,Sign,Monitor odds
-  class Vault,Result,Receipt solana
+flowchart TB
+  Evidence["Publisher evidence and venue rules<br/>Ask Odds for a market or draft"]
+  Review["Select Market or Limit and review<br/>Entry, margin, leverage, fees and liquidation mark"]
+  Approve["Wallet verifies and signs<br/>Optional revocable thesis approval on a market or window review"]
+  Vault["Solana opens the funded vault<br/>A resting limit waits for fresh depth within its signed price"]
+  Monitor["Workers monitor the open event position"]
+  Manual["Manual close<br/>Trader signature and fresh mark"]
+  Triggers["Take profit or stop loss<br/>Fresh mark crosses a signed level"]
+  Thesis["Thesis exit<br/>Qualifying evidence, active approval and fresh mark"]
+  Risk["Liquidation<br/>Equity breaches maintenance after reserve"]
+  Outcome["Event resolution<br/>Oracle attests the finalized venue payout"]
+  Settle["Solana verifies authority and pays<br/>Receipt shows price P&L, protection, fees and rent"]
+
+  Evidence --> Review --> Approve --> Vault --> Monitor
+  Monitor --> Manual --> Settle
+  Monitor --> Triggers --> Settle
+  Monitor --> Thesis --> Settle
+  Monitor --> Risk --> Settle
+  Monitor --> Outcome --> Settle

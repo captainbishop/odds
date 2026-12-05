@@ -1,71 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="624" viewBox="0 0 960 624" role="img" aria-labelledby="title description">
-  <title id="title">From headline to execution</title>
-  <desc id="description">Publisher reporting and Kalshi and Polymarket data inform the Odds Agent and order review. The trader confirms an Odds position on Solana or a limit order in a connected venue account. Solana produces a position receipt. Venues report their own orders and fills.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="910" viewBox="0 0 1280 910" role="img" aria-labelledby="title desc">
+  <title id="title">Odds architecture</title>
+  <desc id="desc">The Odds desk on Vercel connects the feed, market views, public and private Agent, and wallets to publishers, venues and model providers. The wallet opens positions on Solana Devnet. Railway quotes and monitors Odds positions and uses OrbitFlare for RPC. Connected venue orders go to Kalshi or Polymarket. Both paths report back to Portfolio.</desc>
   <defs>
     <linearGradient id="background" x2="0" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#101b25"/>
-      <stop offset="1" stop-color="#0b0f15"/>
+      <stop stop-color="#181a19"/><stop offset="1" stop-color="#0c0d0c"/>
     </linearGradient>
-    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="m1 1 5 3-5 3" fill="none" stroke="#7893a7" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <marker id="arrow" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="7" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="#9caaa3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <marker id="solana-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="m1 1 5 3-5 3" fill="none" stroke="#72dfbe" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <marker id="green-arrow" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="7" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="#81d9b3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <marker id="venue-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="m1 1 5 3-5 3" fill="none" stroke="#83ceff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#f2f4f2}
+      .small{font-size:15px;font-weight:700;letter-spacing:1.2px;fill:#a4afa8}
+      .title{font-size:50px;font-weight:700;letter-spacing:-1.5px}
+      .head{font-size:24px;font-weight:700}
+      .ui{font-size:21px;font-weight:700}
+      .body{font-size:19px;fill:#c4ccc7}
+      .green{fill:#92e0bd}
+      .box{fill:#191c1a;stroke:#414943}
+      .panel{fill:#151716;stroke:#353b37}
+      .solana{fill:#16241d;stroke:#55856d}
+      .wire,.chain{fill:none;stroke-width:1.6;marker-end:url(#arrow)}
+      .wire{stroke:#9caaa3}
+      .chain{stroke:#81d9b3;marker-end:url(#green-arrow)}
+    </style>
   </defs>
-  <rect x="1" y="1" width="958" height="622" rx="25" fill="url(#background)" stroke="#2b3c4a"/>
-  <g font-family="Inter, system-ui, sans-serif" fill="#f1f6fa">
-    <text x="32" y="51" font-size="32" font-weight="720" letter-spacing="-.85">From headline to execution</text>
 
-    <g fill="none" stroke="#7893a7" stroke-width="1.6">
-      <path d="M248 151v13h232m232-13v13H480v15" marker-end="url(#arrow)"/>
-      <path d="M480 249v29" marker-end="url(#arrow)"/>
-      <path d="M480 350v19"/>
-    </g>
-    <path d="M480 369H248v28" fill="none" stroke="#72dfbe" stroke-width="1.65" marker-end="url(#solana-arrow)"/>
-    <path d="M480 369h232v28" fill="none" stroke="#83ceff" stroke-width="1.65" marker-end="url(#venue-arrow)"/>
-    <circle cx="480" cy="369" r="3" fill="#adc3d4"/>
+  <rect x="1" y="1" width="1278" height="908" rx="26" fill="url(#background)" stroke="#393f3a"/>
+  <text x="42" y="51" class="small green">ODDS SYSTEM OVERVIEW</text>
+  <text x="40" y="109" class="title">From live evidence to settlement</text>
 
-    <g>
-      <rect x="32" y="78" width="432" height="73" rx="13" fill="#141f2a" stroke="#354857"/>
-      <path d="M53 101h16v26H53zM57 107h8m-8 5h8m-8 5h8" fill="none" stroke="#acc3d2" stroke-width="1.6" stroke-linejoin="round"/>
-      <text x="84" y="107" font-size="20" font-weight="660">Publisher feeds</text>
-      <text x="84" y="132" font-size="17" fill="#b1c3d1">Reporting and source statements</text>
-
-      <rect x="496" y="78" width="432" height="73" rx="13" fill="#141f2a" stroke="#354857"/>
-      <path d="M516 127v-24m0 24h24m-20-6 6-7 5 2 8-10" fill="none" stroke="#acc3d2" stroke-width="1.6" stroke-linejoin="round"/>
-      <text x="548" y="107" font-size="20" font-weight="660">Kalshi and Polymarket</text>
-      <text x="548" y="132" font-size="17" fill="#b1c3d1">Market rules, prices and order books</text>
-    </g>
-
-    <rect x="181" y="180" width="598" height="69" rx="14" fill="#122c41" stroke="#35648a"/>
-    <circle cx="210" cy="204" r="5" fill="#83ceff"/>
-    <text x="226" y="211" font-size="23" font-weight="710">Odds Agent</text>
-    <text x="209" y="234" font-size="17" fill="#c4d9e8">Finds contracts, cites evidence and prepares a draft</text>
-
-    <rect x="181" y="279" width="598" height="71" rx="14" fill="#192530" stroke="#496176"/>
-    <text x="209" y="308" font-size="22" font-weight="710">Order review</text>
-    <text x="209" y="334" font-size="17" fill="#c7d5e0">Choose account, check terms and confirm</text>
-
-    <rect x="32" y="398" width="432" height="190" rx="14" fill="#132522" stroke="#397461"/>
-    <text x="54" y="430" font-size="23" font-weight="710">Odds positions</text>
-    <text x="442" y="429" font-size="15" font-weight="630" text-anchor="end" fill="#96e6cb">Solana Localnet</text>
-    <text x="54" y="462" font-size="18" font-weight="630">Browser wallet signs</text>
-    <text x="54" y="489" font-size="17" fill="#c4d9d2">Solana vault escrows funds and pays out</text>
-    <text x="54" y="515" font-size="17" fill="#c4d9d2">Workers monitor entries, exits and settlement</text>
-    <path d="M54 536h388" stroke="#37574d"/>
-    <text x="54" y="563" font-size="17" font-weight="630" fill="#96e6cb">Position receipt · P&amp;L, fees and rent</text>
-
-    <rect x="496" y="398" width="432" height="190" rx="14" fill="#122432" stroke="#376586"/>
-    <text x="518" y="430" font-size="23" font-weight="710">Venue orders</text>
-    <text x="906" y="429" font-size="15" font-weight="630" text-anchor="end" fill="#a5d9ff">Connected accounts</text>
-    <text x="518" y="462" font-size="18" font-weight="630">Polymarket wallet or Kalshi key signs</text>
-    <text x="518" y="489" font-size="17" fill="#c4d6e5">Orders use the connected account balance</text>
-    <text x="518" y="515" font-size="17" fill="#c4d6e5">Polymarket or Kalshi matches and settles</text>
-    <path d="M518 536h388" stroke="#3a5467"/>
-    <text x="518" y="563" font-size="17" font-weight="630" fill="#a5d9ff">Portfolio · orders, fills and cancellation</text>
+  <rect x="42" y="148" width="1196" height="150" rx="15" class="box"/>
+  <text x="64" y="184" class="head">Odds desk</text>
+  <text x="1216" y="181" text-anchor="end" class="small">NEXT.JS ON VERCEL</text>
+  <path d="M64 199h1152M328 214v66m299-66v66m307-66v66" fill="none" stroke="#434944"/>
+  <g>
+    <text x="64" y="235" class="ui">Home &amp; stories</text>
+    <text x="64" y="263" class="body">Landing, feed, social</text>
+    <text x="351" y="235" class="ui">Odds Agent</text>
+    <text x="351" y="263" class="body">Public replies, private chat</text>
+    <text x="651" y="235" class="ui">Markets &amp; ticket</text>
+    <text x="651" y="263" class="body">Outcome charts, depth</text>
+    <text x="958" y="235" class="ui">Wallet &amp; Accounts</text>
+    <text x="958" y="263" class="body">Sign-in and Portfolio</text>
   </g>
+
+  <g>
+    <path d="M175 330v-30" class="wire"/>
+    <path d="M481 298v30" class="wire"/>
+    <path d="M784 298v30" class="wire"/>
+    <path d="M1088 298v30" class="wire"/>
+    <path d="M316 400h19" class="wire"/>
+    <path d="M628 400h19" class="wire"/>
+    <path d="M938 430h-20" class="wire"/>
+    <rect x="42" y="330" width="274" height="142" rx="13" class="panel"/>
+    <rect x="338" y="330" width="290" height="142" rx="13" class="panel"/>
+    <rect x="650" y="330" width="265" height="142" rx="13" class="panel"/>
+    <rect x="938" y="330" width="300" height="142" rx="13" class="panel"/>
+
+    <text x="63" y="369" class="head">Live sources</text>
+    <text x="63" y="400" class="body">Publisher and official feeds</text>
+    <text x="63" y="427" class="body">Kalshi and Polymarket</text>
+    <text x="63" y="453" class="body">Prices, books and rules</text>
+
+    <text x="359" y="369" class="head">Model interpretation</text>
+    <text x="359" y="400" class="body">Qwen on Groq</text>
+    <text x="359" y="427" class="body">Gemini chat fallback</text>
+    <text x="359" y="453" class="body">Cited answer or order draft</text>
+
+    <text x="671" y="369" class="head">Trader consent</text>
+    <text x="671" y="400" class="body">Review fresh depth,</text>
+    <text x="671" y="427" class="body">terms and costs</text>
+    <text x="671" y="453" class="body">Confirm and sign</text>
+
+    <text x="959" y="365" class="head">Sign-in &amp; wallet</text>
+    <text x="959" y="392" class="body">Privy email / Google</text>
+    <text x="959" y="414" class="body">Embedded Solana wallet</text>
+    <text x="959" y="436" class="body">Solflare / Wallet Standard</text>
+    <text x="959" y="458" class="body">Passkeys</text>
+  </g>
+
+  <path d="M783 472v28H389v60" class="chain"/>
+  <path d="M783 500h217v60" class="wire"/>
+  <text x="405" y="530" class="small green">ODDS QUOTES &amp; JOB REGISTRATION</text>
+  <text x="1017" y="530" class="small">SIGNED VENUE ORDER</text>
+
+  <rect x="42" y="562" width="696" height="130" rx="13" class="solana"/>
+  <rect x="762" y="562" width="476" height="130" rx="13" class="panel"/>
+  <text x="64" y="603" class="head">Railway position &amp; account service</text>
+  <text x="64" y="635" class="body">Quotes, resting limits, Qwen thesis watch and settlement keeper</text>
+  <text x="64" y="663" class="body">Workers check new reporting, fresh venue marks and final payouts</text>
+  <text x="784" y="603" class="head">Connected venues</text>
+  <text x="784" y="635" class="body">Polymarket CLOB · Polygon signer</text>
+  <text x="784" y="663" class="body">Kalshi Trade API · scoped signed request</text>
+
+  <path d="M207 692v42" class="wire"/>
+  <path d="M568 692v42" class="chain"/>
+  <path d="M1000 692v42" class="wire"/>
+  <path d="M738 800h20" class="chain"/>
+
+  <rect x="42" y="738" width="330" height="132" rx="13" class="panel"/>
+  <rect x="398" y="738" width="340" height="132" rx="13" class="solana"/>
+  <rect x="762" y="738" width="476" height="132" rx="13" class="panel"/>
+  <text x="64" y="779" class="head">Persistent SQLite</text>
+  <text x="64" y="811" class="body">Profiles, interactions, watches</text>
+  <text x="64" y="839" class="body">and settlement jobs</text>
+  <text x="420" y="772" class="head">Solana Devnet</text>
+  <text x="420" y="802" class="body">Wallet broadcasts over public RPC</text>
+  <text x="420" y="827" class="body">Railway uses OrbitFlare RPC</text>
+  <text x="420" y="852" class="body">Funded vaults and test SOL faucet</text>
+  <text x="784" y="779" class="head">Portfolio &amp; market views</text>
+  <text x="784" y="811" class="body">Odds positions and confirmed receipts</text>
+  <text x="784" y="839" class="body">Venue positions, orders and fills</text>
 </svg>

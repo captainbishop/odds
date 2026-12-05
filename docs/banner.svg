@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="432" viewBox="0 0 1440 432" role="img" aria-labelledby="title description">
   <title id="title">Odds</title>
-  <desc id="description">The live desk for prediction markets. News, markets and odds perps on Solana.</desc>
+  <desc id="description">Agentic prediction trading with funded protection and optional thesis exits on Solana.</desc>
   <defs>
     <radialGradient id="night" cx=".78" cy=".43" r=".66">
       <stop stop-color="#202623"/>
@@ -59,10 +59,10 @@
       <path fill="#b8b8b8" d="M22 22.6h5.7l9.45-8.77 4.33 4.67-11.28 10.5H22z"/>
     </g>
     <text x="194" y="172" fill="#f7f9f9" font-size="82" font-weight="700" letter-spacing="-5">Odds</text>
-    <text x="97" y="246" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">The live desk for</text>
-    <text x="97" y="295" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">prediction markets.</text>
+    <text x="97" y="246" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">Agentic prediction</text>
+    <text x="97" y="295" fill="#f7f9f9" font-size="42" font-weight="700" letter-spacing="-1.8">trading.</text>
     <path d="M97 335h24" stroke="#91dcbf" stroke-width="2.5"/>
-    <text x="135" y="341" fill="#b6b9b7" font-size="18">News, markets and odds perps on Solana</text>
+    <text x="135" y="341" fill="#b6b9b7" font-size="18">Funded protection and thesis exits on Solana</text>
   </g>
   <rect x=".5" y=".5" width="1439" height="431" fill="none" stroke="#333936"/>
 </svg>

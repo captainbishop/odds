@@ -1,16 +1,14 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Odds, the live desk for prediction markets" width="100%">
+  <img src="docs/banner.svg" alt="Odds, agentic prediction trading with protected positions on Solana" width="100%">
 </p>
 
 <p align="center">
-  <a href="web/"><img src="https://img.shields.io/badge/Next.js-16-0f1419?style=flat-square&amp;logo=next.js" alt="Next.js 16"></a>
-  <a href="https://tryodds.vercel.app"><img src="https://img.shields.io/badge/Solana-Devnet%20demo-6247aa?style=flat-square&amp;logo=solana" alt="Odds demo on Solana Devnet"></a>
-  <a href="web/app/"><img src="https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square" alt="TypeScript web app"></a>
-  <a href="#what-each-integration-does"><img src="https://img.shields.io/badge/Market%20data-Kalshi%20%2B%20Polymarket-0b79b8?style=flat-square" alt="Live Kalshi and Polymarket data"></a>
-  <a href="docs/x-interface.md#market-and-agent"><img src="https://img.shields.io/badge/Odds%20Agent-Qwen-0b79b8?style=flat-square" alt="Odds Agent with Qwen"></a>
-  <a href="docs/x-interface.md#scenario-trades"><img src="https://img.shields.io/badge/Scenario%20trades-Localnet-6247aa?style=flat-square" alt="Scenario trades on Localnet"></a>
-  <a href="web/README.md#in-app-wallet"><img src="https://img.shields.io/badge/Wallet-in--app%20test%20SOL-0b79b8?style=flat-square" alt="In-app wallet for test SOL"></a>
-  <a href="#how-the-contract-works"><img src="https://img.shields.io/badge/Position%20receipts-P%26L%20%2B%20fees-0b79b8?style=flat-square" alt="Position receipts show P&amp;L and fees"></a>
+  <a href="https://tryodds.vercel.app"><img src="https://img.shields.io/badge/Solana-Devnet-593d8c?style=flat-square&amp;logo=solana" alt="Odds on Solana Devnet"></a>
+  <a href="#odds-agent-and-protected-trading"><img src="https://img.shields.io/badge/Odds%20Agent-Qwen-394149?style=flat-square" alt="Odds Agent with Qwen"></a>
+  <a href="docs/x-interface.md#agent-protected-positions"><img src="https://img.shields.io/badge/Protection-funded%20reserve%20%2B%20thesis%20exit-246047?style=flat-square" alt="Funded reserve and optional thesis exits"></a>
+  <a href="#what-each-integration-does"><img src="https://img.shields.io/badge/Live%20markets-Kalshi%20%2B%20Polymarket-394149?style=flat-square" alt="Live Kalshi and Polymarket markets"></a>
+  <a href="docs/x-interface.md#copy-a-verified-odds-fill"><img src="https://img.shields.io/badge/Copy%20trading-verified%20Odds%20fills-246047?style=flat-square" alt="Copy verified Odds fills"></a>
+  <a href="integrations/README.md#orbitflare-devnet-rpc"><img src="https://img.shields.io/badge/RPC-OrbitFlare-593d8c?style=flat-square" alt="OrbitFlare Devnet RPC"></a>
 </p>
 
 <p align="center">
@@ -27,9 +25,9 @@
 
 # Odds
 
-When news breaks, prediction-market traders have to work out which contract it affects, what the rules count, and whether the visible price holds at their order size. Those checks are spread across news feeds, market pages and order books. A trader can be right about the story and still buy exposure to the wrong outcome or deadline.
+When news breaks, prediction-market traders have to find the contract it affects, read what counts under its rules, and find out what price their size can actually get. After opening, they have to keep watching the evidence behind the trade, even when the price alone says little about whether the thesis still holds.
 
-Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find a market or check its rules, then review a position using venue depth. Odds can surface a narrower trade when two deadline markets support it. After opening, a trader can watch their thesis, authorize a rule-bound exit, or use the position receipt to see what reached their wallet.
+Odds is an **agentic prediction trading desk with agent-protected positions**. Tag **@Odds** under a headline or ask privately. The Agent can find the relevant market, cite the rules and draft a trade you can review and sign. An open position can also watch the premise you traded on. If you grant a revocable approval at entry, the Odds worker can close that specific position when qualifying reporting contradicts the approved thesis.
 
 **Odds positions use test SOL on Solana Devnet.** On a Kalshi or Polymarket contract, the same ticket can route a limit order using a connected account's balance. The venue reports orders and fills.
 
@@ -38,15 +36,15 @@ Odds puts those decisions in the same desk. Open a story, ask **@Odds** to find 
 Browse markets and news on the [Odds preview](https://tryodds.vercel.app). **Log in / Sign up** opens over the landing page. New profiles choose a public handle. Email and Google sign-ins set up a Solana wallet. To try protected trades, open **Wallet** and tap **+** for 0.05 test SOL on Devnet.
 
 1. Open **Home**, choose a headline and reply with `@Odds is there a market for this?`. Open a result to see the venue’s rules, chart and order book. Use **Agent** to ask about the market privately.
-2. Open **Markets**, choose a contract and enter a size. **Review order** shows the entry, deposits, fees and term. Choose **Confirm open** to sign the order.
+2. Open **Markets**, choose an outcome and pick **Long** or **Short**. Enter your margin in test SOL. On a market order, set isolated leverage from 1× to 3×. **Review order** shows the entry, liquidation mark when applicable, fees and settlement rule. Choose **Confirm open** to sign. You can also ask the Agent to prepare a market order in private chat.
 3. To try a window trade, review a long on a compatible later deadline. For example, try the June cutoff for US GPU compute futures. If the earlier market and paired depth qualify, **Open window ticket** carries your size across. Test a date in the new order review before signing. [Example source markets](https://polymarket.com/event/gpu-compute-futures-traded-in-the-us-by)
-4. Track the position on its trading page or in **Portfolio → Positions**. Close it or let it settle, then open **Portfolio → Closed** for the payout, realized P&L and wallet costs. [Interface walkthrough](docs/x-interface.md)
+4. Track the position on the market page or in **Portfolio → Positions**. Check estimated P&L and distance to liquidation, set take profit or stop loss, or watch your thesis. Open **Portfolio → Closed** after the position closes to see the payout, realized P&L and wallet costs. [Interface walkthrough](docs/x-interface.md)
 
 ## Odds Agent and protected trading
 
 A trader can ask **@Odds** which contract a headline affects, then ask what would invalidate the trade. Odds brings the publisher’s evidence and the venue’s rule into the answer. In order review it uses the selected market and size to check an alternative window. For example, a deadline contract can count an event that happens in March, while a window trade can pay only for April through June. The trader reviews the window’s own price and terms before signing.
 
-After opening, the trader can ask Odds to watch the reason they took the position. A thesis alert shows the source passage and rule that triggered it. If the trader granted permission when opening, Odds can close that specific position at a fresh mark when qualifying evidence contradicts the approved thesis. The trader can revoke that permission while the position is open. [Thesis controls](docs/x-interface.md#protected-positions-on-localnet)
+Use **Watch thesis** for alerts on an open position. An alert shows the publisher passage and venue rule. To permit execution, select **Let Odds close if my thesis changes** before signing the opening. The approval binds the thesis and position. The trader can revoke it while the position is open. [Thesis controls](docs/x-interface.md#agent-protected-positions)
 
 The funded reserve is locked in the Solana vault at opening. It counts toward maintenance margin and covers losses beyond the trader’s own price margin. A closed receipt shows how much protection was used and what the position returned after fees. A trader can still lose all their price margin and pay applicable fees.
 
@@ -54,25 +52,25 @@ The funded reserve is locked in the Solana vault at opening. It counts toward ma
 
 | Area | Available in Odds |
 | --- | --- |
-| News and social | Follow traders and publishers, post forecasts, tag @Odds in threads, and share a confirmed Odds fill from its receipt. |
+| News and social | Read publisher stories in Odds, follow traders and publishers, post forecasts, and see follows, likes and replies in Notifications. Profiles separate posts, replies, theses and bets. |
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |
 | Verified fill copying | Share an open Odds position. Ask the Agent to follow it in your own words. Odds sizes the copy against live venue depth using your margin and price limits. [Copy a fill](docs/x-interface.md#copy-a-verified-odds-fill) |
-| Protected positions | Open long or short exposure to an outcome on Devnet. Track liquidation and funded reserve, set TP/SL, or confirm a manual close. Open event positions settle at the venue’s final payout. |
-| Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Watch a price limit, test event dates, and review one funded Localnet order. |
+| Protected positions | Trade long or short on Devnet with isolated leverage, a funded reserve, a liquidation mark and optional take profit or stop loss. Market orders use fresh depth. Signed resting limits can fill once the whole size fits the price. |
+| Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Compare payouts by event date, watch an entry price or review a funded order. |
 | Thesis monitoring | Watch a position’s premise for new reporting. An opening signature can grant Odds permission to close that position on qualifying evidence. Revoke the grant while the position is open. |
-| Wallet and portfolio | Trade with the Solana wallet you connected to Odds, request test SOL, and see Odds receipts alongside connected venue positions, orders and fills. |
+| Wallet and portfolio | Use the Privy Solana wallet provisioned at email or Google sign-in, or connect an existing wallet such as Solflare. Request starter test SOL and see Odds receipts alongside connected venue positions, orders and fills. |
 | Venue orders | Connect a Polymarket signer or a Kalshi trading key. Review the outcome, size, limit and venue balance, then place an order or cancel its unfilled quantity. [Connection requirements](docs/x-interface.md#trading-with-a-venue-account) |
 
 Odds stores public posts, replies and reactions on the account service. Private chat history stays in the current browser under your profile. Odds sends recent turns to Qwen, or to the configured Gemini fallback when Qwen is unavailable. Choose **Odds** in the ticket for protected positions and window trades.
 
 ## Architecture
 
-[![From headline to execution. Publisher and market data reach the Odds Agent and order review. Orders branch to Solana Localnet or the connected venue.](docs/architecture.png)](docs/architecture.svg)
+[![Odds architecture. The Vercel desk connects the feed, Agent, signed review and account views to publishers, models and live venue data. Railway workers manage authorized Odds positions on Solana Devnet through OrbitFlare. Connected venues process their own orders.](docs/architecture.png)](docs/architecture.svg)
 
-[Full-size SVG](docs/architecture.svg) · [Protected trade flow](docs/architecture-flow.svg) · [Technical documentation](docs/architecture.md) · [Mermaid source](docs/architecture.mmd) · [Flow source](docs/architecture-flow.mmd)
+[Full-size SVG](docs/architecture.svg) · [Protected trade flow](docs/architecture-flow.svg) · [Technical documentation](docs/architecture.md) · [Mermaid overview](docs/architecture.mmd) · [Mermaid position flow](docs/architecture-flow.mmd)
 
-Server routes load source rules and book snapshots, price orders at the requested size, and build test transactions for review. The browser verifies the proposed transaction before signing. The watch worker checks reporting and saved entry limits. The settlement worker checks chain time, permissions and fresh price or final-outcome data before submitting a close. [API routes](web/app/api/) · [Position client](web/lib/position-chain.ts) · [Position server](web/lib/position-server.ts)
+Vercel serves the desk and Agent. Railway runs the position and account service, the thesis watcher, the resting limit worker and the settlement keeper. The browser verifies a proposed Solana transaction before signing. Railway submits eligible actions through OrbitFlare, and the program verifies authority, marks and payouts. [API routes](web/app/api/) · [Position client](web/lib/position-chain.ts) · [Worker launcher](scripts/run-position-service.mjs)
 
 ## Why Solana
 
@@ -87,9 +85,9 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 | Layer | Technology | Location |
 | --- | --- | --- |
 | Web | Next.js 16, React, TypeScript and CSS | [web/app/](web/app/) |
-| Wallet and settlement | Solana Kit, Rust position program and Anza local validator | [web/lib/wallet-chain.ts](web/lib/wallet-chain.ts) · [contracts/](contracts/) |
+| Wallet and settlement | Solana Kit, Wallet Standard, Privy, Rust position program and OrbitFlare Devnet RPC | [web/lib/wallet-chain.ts](web/lib/wallet-chain.ts) · [contracts/](contracts/) |
 | Agent | Qwen through Groq or a local endpoint, with optional Gemini failover | [web/lib/agent-model.ts](web/lib/agent-model.ts) |
-| Background work | Node.js and SQLite | [scripts/](scripts/) · [web/lib/settlement-registry.ts](web/lib/settlement-registry.ts) |
+| Hosting and background work | Vercel, Railway, Node.js and SQLite on a persistent volume | [scripts/](scripts/) · [web/lib/settlement-registry.ts](web/lib/settlement-registry.ts) |
 
 ## What each integration does
 
@@ -98,7 +96,9 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 | Kalshi and Polymarket | Market data, portfolio reads and orders submitted from connected accounts. Polymarket also supplies the paired deadlines for window trades. | [Market adapter](web/lib/markets.ts) · [Venue ticket](web/app/venue-ticket.tsx) · [Window matching](web/lib/scenario-market.ts) |
 | Publisher and official feeds | Headlines, article excerpts and source passages used by the agent | [News adapter](web/lib/news.ts) |
 | Groq and Qwen | Interpret each Agent request, write answers from verified evidence, and assess reporting against watched theses | [Agent model](web/lib/agent-model.ts) · [Thesis assessment](web/lib/position-thesis-agent.ts) |
-| Solana and OrbitFlare | Local validator for development. The Devnet position service can use an OrbitFlare endpoint for quotes, settlement and the faucet. | [Vercel setup](web/README.md#public-devnet-preview-on-vercel) · [Integration notes](integrations/) |
+| Gemini | Configured failover for eligible Agent chat provider errors | [Integration notes](integrations/README.md#gemini-fallback) |
+| Privy, Wallet Standard and Solflare | Email or Google with an embedded Solana wallet, plus an existing-wallet path. Odds also supports passkeys for account sign-in. | [Sign-in setup](web/README.md#odds-profiles) |
+| Solana and OrbitFlare | Devnet escrow, position checks, sponsored test SOL and settlement through a hosted RPC | [Deployment setup](web/README.md#public-devnet-preview-on-vercel) |
 
 ## How the contract works
 
@@ -108,7 +108,7 @@ For a window trade, Odds verifies two cumulative markets with matching settlemen
 
 In **Portfolio → Closed**, the receipt separates price gain or loss, funded protection paid, the close fee, and Solana fees confirmed in the transaction history. It also distinguishes trading P&L from the full wallet change after rent. The program retains vault rent to keep the settlement receipt on-chain. Optional TP/SL and thesis approval accounts also hold rent. [Contract details](contracts/README.md)
 
-The price signer is trusted to submit venue marks and final outcomes. The contract checks authority, timing and payout bounds. The hosted demo settles on Devnet using live venue prices as references.
+The price signer is trusted to report venue marks and final outcomes. The contract checks authority, timing and payout bounds. The hosted demo opened and manually closed a 3× position against live Kalshi reference data. Liquidation and final payout were exercised on the local validator.
 
 ## Run the web app
 
@@ -127,7 +127,7 @@ Open the [local web app](http://localhost:3000). The default setup browses live 
 
 1. Install Rust and the Anza CLI. Start `solana-test-validator --bind-address 127.0.0.1 --rpc-port 8896` and deploy the compiled program to that validator. Use the [contract build commands](contracts/README.md#verify-locally).
 2. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` and `ODDS_LOCAL_SETTLEMENT_DB` to private absolute paths outside the checkout. The signer file contains the maker, protector and oracle test keypairs. Fund all three on the local validator. [Signer setup](docs/x-interface.md#protected-positions-on-localnet)
-3. Enable `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1`, `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` and `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` for the current program. From `web/`, run `npm run dev`, `npm run settle:local` and `npm run watch:local` in separate terminals. [Worker setup](web/README.md#automatic-localnet-settlement)
+3. Set `ODDS_EVENT_PERPS=1` for event positions. Enable `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1`, `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` and `NEXT_PUBLIC_ODDS_LOCAL_SCENARIOS=1` for the current program. From `web/`, run `npm run dev`, `npm run settle:local` and `npm run watch:local` in separate terminals. [Worker and resting-limit setup](web/README.md#automatic-localnet-settlement)
 4. In Odds, create a test wallet and use the wallet funding control before reviewing an order. [Wallet setup](web/README.md#in-app-wallet)
 
 ## Compile and test
@@ -144,9 +144,9 @@ cargo build-sbf --manifest-path contracts/odds-position/Cargo.toml
 
 The web suite covers order depth and freshness, window rule matching, agent grounding, wallet flows, and venue portfolio reads. The Rust suite covers escrow math, triggers and thesis exit constraints. [Test guide](test/)
 
-## Where Odds is going
+## Preview scope
 
-Odds event positions use bounded exposure and settle when the venue finalizes the event. The preview has no periodic funding payments. Window discovery uses compatible deadlines within the same Polymarket event.
+Odds event positions use bounded exposure and settle when the venue finalizes the event. The preview has no periodic funding payments. Window discovery uses compatible deadlines within the same Polymarket event. Connected venue order flows have fixture coverage. Funded live execution on those accounts remains unverified.
 
 ## Repo layout
 
@@ -157,8 +157,8 @@ Odds event positions use bounded exposure and settle when the venue finalizes th
 | [web/lib/](web/lib/) | Venue adapters, order logic, agent, wallet and settlement |
 | [scripts/](scripts/) | Settlement and watch workers, reference checks |
 | [test/](test/) | Web behavior and regression tests |
-| [integrations/](integrations/) | Qwen and OrbitFlare setup |
-| [docs/](docs/) | Architecture diagrams, technical flow and product walkthrough |
+| [integrations/](integrations/) | Venue, authentication, model and RPC integrations |
+| [docs/](docs/) | Architecture, product walkthrough and hackathon evidence |
 
 ## Origins and development
 

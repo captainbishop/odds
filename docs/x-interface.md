@@ -1,8 +1,10 @@
-# X interface in Odds
+# Odds interface walkthrough
 
 ## Timeline and discovery
 
-Home has For you and Following. Open a headline to read and reply inside Odds. The reader shows full text from NASA’s official news feed and links to the publisher when only an excerpt is supplied. The discovery rail surfaces measured market activity and opens the exact contract. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
+The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. The headline ticker scrolls upward. **Log in / Sign up** opens over the landing page and launches the desk after setup.
+
+Home has **For you** and **Following**. Open a headline to read and reply inside Odds. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. The discovery rail surfaces measured market activity and opens the exact contract. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 Type a handle in **Explore** to find a profile under **People**, even before that person has posted. Start a search with `@` to see only people.
 
@@ -18,45 +20,47 @@ Browse events from both venues in a card grid. Use **More** for additional marke
 
 ## Market and agent
 
-Trading brings together the outcome-price chart, reference depth ladder and order ticket. On smaller screens **Order ticket** jumps to the trade controls. The ticket shows an entry estimate, trader margin and the required protection deposit.
+Trading shows separate outcome histories when the venue supplies them, with the chart above the outcome choices. Related headlines scroll alongside the trade view. On smaller screens **Order ticket** jumps to the trading controls. Enter a margin budget in test SOL for an Odds position. Kalshi takes USD and Polymarket takes pUSD.
 
-Market orders and limits reviewed against live depth offer 1×, 2× and 3× isolated leverage. The multiplier uses the position’s adverse price exposure before fees. At 1× the trader covers the full price exposure. At 2× or 3× the Solana vault holds a reserve for the rest. The signed review shows the margin, fees and leverage. Resting limits and copy orders use 2×.
+Market orders and limits reviewed against live depth offer a 1×–3× isolated leverage slider. The multiplier uses the position’s adverse price exposure before fees. At 1× the trader covers the full price exposure. At 2× or 3× the Solana vault holds a reserve for the rest. Resting limits and copy orders use 2×.
 
 Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
-For an attached market, Qwen reads the question and recent private turns before Odds checks venue rules, price history and fresh depth. Ask Odds to open a short for 100 units and use **Review order** in private chat to get a Devnet quote with the market, size, margin and fees. **Confirm open** requests your wallet signature. Use the trade ticket for resting limits, venue orders, and advanced exit controls.
+For an attached market, Qwen reads the question and recent private turns before Odds checks the relevant data. In private chat, ask Odds to prepare a short with a test SOL margin budget. **Review order** retrieves a Devnet quote. **Confirm open** requests your wallet signature. The ticket’s **Ask Odds** opens a private conversation with the current order context. Use the ticket for resting limits, connected venue orders and advanced exit controls.
 
-## Protected positions on Localnet
+## Agent-protected positions
 
-**Odds → Review order** shows the funded position and estimated wallet debit in test SOL. **Limit** can hold a signed order until there is enough live reference depth at its price. Choose the venue in the ticket to use a connected account.
+**Market** uses a fresh quote. When the resting limit worker is enabled, **Limit** escrows test SOL under a signed price bound, order size and expiry. The order can fill once the book covers the entire size within the limit. A resting order can be canceled before filling.
 
 **Review order** shows the quoted entry, deposits, fees, settlement rule and liquidation price. **Confirm open** asks your wallet to sign. Track the position below the ticket or in **Portfolio → Positions**. Event positions settle at the venue’s finalized result if they are still open. **Closed** shows the verified close reason, closing mark and protection paid.
 
 Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. The worker checks fresh marks while the position is open. The closed receipt shows the trigger, actual closing mark and protection paid.
 
-In the opening review, **Let Odds close if my thesis changes** is optional. Review the saved thesis and the quoted rent, then sign the opening order to grant permission for that exact position. Odds can close an open position at a fresh venue mark when a cited report contradicts the approved thesis. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
+In the market or window ticket’s opening review, **Let Odds close if my thesis changes** is optional. Review the thesis and quoted rent, then sign the opening to grant permission for that exact position. Odds can close the position at a fresh venue mark when a cited report contradicts the approved thesis. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
 
-Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The Localnet thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. **Review exit** requests a current closing quote for you to sign. Use **Edit thesis** to change the condition or stop the watch.
+Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. **Review exit** requests a closing quote you can sign. Use **Edit thesis** to change the alert condition or stop the watch.
 
 Use **Close position** to review a fresh mark, payout, reserve used and network fee, then sign to close the full position. **Funded protection** shows how the reserve moves the liquidation price for a leveraged position. Liquidation can occur if its marked equity falls below maintenance even with the reserve. A previously signed timed position can use **Claim refund** if its own settlement window expires.
 
 Open **Portfolio → Closed** or **Position history** on the market to see price P&L, any protection paid, the Odds close fee and the verified Solana network fees. **Wallet change incl. rent** includes SOL left in the vault and any approval or TP/SL accounts. Funds held as rent can make the wallet balance fall more than the trading loss.
 
-Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Use three distinct test accounts, fund the maker and protector on the validator, and keep the file outside the repository. The trader opens and funds their own test wallet in Odds.
+### Protected positions on Localnet
+
+Run the Odds Position program on the local validator at `127.0.0.1:8896`. Set `NEXT_PUBLIC_ODDS_WALLET_NETWORK=localnet` and `NEXT_PUBLIC_ODDS_LOCAL_POSITION_PROGRAM` to the deployed program address before starting or building the web app. Set `ODDS_LOCAL_POSITION_SIGNERS_FILE` to a private JSON file containing the `maker`, `protector` and `oracle` keypair byte arrays. Fund all three test accounts on the validator and keep the file outside the repository. Fund the trader wallet separately.
 
 ## Scenario trades
 
 Review a long on a Polymarket deadline contract. Odds looks for an earlier deadline in the same event with matching rules, cutoff conventions and sources. The suggestion appears when both books can quote your full size. **Keep current order** dismisses it. **Open window ticket** carries your size over for a fresh review. You can also attach a market in private chat and ask Odds to find a window trade.
 
-The window combines the earlier NO and later YES shares. The reference price subtracts 1 from the sum of the two share prices. On Localnet, Odds locks test SOL from the trader and maker. The oracle submits both final Polymarket outcomes, and the Solana vault calculates and records the payout. Early closes use a fresh paired mark.
+The window combines the earlier NO and later YES shares. The reference price subtracts 1 from the sum of the two share prices. A funded order locks test SOL from the trader and maker. The oracle submits both final Polymarket outcomes, and the Solana vault calculates and records the payout. Early closes use a fresh paired mark.
 
-**Watch this entry** checks visible depth at the trader's limit for the full size and opens a fresh review when it matches. **Test my thesis** shows how a qualifying event date affects the payout. Traders can authorize a thesis exit for the exact window position. The original GTA VI Online entry watch also checks the official Take-Two feed.
+**Watch this entry** checks visible depth at the trader's limit for the full size and offers a fresh review when it matches. **Test my thesis** shows how a qualifying event date affects the payout. Traders can authorize a thesis exit for the exact window position.
 
 ## Wallet
 
-Wallet opens inside the desk. Email and Google sign-in set up a Privy Solana wallet and reuse it on later sign-ins. If wallet setup fails, you can finish creating your profile and retry from **Wallet**. You can also connect an existing wallet. Tap **+** beside the balance to request 0.05 test SOL on Devnet for an address that has yet to claim. The icon disappears once the grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
+Wallet opens inside the desk. Email and Google sign-in set up a Privy Solana wallet and reuse it on later sign-ins. If wallet setup fails, you can finish creating your profile and retry from **Wallet**. Solflare and other compatible Solana wallets can sign in and sign trades on the same account. Tap **+** beside the balance to request 0.05 test SOL on Devnet for an address that has yet to claim. The icon disappears once the grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
 
 ## Portfolio
 

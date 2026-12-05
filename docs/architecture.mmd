@@ -1,22 +1,36 @@
 flowchart TB
-  News["Publisher feeds"]
-  Data["Kalshi and Polymarket: rules, prices and books"]
-  Agent["Odds Agent: market lookup, cited thesis and draft"]
-  Review["Order review: choose account, check terms and confirm"]
-  News --> Agent
-  Data --> Agent
+  subgraph Desk["Odds desk · Next.js on Vercel"]
+    direction LR
+    Home["Landing, Home and story reader<br/>Live headlines, profiles and notifications"]
+    Markets["Markets and trade ticket<br/>Outcome charts and reference depth"]
+    Chat["Public @Odds and private Agent<br/>Cited answers and order drafts"]
+    Account["Wallet, Accounts and Portfolio<br/>Sign in and track activity"]
+  end
+
+  Data["Publisher and official feeds<br/>Kalshi and Polymarket prices, books and rules"]
+  Models["Odds Agent<br/>Groq / Qwen, with Gemini chat fallback when configured"]
+  Review["Order review<br/>Fresh depth, margin and explicit approval"]
+  Auth["Privy email and Google + embedded Solana wallet<br/>Wallet Standard / Solflare and passkeys"]
+
+  Home --> Data
+  Markets --> Review
+  Chat --> Models
+  Account --> Auth
+  Data --> Models
   Data --> Review
-  Agent --> Review
-  subgraph Odds["Odds positions · Solana Localnet"]
-    Wallet["Browser wallet signs"] --> Vault["Solana vault: escrow and payout"]
-    Workers["Localnet workers: entry watch, exits and settlement"] --> Vault
-    Vault --> Receipt["Position receipt: P&L, fees and rent"]
-  end
-  subgraph Venues["Venue orders · connected accounts"]
-    Signer["Polymarket wallet or Kalshi key signs"] --> Exchange["Selected venue matches and settles orders"]
-    Exchange --> Portfolio["Portfolio: orders, fills and cancellation"]
-  end
-  Review --> Wallet
-  Review --> Signer
-  News -.-> Workers
-  Data -.-> Workers
+  Models -->|Order draft| Review
+  Auth -->|Solana wallet| Review
+
+  Service["Railway position and account service<br/>Resting limit worker, Qwen thesis watch and settlement keeper"]
+  Storage[("Persistent SQLite<br/>Profiles, watches and settlement jobs")]
+  Devnet["Solana Devnet<br/>Funded Odds vaults and test SOL faucet"]
+  Venues["Connected venue orders<br/>Polymarket CLOB / Polygon or Kalshi Trade API"]
+  Portfolio["Portfolio and market views<br/>Odds receipts, venue orders and fills"]
+
+  Review -->|Odds quotes and job registration| Service
+  Review -->|Wallet broadcasts over public RPC| Devnet
+  Review -->|Signed venue order| Venues
+  Service --> Storage
+  Service -->|OrbitFlare RPC| Devnet
+  Devnet --> Portfolio
+  Venues --> Portfolio

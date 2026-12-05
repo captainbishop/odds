@@ -1,120 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1128.9789999999998 1372.9620000000002" width="1128.9789999999998" height="1372.9620000000002" style="--bg:#ffffff;--fg:#192734;--line:#8496a6;--accent:#087dbd;background:var(--bg)">
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
-  text { font-family: 'Inter', system-ui, sans-serif; }
-  svg {
-    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
-    --_text:          var(--fg);
-    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
-    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
-    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
-    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
-    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
-    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
-    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
-    --_group-fill:    var(--bg);
-    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
-    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
-    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
-  }
-</style>
-<defs>
-  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
-    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
-  </marker>
-  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
-    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
-  </marker>
-</defs>
-<polyline class="edge" data-from="Story" data-to="Agent" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,60.900000000000006 622.2874999999999,108.9" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Agent" data-to="Draft" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,145.8 622.2874999999999,193.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Draft" data-to="Verify" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,230.70000000000002 622.2874999999999,278.70000000000005" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Verify" data-to="Fits" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,315.6 622.2874999999999,363.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Fits" data-to="Compare" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Yes" points="582.6438333333333,561.8183333333334 582.6438333333333,637.462 555.8562499999998,637.462 555.8562499999998,717.762" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Fits" data-to="Quote" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Skip or no match" points="661.9311666666665,561.8183333333334 661.9311666666665,637.462 688.7187499999998,637.462 688.7187499999998,790.6619999999999 654.5966666666666,790.6619999999999 654.5966666666666,802.6619999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Compare" data-to="Quote" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="555.8562499999998,754.6619999999999 555.8562499999998,790.6619999999999 589.9783333333332,790.6619999999999 589.9783333333332,802.6619999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Quote" data-to="Sign" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,839.5619999999999 622.2874999999999,887.5619999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Sign" data-to="Vault" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,924.4619999999999 622.2874999999999,972.4619999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Vault" data-to="Monitor" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,1009.3619999999999 622.2874999999999,1057.3619999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Monitor" data-to="Price" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,1094.262 622.2874999999999,1124.262 154.27249999999998,1124.262 154.27249999999998,1154.262" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Monitor" data-to="Thesis" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,1094.262 622.2874999999999,1124.262 472.82799999999986,1124.262 472.82799999999986,1154.262" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Monitor" data-to="Final" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,1094.262 622.2874999999999,1124.262 771.7469999999998,1124.262 771.7469999999998,1154.262" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Monitor" data-to="Refund" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,1094.262 622.2874999999999,1124.262 1007.6809999999998,1124.262 1007.6809999999998,1154.262" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Price" data-to="Result" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="154.27249999999998,1191.162 154.27249999999998,1209.162 622.2874999999998,1209.162 622.2874999999998,1227.162" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Thesis" data-to="Result" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="472.82799999999986,1191.162 472.82799999999986,1209.162 622.2874999999998,1209.162 622.2874999999998,1227.162" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Final" data-to="Result" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="771.7469999999998,1191.162 771.7469999999998,1209.162 622.2874999999998,1209.162 622.2874999999998,1227.162" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Refund" data-to="Result" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="1007.6809999999998,1191.162 1007.6809999999998,1209.162 622.2874999999998,1209.162 622.2874999999998,1227.162" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<polyline class="edge" data-from="Result" data-to="Receipt" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="622.2874999999999,1264.0620000000001 622.2874999999999,1312.0620000000001" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
-<g class="edge-label" data-from="Fits" data-to="Compare" data-label="Yes">
-  <rect x="537.3562499999998" y="644.462" width="36.658" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
-  <text x="555.6852499999998" y="659.612" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Yes</text>
-</g>
-<g class="edge-label" data-from="Fits" data-to="Quote" data-label="Skip or no match">
-  <rect x="641.2187499999998" y="644.462" width="94.27600000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
-  <text x="688.3567499999998" y="659.612" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Skip or no match</text>
-</g>
-<g class="node" data-id="Story" data-label="Headline, market or chat context" data-shape="rectangle">
-  <rect x="508.68749999999994" y="24" width="227.19999999999996" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="622.2874999999999" y="42.45" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Headline, market or chat context</text>
-</g>
-<g class="node" data-id="Agent" data-label="Odds Agent checks sources and rules" data-shape="rectangle">
-  <rect x="489.0509999999999" y="108.9" width="266.47299999999996" height="36.900000000000006" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
-  <text x="622.2874999999999" y="127.35000000000001" text-anchor="middle" font-size="13" font-weight="500" fill="#102234" dy="4.55">Odds Agent checks sources and rules</text>
-</g>
-<g class="node" data-id="Draft" data-label="Draft market, side and size" data-shape="rectangle">
-  <rect x="524.9894999999999" y="193.8" width="194.59599999999998" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="622.2874999999999" y="212.25" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Draft market, side and size</text>
-</g>
-<g class="node" data-id="Verify" data-label="Venue rules and fresh depth" data-shape="rectangle">
-  <rect x="519.0614999999999" y="278.70000000000005" width="206.45199999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="622.2874999999999" y="297.15000000000003" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Venue rules and fresh depth</text>
-</g>
-<g class="node" data-id="Fits" data-label="Compatible window available?" data-shape="diamond">
-  <polygon points="622.2874999999999,363.6 741.2185,482.531 622.2874999999999,601.462 503.3564999999999,482.531" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="622.2874999999999" y="482.531" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Compatible window available?</text>
-</g>
-<g class="node" data-id="Compare" data-label="Show the window and current quote" data-shape="rectangle">
-  <rect x="432.9937499999999" y="717.762" width="245.72499999999997" height="36.900000000000006" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
-  <text x="555.8562499999999" y="736.212" text-anchor="middle" font-size="13" font-weight="500" fill="#102234" dy="4.55">Show the window and current quote</text>
-</g>
-<g class="node" data-id="Quote" data-label="Review the selected order" data-shape="rectangle">
-  <rect x="525.3599999999999" y="802.6619999999999" width="193.85500000000002" height="36.900000000000006" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
-  <text x="622.2874999999999" y="821.112" text-anchor="middle" font-size="13" font-weight="500" fill="#102234" dy="4.55">Review the selected order</text>
-</g>
-<g class="node" data-id="Sign" data-label="Wallet verifies and signs" data-shape="rectangle">
-  <rect x="530.9174999999999" y="887.5619999999999" width="182.73999999999998" height="36.900000000000006" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
-  <text x="622.2874999999999" y="906.012" text-anchor="middle" font-size="13" font-weight="500" fill="#102234" dy="4.55">Wallet verifies and signs</text>
-</g>
-<g class="node" data-id="Vault" data-label="Solana funds one position vault" data-shape="rectangle">
-  <rect x="511.6514999999999" y="972.4619999999999" width="221.27199999999996" height="36.900000000000006" rx="0" ry="0" fill="#f1edfd" stroke="#b9a2ea" stroke-width="0.75" />
-  <text x="622.2874999999999" y="990.9119999999999" text-anchor="middle" font-size="13" font-weight="500" fill="#211745" dy="4.55">Solana funds one position vault</text>
-</g>
-<g class="node" data-id="Monitor" data-label="Monitor live prices and publisher evidence" data-shape="rectangle">
-  <rect x="476.8244999999999" y="1057.3619999999999" width="290.92599999999993" height="36.900000000000006" rx="0" ry="0" fill="#edf7ff" stroke="#94c7ec" stroke-width="0.75" />
-  <text x="622.2874999999999" y="1075.812" text-anchor="middle" font-size="13" font-weight="500" fill="#102234" dy="4.55">Monitor live prices and publisher evidence</text>
-</g>
-<g class="node" data-id="Price" data-label="Manual close, TP/SL or maturity mark" data-shape="rectangle">
-  <rect x="24" y="1154.262" width="260.54499999999996" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="154.27249999999998" y="1172.712" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Manual close, TP/SL or maturity mark</text>
-</g>
-<g class="node" data-id="Thesis" data-label="Evidence matches a trader-approved thesis exit" data-shape="rectangle">
-  <rect x="312.5449999999999" y="1154.262" width="320.5659999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="472.82799999999986" y="1172.712" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Evidence matches a trader-approved thesis exit</text>
-</g>
-<g class="node" data-id="Final" data-label="Both window outcomes are final" data-shape="rectangle">
-  <rect x="661.1109999999999" y="1154.262" width="221.27199999999996" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="771.7469999999998" y="1172.712" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Both window outcomes are final</text>
-</g>
-<g class="node" data-id="Refund" data-label="Settlement window expires" data-shape="rectangle">
-  <rect x="910.3829999999998" y="1154.262" width="194.59599999999995" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="1007.6809999999998" y="1172.712" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Settlement window expires</text>
-</g>
-<g class="node" data-id="Result" data-label="Program verifies authority and pays" data-shape="rectangle">
-  <rect x="496.83149999999983" y="1227.162" width="250.91199999999998" height="36.900000000000006" rx="0" ry="0" fill="#f1edfd" stroke="#b9a2ea" stroke-width="0.75" />
-  <text x="622.2874999999998" y="1245.612" text-anchor="middle" font-size="13" font-weight="500" fill="#211745" dy="4.55">Program verifies authority and pays</text>
-</g>
-<g class="node" data-id="Receipt" data-label="Receipt reconciles the vault payout, fees and rent" data-shape="rectangle">
-  <rect x="459.4109999999999" y="1312.0620000000001" width="325.7529999999999" height="36.900000000000006" rx="0" ry="0" fill="#f1edfd" stroke="#b9a2ea" stroke-width="0.75" />
-  <text x="622.2874999999998" y="1330.5120000000002" text-anchor="middle" font-size="13" font-weight="500" fill="#211745" dy="4.55">Receipt reconciles the vault payout, fees and rent</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="930" viewBox="0 0 1280 930" role="img" aria-labelledby="title desc">
+  <title id="title">An agent-protected position</title>
+  <desc id="desc">A trader can ask Odds for a draft, then reviews and signs the terms. Solana opens the funded vault. Manual close, signed take profit or stop loss, an authorized thesis exit, liquidation or the final venue outcome can settle the position. The receipt records price P&amp;L, protection, fees and rent.</desc>
+  <defs>
+    <linearGradient id="background" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#181a19"/><stop offset="1" stop-color="#0c0d0c"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="7" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="#9caaa3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="green-arrow" viewBox="0 0 9 8" refX="8" refY="4" markerWidth="8" markerHeight="7" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="#81d9b3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#f2f4f2}
+      .small{font-size:15px;font-weight:700;letter-spacing:1.2px;fill:#a4afa8}
+      .title{font-size:50px;font-weight:700;letter-spacing:-1.5px}
+      .head{font-size:26px;font-weight:700}
+      .label{font-size:22px;font-weight:700}
+      .body{font-size:19px;fill:#c4ccc7}
+      .green{fill:#92e0bd}
+      .panel{fill:#151716;stroke:#3b433e}
+      .solana{fill:#16241d;stroke:#55856d}
+      .signal{fill:#202019;stroke:#7a7855}
+      .wire,.chain,.join{fill:none;stroke-width:1.6;stroke:#9caaa3}
+      .wire{marker-end:url(#arrow)}
+      .chain{stroke:#81d9b3;marker-end:url(#green-arrow)}
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1278" height="928" rx="26" fill="url(#background)" stroke="#393f3a"/>
+  <text x="42" y="51" class="small green">ODDS POSITION LIFECYCLE</text>
+  <text x="40" y="109" class="title">An agent-protected position</text>
+
+  <rect x="42" y="149" width="576" height="124" rx="14" class="panel"/>
+  <rect x="662" y="149" width="576" height="124" rx="14" class="panel"/>
+  <path d="M618 210h40" class="wire"/>
+  <text x="64" y="187" class="head">Find the trade</text>
+  <text x="64" y="220" class="body">Ask Odds to match a story to a market or draft a trade.</text>
+  <text x="64" y="248" class="body">A matched window can appear during review.</text>
+  <text x="684" y="187" class="head">Review the order</text>
+  <text x="684" y="220" class="body">Choose Market or Limit. Inspect entry, margin, leverage,</text>
+  <text x="684" y="248" class="body">fees and the liquidation mark when applicable.</text>
+
+  <path d="M950 273v28H640v26" class="wire"/>
+  <rect x="212" y="331" width="856" height="120" rx="14" class="panel"/>
+  <text x="640" y="371" text-anchor="middle" class="head">Wallet verifies and signs</text>
+  <text x="640" y="404" text-anchor="middle" class="body">A market or window review can include a revocable thesis approval.</text>
+  <text x="640" y="432" text-anchor="middle" class="body">A signed resting limit waits for enough live depth within its price.</text>
+
+  <path d="M640 451v32" class="chain"/>
+  <rect x="212" y="487" width="856" height="103" rx="14" class="solana"/>
+  <text x="640" y="527" text-anchor="middle" class="head">Solana opens the funded vault</text>
+  <text x="640" y="561" text-anchor="middle" class="body">Trader margin and maker collateral, plus a reserve when leveraged. Workers monitor the position.</text>
+
+  <path d="M640 590v32M152 622h976" class="join"/>
+  <path d="M152 622v28" class="wire"/>
+  <path d="M396 622v28" class="wire"/>
+  <path d="M640 622v28" class="wire"/>
+  <path d="M884 622v28" class="wire"/>
+  <path d="M1128 622v28" class="wire"/>
+  <rect x="42" y="653" width="220" height="119" rx="12" class="panel"/>
+  <rect x="286" y="653" width="220" height="119" rx="12" class="panel"/>
+  <rect x="530" y="653" width="220" height="119" rx="12" class="signal"/>
+  <rect x="774" y="653" width="220" height="119" rx="12" class="panel"/>
+  <rect x="1018" y="653" width="220" height="119" rx="12" class="panel"/>
+  <text x="152" y="690" text-anchor="middle" class="label">Manual close</text>
+  <text x="152" y="721" text-anchor="middle" class="body">Trader signature</text>
+  <text x="152" y="747" text-anchor="middle" class="body">and fresh mark</text>
+  <text x="396" y="690" text-anchor="middle" class="label">TP / SL</text>
+  <text x="396" y="721" text-anchor="middle" class="body">Fresh mark crosses</text>
+  <text x="396" y="747" text-anchor="middle" class="body">a signed level</text>
+  <text x="640" y="690" text-anchor="middle" class="label">Thesis exit</text>
+  <text x="640" y="721" text-anchor="middle" class="body">Qualifying evidence,</text>
+  <text x="640" y="747" text-anchor="middle" class="body">grant and fresh mark</text>
+  <text x="884" y="690" text-anchor="middle" class="label">Liquidation</text>
+  <text x="884" y="721" text-anchor="middle" class="body">Equity with reserve</text>
+  <text x="884" y="747" text-anchor="middle" class="body">below maintenance</text>
+  <text x="1128" y="690" text-anchor="middle" class="label">Event resolution</text>
+  <text x="1128" y="721" text-anchor="middle" class="body">Oracle attests the</text>
+  <text x="1128" y="747" text-anchor="middle" class="body">final venue payout</text>
+
+  <path d="M152 772v27h976v-27M396 772v27M884 772v27" class="join"/>
+  <path d="M640 772v46" class="chain"/>
+  <rect x="212" y="822" width="856" height="76" rx="14" class="solana"/>
+  <text x="640" y="854" text-anchor="middle" class="head">Solana verifies authority and pays</text>
+  <text x="640" y="882" text-anchor="middle" class="body">Receipt shows price P&amp;L, protection used, fees and rent.</text>
 </svg>

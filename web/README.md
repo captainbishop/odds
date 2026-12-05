@@ -1,6 +1,6 @@
 # Odds web app
 
-Odds brings headlines, prediction markets and position review into one app. A headline can lead you to a contract, its settlement rules and an estimate of what a price move would cost.
+Odds is a browser-based prediction trading desk. The Agent matches stories to contracts, answers questions about the rules and prepares orders for review. Traders can watch the thesis behind an open position and grant a revocable exit approval when they sign it.
 
 ## Run locally
 
@@ -17,10 +17,12 @@ Open the [local Odds app](http://localhost:3000). Home checks for new trader pos
 ## Try it
 
 - **Home.** Follow traders and publishers, reply `@Odds is there a market for this?` under a headline, or write a post or forecast. Select **Bet** in the composer to open a trade ticket. Share the fill from your confirmed position receipt.
-- **Markets.** Browse open events from Kalshi and Polymarket. A market opens a chart, bet options and a slowly scrolling feed of publisher headlines. Select a headline to read the story in Odds. Bookmark a contract to find it under **Watching**.
+- **Markets.** Browse open events from Kalshi and Polymarket. Open a market for outcome charts, reference depth, the ticket and related headlines. Select a headline to read it in Odds. Bookmark a contract to find it under **Watching**.
 - **Agent.** Tag `@Odds` under a story for analysis of the publisher’s report, or open **Agent** for private chat. Use a market result in chat to ask how it resolves or to draft a position.
 
 Choose **Long** or **Short** and enter a margin budget in test SOL. **Market** uses a fresh quote from visible venue depth. With resting orders enabled, **Limit** locks enough test SOL for the worst price you signed and opens one Odds position when live depth covers your full size at that price or better. Review the wallet debit and expiry before signing. Cancel from the market ticket or Portfolio while the order is resting. If it expires, the worker returns the locked SOL. Deployments without the resting worker use a bounded quote the trader signs when the book fits.
+
+The market ticket exposes 1×–3× isolated leverage. At 2× or 3×, the position’s funded reserve counts toward maintenance. Follow the open position on its market page or in **Portfolio → Positions**. Review the liquidation mark, configure take profit or stop loss, or sign a manual close. The closed receipt separates realized P&L, protection paid, fees and rent. [Position walkthrough](../docs/x-interface.md#agent-protected-positions)
 
 **Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
 
@@ -36,9 +38,9 @@ Email and Google sign-in create a Privy Solana wallet and restore it on repeat s
 
 ## Odds profiles
 
-Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Sign in with email, a passkey, Solflare or a compatible Solana wallet. If this is your first sign-in, choose an available public handle to finish setup. Use **Accounts** to edit your handle, link a wallet or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
+Browse markets, news and public trader profiles without an account. Posting, following, copying a fill or placing a trade opens sign-in over the current page. Sign in with email, Google, a passkey, Solflare or a compatible Solana wallet. On first sign-in, choose an available public handle to finish setup. Use **Accounts** to edit your handle, link a wallet or connect a venue. Posts, forecast rules, replies and public Agent answers appear in the shared feed.
 
-For Privy email codes, enable Email in Privy, allow the Odds origin and set `PRIVY_APP_ID` on the web app and account service. The service verifies tokens with the app’s public signing keys from Privy. Set `PRIVY_VERIFICATION_KEY` only for a deployment that pins a specific public key.
+For Privy sign-in, enable Email and Google for the Odds app in Privy, allow the Odds origin and set `PRIVY_APP_ID` on the web app and account service. The service verifies tokens using the app’s public signing keys from Privy. Set `PRIVY_VERIFICATION_KEY` only for a deployment that pins a specific public key.
 
 The Railway launcher stores profiles, credentials' public keys and account activity in `accounts.sqlite` beside the settlement database on its persistent volume. Passkeys are bound to the public Odds hostname. To test locally, set `ODDS_ACCOUNT_DB` to an absolute SQLite path outside the repo and `ODDS_ACCOUNT_ORIGIN` to the app’s exact localhost origin, such as `http://localhost:3000`.
 
@@ -50,7 +52,7 @@ For a local run, start a Solana test validator at `127.0.0.1:8896` using `solana
 
 Run the [Localnet position setup](../docs/x-interface.md#protected-positions-on-localnet). Set `ODDS_LOCAL_SETTLEMENT_DB` to the same absolute SQLite path for the web app and worker. Use an existing directory outside the checkout, and fund the configured oracle with test SOL for transaction fees.
 
-Run `npm run settle:local` from `web` alongside the app. The worker checks registered vaults near maturity and watches armed take-profit and stop-loss levels before maturity. It closes at a fresh midpoint from the position's Kalshi or Polymarket order book while the browser is closed. A missed settlement window leaves the position eligible for a manual refund.
+Run `npm run settle:local` from `web` alongside the app. Set `ODDS_EVENT_PERPS=1` to test event positions with a compatible program. The worker monitors registered positions for armed take-profit and stop-loss levels, liquidation and final venue payouts. Older timed vaults keep their original settlement and refund rules.
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1` for the app and worker once the configured Position program supports TP/SL. When deploying to a new address on the same ledger, set `NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM` to keep manual and automatic exits available for positions on the earlier program.
 
