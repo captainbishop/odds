@@ -291,28 +291,19 @@ export function SocialHeader({ title, back, children }: { title: string; back: (
   </header>;
 }
 
-export function Profile({ source, handle, followed, toggleFollow, following, open, openPortfolio, openAccounts, children }: {
-  source: string; handle?: string; followed: boolean; toggleFollow: () => void; following: string[];
-  open: (source: string) => void; openPortfolio: () => void; openAccounts: () => void; children: ReactNode;
+export function PublisherProfile({ source, followed, toggleFollow, children }: {
+  source: string; followed: boolean; toggleFollow: () => void; children: ReactNode;
 }) {
-  const self = source === "You";
   return <>
     <section className="profile-intro">
       <div className="profile-actions">
-        {self ? <Avatar name={handle} className="profile-avatar"/> : <PublisherAvatar source={source} className="profile-avatar"/>}
-        {!self && <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>}
-        {self && <button className="follow-profile" type="button" onClick={openPortfolio}>Portfolio</button>}
+        <PublisherAvatar source={source} className="profile-avatar"/>
+        <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>
       </div>
-      <h2>{self && handle ? "@" + handle : source}</h2>
-      {self ? <button className="text-button" type="button" onClick={openAccounts}>{handle ? "Connected accounts" : "Sign in to save your profile"}</button>
-        : <p className="fine">Publisher · Latest posts from its public feed</p>}
-      {self && <details className="profile-following">
-        <summary>{following.length} following</summary>
-        {following.length ? <div>{following.map((name) => <button className="text-button" key={name} onClick={() => open(name)}>{name}</button>)}</div>
-          : <p className="fine">Follow a publisher from your timeline.</p>}
-      </details>}
+      <h2>{source}</h2>
+      <p className="fine">Publisher · Latest posts from its public feed</p>
     </section>
-    <h2 className="social-tab">{self ? "Your posts" : "Posts"}</h2>
+    <h2 className="social-tab">Posts</h2>
     {children}
   </>;
 }

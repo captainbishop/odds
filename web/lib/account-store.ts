@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
-import type { Draft, Engagement, Post, SocialInteraction } from "./community.ts";
+import type { Draft, Engagement, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile } from "./community.ts";
 import type { AgentReply } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
 import type { AccountState, OddsProfile } from "./account-model.ts";
@@ -15,6 +15,15 @@ export const accountToken = () => randomBytes(32).toString("base64url");
 export const challengeSeconds = 300;
 export const sessionSeconds = 30 * 24 * 60 * 60;
 const pendingHandlePrefix = "_pending_";
+const replyPost = "(json_extract(p.draft, '$.replyTo') IS NOT NULL OR json_extract(p.draft, '$.story.url') IS NOT NULL)";
+const sharedFill = "(json_extract(p.draft, '$.fill') IS NOT NULL OR json_extract(p.draft, '$.body') GLOB '*#fill=oddsfill1.[dl].[kp].*')";
+const postType = "json_extract(p.draft, '$.type')";
+const profileFilter: Record<ProfileActivity, string> = {
+  posts: `NOT ${replyPost} AND ${postType} = 'Post' AND NOT ${sharedFill}`,
+  replies: replyPost,
+  theses: `NOT ${replyPost} AND ${postType} = 'Forecast'`,
+  bets: `NOT ${replyPost} AND (${postType} = 'Bet' OR (${postType} = 'Post' AND ${sharedFill}))`,
+};
 
 export class AccountStore {
   private db: DatabaseSync;
@@ -55,10 +64,70 @@ export class AccountStore {
       CREATE TABLE IF NOT EXISTS follows (
         account TEXT NOT NULL REFERENCES profiles(id), source TEXT NOT NULL, PRIMARY KEY (account, source)
       );
+      CREATE INDEX IF NOT EXISTS follows_by_source ON follows(source);
+      CREATE TABLE IF NOT EXISTS social_notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipient TEXT NOT NULL REFERENCES profiles(id),
+        actor TEXT NOT NULL REFERENCES profiles(id),
+        kind TEXT NOT NULL CHECK(kind IN ('follow','like','reply')),
+        post TEXT NOT NULL DEFAULT '',
+        created TEXT,
+        read INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(recipient, actor, kind, post)
+      );
+      CREATE INDEX IF NOT EXISTS notifications_by_recipient ON social_notifications(recipient, id DESC);
+      CREATE INDEX IF NOT EXISTS unread_by_recipient ON social_notifications(recipient, id) WHERE read = 0;
+      CREATE TABLE IF NOT EXISTS account_migrations (name TEXT PRIMARY KEY);
+
+      CREATE TRIGGER IF NOT EXISTS alert_follow AFTER INSERT ON follows BEGIN
+        INSERT OR IGNORE INTO social_notifications(recipient, actor, kind, created)
+        SELECT p.id, NEW.account, 'follow', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM profiles p
+        WHERE '@' || p.handle = NEW.source AND p.id <> NEW.account;
+      END;
+      CREATE TRIGGER IF NOT EXISTS clear_follow_alert AFTER DELETE ON follows BEGIN
+        DELETE FROM social_notifications WHERE actor = OLD.account AND kind = 'follow' AND post = ''
+        AND recipient = (SELECT id FROM profiles WHERE '@' || handle = OLD.source);
+      END;
+      CREATE TRIGGER IF NOT EXISTS alert_like AFTER INSERT ON post_likes BEGIN
+        INSERT OR IGNORE INTO social_notifications(recipient, actor, kind, post, created)
+        SELECT p.account, NEW.account, 'like', p.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM posts p
+        WHERE p.id = NEW.post AND p.account <> NEW.account;
+      END;
+      CREATE TRIGGER IF NOT EXISTS clear_like_alert AFTER DELETE ON post_likes BEGIN
+        DELETE FROM social_notifications WHERE actor = OLD.account AND kind = 'like' AND post = OLD.post
+        AND recipient = (SELECT account FROM posts WHERE id = OLD.post);
+      END;
+      CREATE TRIGGER IF NOT EXISTS alert_reply AFTER INSERT ON posts WHEN json_extract(NEW.draft, '$.replyTo') IS NOT NULL BEGIN
+        INSERT OR IGNORE INTO social_notifications(recipient, actor, kind, post, created)
+        SELECT p.account, NEW.account, 'reply', NEW.id, NEW.created FROM posts p
+        WHERE p.id = json_extract(NEW.draft, '$.replyTo') AND p.account <> NEW.account;
+      END;
     `);
+    if (!this.db.prepare("SELECT 1 FROM account_migrations WHERE name = 'social-inbox'").get()) this.importNotifications();
   }
 
   close() { this.db.close(); }
+
+  private importNotifications() {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(`
+        INSERT OR IGNORE INTO social_notifications(recipient, actor, kind, read)
+        SELECT p.id, f.account, 'follow', 1 FROM follows f JOIN profiles p ON f.source = '@' || p.handle
+        WHERE p.id <> f.account;
+        INSERT OR IGNORE INTO social_notifications(recipient, actor, kind, post, read)
+        SELECT p.account, l.account, 'like', p.id, 1 FROM post_likes l JOIN posts p ON p.id = l.post
+        WHERE p.account <> l.account;
+        INSERT OR IGNORE INTO social_notifications(recipient, actor, kind, post, created, read)
+        SELECT p.account, r.account, 'reply', r.id, r.created, 1 FROM posts r JOIN posts p ON p.id = json_extract(r.draft, '$.replyTo')
+        WHERE p.account <> r.account ORDER BY r.created, r.id;
+        INSERT OR IGNORE INTO account_migrations VALUES ('social-inbox');
+        COMMIT;
+      `);
+    } finally {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+    }
+  }
 
   challenge(token: string, challenge: Challenge, now: number) {
     this.db.prepare("DELETE FROM challenges WHERE expires <= ?").run(now);
@@ -188,10 +257,35 @@ export class AccountStore {
     this.db.prepare("INSERT INTO post_answers VALUES (?, ?) ON CONFLICT(post) DO UPDATE SET reply = excluded.reply").run(id, JSON.stringify(reply));
   }
 
-  publicProfile(handle: string, viewer: string | null = null) {
+  publicProfile(handle: string, viewer: string | null, activity?: ProfileActivity): TraderProfile | null {
     const profile = this.db.prepare("SELECT id, handle FROM profiles WHERE handle = ?").get(handle) as OddsProfile | undefined;
-    return profile && !profile.handle.startsWith(pendingHandlePrefix) ? { handle: profile.handle,
-      posts: this.posts("p.account = ? AND json_extract(p.draft, '$.replyTo') IS NULL AND json_extract(p.draft, '$.story') IS NULL", [profile.id], viewer) } : null;
+    if (!profile || profile.handle.startsWith(pendingHandlePrefix)) return null;
+    const totals = this.db.prepare(`SELECT
+      (SELECT count(*) FROM follows WHERE source = ? AND account <> ?) AS followers,
+      (SELECT count(*) FROM follows f JOIN profiles p ON f.source = '@' || p.handle WHERE f.account = ? AND p.id <> f.account) AS following`)
+      .get("@" + profile.handle, profile.id, profile.id)!;
+    return { handle: profile.handle, followers: Number(totals.followers), following: Number(totals.following),
+      posts: this.posts(`p.account = ? AND (${activity ? profileFilter[activity] : "NOT " + replyPost})`, [profile.id], viewer) };
+  }
+
+  notifications(account: string): NotificationInbox {
+    const { total } = this.db.prepare("SELECT count(*) AS total FROM social_notifications WHERE recipient = ? AND read = 0").get(account)!;
+    const rows = this.db.prepare(`SELECT n.id, n.kind, p.handle AS actor, n.post, n.created, n.read,
+      json_extract(t.draft, '$.body') AS body, json_extract(t.draft, '$.market.title') AS market
+      FROM social_notifications n JOIN profiles p ON p.id = n.actor LEFT JOIN posts t ON t.id = n.post
+      WHERE n.recipient = ? ORDER BY n.id DESC LIMIT 50`).all(account);
+    return { viewer: account, unread: Number(total), items: rows.map((row) => {
+      const note = typeof row.body === "string" ? row.body.replace(/https?:\/\/[^\s]+#fill=oddsfill1\.[^\s]+/g, "").trim() : "";
+      const excerpt = note || (typeof row.market === "string" ? row.market : "");
+      return { id: Number(row.id), kind: row.kind as SocialNotification["kind"], actor: String(row.actor),
+        post: row.post ? String(row.post) : null, excerpt: excerpt ? excerpt.slice(0, 165) : undefined,
+        createdAt: row.created ? String(row.created) : null, read: Boolean(row.read) };
+    }) };
+  }
+
+  readNotifications(account: string, id: number, through: boolean) {
+    this.db.prepare(`UPDATE social_notifications SET read = 1 WHERE recipient = ? AND read = 0 AND id ${through ? "<=" : "="} ?`)
+      .run(account, id);
   }
 
   searchHandles(prefix: string) {
@@ -225,10 +319,22 @@ export class AccountStore {
   }
 
   setHandle(account: string, handle: string, onboarding: boolean) {
-    return this.db.prepare(`UPDATE profiles SET handle = ? WHERE id = ?
-      AND (? = 0 OR substr(handle, 1, ?) = ? OR handle = ?)
-      AND NOT EXISTS (SELECT 1 FROM profiles WHERE handle = ? AND id != ?)`)
-      .run(handle, account, Number(onboarding), pendingHandlePrefix.length, pendingHandlePrefix, handle, handle, account).changes > 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const previous = this.db.prepare("SELECT handle FROM profiles WHERE id = ?").get(account)?.handle;
+      const saved = this.db.prepare(`UPDATE profiles SET handle = ? WHERE id = ?
+        AND (? = 0 OR substr(handle, 1, ?) = ? OR handle = ?)
+        AND NOT EXISTS (SELECT 1 FROM profiles WHERE handle = ? AND id != ?)`)
+        .run(handle, account, Number(onboarding), pendingHandlePrefix.length, pendingHandlePrefix, handle, handle, account).changes > 0;
+      if (saved && typeof previous === "string" && previous !== handle && !previous.startsWith(pendingHandlePrefix)) {
+        this.db.prepare("UPDATE OR IGNORE follows SET source = ? WHERE source = ?").run("@" + handle, "@" + previous);
+        this.db.prepare("DELETE FROM follows WHERE source = ?").run("@" + previous);
+      }
+      this.db.exec("COMMIT");
+      return saved;
+    } finally {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+    }
   }
 
   publish(account: string, post: Post) {
@@ -238,7 +344,14 @@ export class AccountStore {
   }
 
   follow(account: string, source: string, wanted: boolean) {
+    if (source.startsWith("@")) {
+      const profile = this.db.prepare("SELECT id, handle FROM profiles WHERE handle = ?").get(source.slice(1));
+      if (typeof profile?.handle !== "string" || profile.handle.startsWith(pendingHandlePrefix) || profile.id === account) {
+        if (wanted) return false;
+      } else source = "@" + profile.handle;
+    }
     if (wanted) this.db.prepare("INSERT OR IGNORE INTO follows VALUES (?, ?)").run(account, source);
     else this.db.prepare("DELETE FROM follows WHERE account = ? AND source = ?").run(account, source);
+    return true;
   }
 }

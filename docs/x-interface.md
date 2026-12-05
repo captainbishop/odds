@@ -6,6 +6,8 @@ Home has For you and Following. Open a headline to read and reply inside Odds. T
 
 Type a handle in **Explore** to find a profile under **People**, even before that person has posted. Start a search with `@` to see only people.
 
+Trader profiles show follower and following counts. **Posts** holds regular updates, **Replies** includes post and headline conversations, **Theses** holds public forecasts, and **Bets** holds shared fills and self-reported bets. Open **Notifications** from the bell to see who followed you, liked your post, or replied. Select a notification to open its post or profile and mark it as read.
+
 ## Accounts and conversation
 
 Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. The new-posts pill brings in updates when tapped.

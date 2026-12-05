@@ -134,6 +134,10 @@ h1, h2, h3, p, figure { margin: 0; }
 .sidebar nav { display: grid; gap: 4px; width: 100%; }
 .nav-button, .appearance > summary { display: flex; align-items: center; gap: 19px; border-radius: 999px; width: fit-content; padding: 11px 17px 11px 12px; min-height: 48px; font-size: 19px; }
 .nav-button[aria-current] { font-weight: 740; }
+.nav-icon { position: relative; display: grid; place-items: center; }
+.notification-badge { position: absolute; inset-block-start: -6px; inset-inline-start: 15px; min-width: 17px; height: 17px;
+  padding-inline: 3px; border-radius: 999px; background: var(--topic-rose); color: var(--paper); border: 1px solid var(--paper);
+  font-size: 10px; font-weight: 750; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; }
 .appearance { width: min(100%,180px); }
 .appearance > summary { list-style: none; cursor: pointer; font-size: 17px; }
 .appearance > summary::-webkit-details-marker { display: none; }
@@ -669,6 +673,23 @@ dialog::backdrop { background: #0008; }
 .profile-actions { display: flex; align-items: center; justify-content: space-between; margin-top: -53px; gap: 12px; min-height: 63px; }
 .profile-avatar { border: 3px solid var(--paper); width: 64px; height: 64px; font-size: 23px; }
 .profile-intro h2 { font-size: 23px; margin-top: 6px; }
+.profile-counts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 9px; color: var(--muted); font-size: 14px; }
+.profile-counts strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.profile-own-tools { margin-top: 7px; }
+.profile-tabs { border-bottom: 1px solid var(--line); }
+.inbox-actions { display: flex; justify-content: flex-end; align-items: center; min-height: 46px; padding-inline: 18px; border-bottom: 1px solid var(--line); }
+.social-inbox { margin: 0; padding: 0; list-style: none; }
+.social-inbox li { border-bottom: 1px solid var(--line); }
+.social-inbox li[data-unread] { background: color-mix(in srgb, var(--topic-mint) 7%, transparent); }
+.notification-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 13px; padding: 14px 18px; overflow-wrap: anywhere; }
+.notification-row > svg { margin-top: 5px; color: var(--topic-mint); }
+.notification-row[data-kind="like"] > svg { color: var(--topic-rose); }
+.notification-row[data-kind="reply"] > svg { color: var(--topic-violet); }
+.notification-meta { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 7px; }
+.notification-meta .account-avatar { width: 28px; height: 28px; font-size: 12px; }
+.notification-row p { margin: 0; }
+.notification-row .notification-preview { margin-top: 4px; color: var(--muted); }
+@media (hover: hover) { .notification-row:hover { background: var(--hover); } }
 .follow-profile { border: 1px solid var(--outline); border-radius: 99px; background: var(--ink); color: var(--paper); font-weight: 700; padding: 7px 16px; margin-top: 21px; }
 .follow-profile[aria-pressed="true"] { background: var(--paper); color: var(--ink); }
 .profile-following { margin-top: 9px; }
@@ -758,7 +779,7 @@ dialog::backdrop { background: #0008; }
   .shell { --sidebar-width: 76px; }
   .side-inner { padding-inline: 12px; }
   .brand { padding-right: 0; }
-  .brand span, .nav-button span, .appearance summary span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .brand span, .nav-button > span:not(.nav-icon), .appearance summary span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .appearance-options { padding: 3px 0; background: var(--paper); position: absolute; z-index: 3; border: 1px solid var(--line); border-radius: 12px; }
   .rail { padding-left: 14px; padding-right: 10px; }
 }

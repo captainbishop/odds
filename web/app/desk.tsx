@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowUp, Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
+  ArrowUp, Bell, Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
   Heart, Link2, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet, X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -9,8 +9,8 @@ import { createElement, Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "../lib/types";
 import { diverseBriefs, marketKey, signalLabels } from "../lib/types";
-import { marketRef } from "../lib/community";
-import type { Draft, Engagement, MarketRef, Post, SocialInteraction, TradeShare } from "../lib/community";
+import { marketRef, readProfileActivity } from "../lib/community";
+import type { Draft, Engagement, MarketRef, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile, TradeShare } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
 import { previewContracts } from "../lib/position-intent";
 import { parseCopyToken } from "../lib/copy-fill";
@@ -20,7 +20,8 @@ import { AgentChat } from "./agent-chat";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
-import { AgentThreadReply, Avatar, Composer, PostRow, Profile, ReplyComposer, SocialHeader } from "./community";
+import { AgentThreadReply, Avatar, Composer, PostRow, PublisherProfile, ReplyComposer, SocialHeader } from "./community";
+import { SocialInbox, TraderActivity } from "./trader-social";
 import { mentionsOdds } from "../lib/odds-agent";
 import type { ComposeRequest, ReplyEditor } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
@@ -45,6 +46,7 @@ const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => modu
 const nav = [
   { name: "Home", icon: House },
   { name: "Explore", icon: Compass },
+  { name: "Notifications", icon: Bell },
   { name: "Markets", icon: ChartNoAxesCombined },
   { name: "Bookmarks", icon: Bookmark },
   { name: "Agent", icon: Radio },
@@ -55,7 +57,7 @@ const nav = [
 
 const themes = ["System", "Light", "Dark"] as const;
 const homeTabs = ["For you", "Following", "Traders", "News"] as const;
-const mobileNav: View[] = ["Home", "Explore", "Markets", "Agent", "Portfolio"];
+const mobileNav: View[] = ["Home", "Explore", "Notifications", "Markets", "Agent"];
 const categories = ["All", "World", "Politics", "Sports", "Crypto", "Entertainment", "Economics", "Business", "Culture", "Science", "Weather"];
 const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
@@ -63,7 +65,7 @@ const noMarkets: Market[] = [];
 const noSavedPosts: string[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
-type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean; publisher?: string; story?: string; post?: string; user?: string };
+type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean; publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity };
 type SocialFeed = { posts: Post[]; viewer: string | null };
 type UpdatedInteraction = { viewer: string; received: number; value: SocialInteraction };
 
@@ -81,6 +83,7 @@ function readLocation(search: string): Location {
     trade: params.get("trade") === "1",
     publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
     post: params.get("post")?.slice(0, 60), user: params.get("user")?.slice(0, 20),
+    activity: readProfileActivity(params.get("activity")),
   };
 }
 
@@ -310,6 +313,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
   const { view, market, publisher, story: storyId, post: postId, user } = location;
+  const activity = location.activity ?? "posts";
+  const profileHandle = view === "Profile" && !publisher ? user ?? account.profile?.handle : undefined;
+  const [profileSummary, setProfileSummary] = useState<Omit<TraderProfile, "posts"> | null>(null);
+  const [inboxRevision, refreshInbox] = useState(0);
   const handlePrefix = view === "Explore" && !market && !storyId && !postId ? handleSearchPrefix(query) : null;
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedHandle(handlePrefix), 250);
@@ -322,8 +329,19 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const timeline = useRemote<SocialFeed>(account.ready ? "/api/account?timeline=1" : null, 30_000, socialRevision);
   const discussionFeed = useRemote<SocialFeed>(postId || storyId
     ? "/api/account?" + new URLSearchParams({ timeline: "1", ...(postId ? { thread: postId } : { story: storyId! }) }) : null, 20_000, socialRevision);
-  const publicProfile = useRemote<SocialFeed & { handle: string }>(
-    view === "Profile" && user && validHandle(user) ? "/api/account?handle=" + encodeURIComponent(user) : null, null, socialRevision);
+  const publicProfile = useRemote<TraderProfile & { viewer: string | null }>(
+    profileHandle && validHandle(profileHandle) && !postId && !storyId && !market
+      ? "/api/account?" + new URLSearchParams({ handle: profileHandle, profileActivity: activity }) : null, 20_000, socialRevision);
+  useEffect(() => {
+    if (!publicProfile.value) return;
+    const { handle, followers, following } = publicProfile.value;
+    setProfileSummary({ handle, followers, following });
+  }, [publicProfile.value]);
+  const shownProfile = publicProfile.value ?? (profileSummary?.handle === profileHandle ? profileSummary : null);
+  const inboxFeed = useRemote<NotificationInbox>(profileId ? "/api/account?notifications=1" : null,
+    view === "Notifications" ? 12_000 : 25_000, inboxRevision + socialRevision);
+  const inbox = inboxFeed.value?.viewer === profileId ? inboxFeed.value : null;
+  const unread = inbox?.unread ?? 0;
   const storyQuery = new URLSearchParams({ storyStats: "1" });
   const overviewStories = view === "Bookmarks" ? bookmarks : publisher ? (headlines.value?.stories ?? []).filter(({ source }) => source === publisher)
     : view === "Home" ? visibleNews ?? headlines.value?.stories ?? [] : headlines.value?.stories ?? [];
@@ -410,7 +428,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   }
   function changeView(next: View) {
     profileDrawer.current?.close();
-    if (["Portfolio", "Accounts", "Bookmarks", "Agent", "Profile"].includes(next) && !requireAccount()) return;
+    if (["Portfolio", "Accounts", "Bookmarks", "Agent", "Profile", "Notifications"].includes(next) && !requireAccount()) return;
     if (next !== view) { setQuery(""); setTopic("All"); }
     origin.current = null;
     socialOrigin.current = null;
@@ -460,7 +478,18 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     if (!requireAccount()) return;
     setAccountNote("");
     void account.update({ action: "follow", source, following: !following.includes(source) })
-      .catch((error) => setAccountNote(error.message));
+      .then(() => refreshSocial((value) => value + 1)).catch((error) => setAccountNote(error.message));
+  }
+  function markNotifications(marker: { id: number } | { through: number }) {
+    void account.update({ action: "read-notifications", ...marker })
+      .then(() => refreshInbox((value) => value + 1)).catch((error) => setAccountNote(error.message));
+  }
+  function openNotification(item: SocialNotification) {
+    if (!item.read) markNotifications({ id: item.id });
+    if (item.post) {
+      socialOrigin.current = { location, scroll: window.scrollY };
+      navigate({ view: "Notifications", market: null, post: item.post });
+    } else openProfile("@" + item.actor);
   }
   function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number) {
     if (!requireAccount()) return;
@@ -640,7 +669,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
 
   const gatedView = !account.profile && !discussion &&
-    (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Profile" && !user && !publisher);
+    (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Notifications" || view === "Profile" && !user && !publisher);
   return <OddsWalletProvider profile={profileId} linked={account.wallet} walletProvider={account.walletProvider} privyAppId={privyAppId}>
     <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
@@ -649,7 +678,13 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         <button className="brand" onClick={() => changeView("Home")} aria-label="Odds Home"><Mark/><span>Odds</span></button>
         <nav aria-label="Primary">
           {nav.map(({ name, icon: Icon }) => <button key={name} className={"nav-button" + (mobileNav.includes(name) ? "" : " desktop-nav-item")}
-            aria-current={view === name ? "page" : undefined} onClick={() => changeView(name)}><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/><span>{name}</span></button>)}
+            aria-current={view === name ? "page" : undefined}
+            aria-label={name === "Notifications" && unread ? `Notifications, ${unread} unread` : undefined}
+            onClick={() => changeView(name)}>
+            <span className="nav-icon" aria-hidden="true"><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/>
+              {name === "Notifications" && unread > 0 && <small className="notification-badge">{unread > 99 ? "99+" : unread}</small>}</span>
+            <span>{name}</span>
+          </button>)}
           <button type="button" className="nav-button desktop-nav-item" onClick={openWallet}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
         </nav>
         <button type="button" className="primary-button sidebar-compose"
@@ -691,27 +726,29 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
       </> : view === "Accounts" ? <ConnectedAccounts account={account} wallet={polyWallet} setWallet={setPolyWallet} back={() => changeView("Home")}
         openPortfolio={() => changeView("Portfolio")} openTestWallet={openWallet}/>
-      : view === "Profile" && user ? <>
-        <SocialHeader title={publicProfile.value ? "@" + publicProfile.value.handle : "Profile"} back={backSocial}/>
-        {!validHandle(user) || publicProfile.error ? <p className="empty">Profile unavailable.</p>
-          : publicProfile.loading ? <LoadingMark label="Opening profile"/>
-          : <><section className="profile-intro">
-            <div className="profile-actions"><Avatar name={user} className="profile-avatar"/>
-              {user !== account.profile?.handle && <button type="button" className="follow-profile" aria-pressed={following.includes("@" + user)}
-                onClick={() => toggleFollow("@" + user)}>{following.includes("@" + user) ? "Following" : "Follow"}</button>}</div>
-            <h2>@{user}</h2>
-          </section><h2 className="social-tab">Posts</h2>
-          {publicProfile.value?.posts.length ? publicProfile.value.posts.map(postRow) : <p className="empty">No posts yet.</p>}</>}
+      : view === "Notifications" ? <>
+        <SocialHeader title="Notifications" back={() => changeView("Home")}/>
+        <SocialInbox inbox={inbox} error={inboxFeed.error} now={inboxFeed.received ?? 0} opening={openNotification}
+          markAll={through => markNotifications({ through })} retry={() => refreshInbox((value) => value + 1)}/>
+      </> : view === "Profile" && publisher ? <>
+        <SocialHeader title={publisher} back={backSocial}/>
+        <PublisherProfile source={publisher} followed={following.includes(publisher)} toggleFollow={() => toggleFollow(publisher)}>
+          {allStories.filter((story) => story.source === publisher).map(row)}
+          {!allStories.some((story) => story.source === publisher) && (headlines.loading
+            ? <LoadingMark label="Loading publisher posts"/> : <p className="empty">No current posts from this publisher.</p>)}
+        </PublisherProfile>
       </> : view === "Profile" ? <>
-        <SocialHeader title={publisher ?? "Profile"} back={backSocial}/>
-        <Profile source={publisher ?? "You"} handle={account.profile?.handle} followed={Boolean(publisher && following.includes(publisher))}
-          toggleFollow={() => { if (publisher) toggleFollow(publisher); }} following={following} open={openProfile}
+        <SocialHeader title={shownProfile ? "@" + shownProfile.handle : "Profile"} back={backSocial}/>
+        {shownProfile ? <TraderActivity profile={shownProfile} activity={activity} select={tab => navigate({ ...location, activity: tab })}
+          own={shownProfile.handle === account.profile?.handle} followed={following.includes("@" + shownProfile.handle)}
+          toggleFollow={() => toggleFollow("@" + shownProfile.handle)} following={following} openProfile={openProfile}
           openPortfolio={() => changeView("Portfolio")} openAccounts={() => changeView("Accounts")}>
-          {publisher ? allStories.filter((story) => story.source === publisher).map(row) : ownPosts.map(postRow)}
-          {publisher ? !allStories.some((story) => story.source === publisher) && (headlines.loading
-            ? <LoadingMark label="Loading publisher posts"/> : <p className="empty">No current posts from this publisher.</p>)
-            : ownPosts.length === 0 && <p className="empty">Your posts, forecasts and shared bets will appear here.</p>}
-        </Profile>
+          {publicProfile.error ? <p className="notice" role="status">Activity couldn’t refresh. <button type="button" className="text-button"
+            onClick={() => refreshSocial((value) => value + 1)}>Try again</button></p>
+            : publicProfile.loading ? <LoadingMark label="Loading profile activity" compact/>
+            : publicProfile.value?.posts.length ? publicProfile.value.posts.map(postRow) : <p className="empty">No {activity} yet.</p>}
+        </TraderActivity> : !profileHandle || !validHandle(profileHandle) || publicProfile.error ? <p className="empty">Profile unavailable.</p>
+          : <LoadingMark label="Opening profile"/>}
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} openAccounts={() => changeView("Accounts")} back={() => changeView("Profile")} onOpen={open} onPostTrade={postTrade}
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
@@ -849,7 +886,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   </OddsWalletProvider>;
 }
 
-function pagePath({ view, market, side, contracts, trade, publisher, story, post, user }: Location) {
+function pagePath({ view, market, side, contracts, trade, publisher, story, post, user, activity }: Location) {
   const params = new URLSearchParams({ view: view.toLowerCase() });
   if (market) {
     params.set("venue", market.venue);
@@ -862,5 +899,6 @@ function pagePath({ view, market, side, contracts, trade, publisher, story, post
   if (story) params.set("story", story);
   if (post) params.set("post", post);
   if (user) params.set("user", user);
+  if (view === "Profile" && activity && activity !== "posts") params.set("activity", activity);
   return "/?" + params.toString();
 }

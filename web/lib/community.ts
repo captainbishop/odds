@@ -6,6 +6,13 @@ export type MarketRef = Pick<Market, "venue" | "id" | "title" | "outcome">;
 export type TradeShare = { fill: string; market: MarketRef };
 export type Engagement = { key: string; likes: number; replies: number; liked: boolean };
 export type SocialInteraction = Engagement & { kind: "post" | "story" };
+export const profileActivities = ["posts", "replies", "theses", "bets"] as const;
+export type ProfileActivity = typeof profileActivities[number];
+export const readProfileActivity = (value: string | null) => profileActivities.find((activity) => activity === value);
+export type TraderProfile = { handle: string; followers: number; following: number; posts: Post[] };
+export type SocialNotification = { id: number; kind: "follow" | "like" | "reply"; actor: string; post: string | null;
+  excerpt?: string; createdAt: string | null; read: boolean };
+export type NotificationInbox = { viewer: string; unread: number; items: SocialNotification[] };
 export type PostContext = { story?: Story; replyTo?: string; market?: MarketRef };
 export type Attachment = {
   market: MarketRef;

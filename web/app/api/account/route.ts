@@ -7,7 +7,7 @@ import { challengeCookie, sessionCookie } from "../../../lib/account-cookies.ts"
 import { AccountStore, accountToken, challengeSeconds, sessionSeconds } from "../../../lib/account-store.ts";
 import type { Challenge } from "../../../lib/account-store.ts";
 import { handleSearchPrefix, normalizeHandle, validHandle } from "../../../lib/account-model.ts";
-import { validateDraft } from "../../../lib/community.ts";
+import { readProfileActivity, validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef, SocialInteraction } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
 import { agentClientTimeout } from "../../../lib/agent-timing.ts";
@@ -125,9 +125,12 @@ async function handle(request: Request) {
     const current = session ? store.session(session, now) : null;
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      if (params.get("notifications") === "1") return current && !store.needsHandle(current)
+        ? json(store.notifications(current)) : error("Sign in to see notifications.", 401);
       const handle = params.get("handle");
       if (handle !== null) {
-        const value = validHandle(handle) ? store.publicProfile(handle, current) : null;
+        const activity = readProfileActivity(params.get("profileActivity"));
+        const value = validHandle(handle) ? store.publicProfile(handle, current, activity) : null;
         return value ? json({ ...value, viewer: current }) : error("Profile not found.", 404);
       }
       const search = params.get("profileSearch");
@@ -254,8 +257,12 @@ async function handle(request: Request) {
       }
     } else if (input.action === "follow") {
       const source = text(input.source, 80);
-      if (!source || typeof input.following !== "boolean") return error("Choose a publisher.");
-      store.follow(current, source, input.following);
+      if (!source || typeof input.following !== "boolean") return error("Choose a trader or publisher.");
+      if (!store.follow(current, source, input.following)) return error("Choose another public trader.", 404);
+    } else if (input.action === "read-notifications") {
+      const marker = input.through ?? input.id;
+      if (typeof marker !== "number" || !Number.isSafeInteger(marker) || marker < 1) return error("Choose valid notifications.");
+      store.readNotifications(current, marker, input.through !== undefined);
     } else if (input.action === "publish") {
       const draft = postDraft(input.draft), id = text(input.id, 36);
       if (!draft || !postId.test(id)) return error("Check the post and try again.");
