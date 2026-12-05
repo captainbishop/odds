@@ -38,7 +38,7 @@ For an attached market, Qwen reads the question and recent private turns before 
 
 **Market** uses a fresh quote. When the resting limit worker is enabled, **Limit** escrows test SOL under a signed price bound, order size and expiry. The order can fill once the book covers the entire size within the limit. A resting order can be canceled before filling.
 
-**Review order** shows the quoted entry, deposits, fees, settlement rule and liquidation price. **Confirm open** asks your wallet to sign. Track the position below the ticket or in **Portfolio → Positions**. Event positions settle at the venue’s finalized result if they are still open. **Closed** shows the verified close reason, closing mark and protection paid.
+**Review order** shows the quoted entry, deposits, fees, settlement rule and liquidation price. **Confirm open** asks your wallet to sign. Track the position below the ticket or in **Portfolio → Positions**, where the tab shows the open count for the selected account sources. Each Odds position displays its own close controls, size, leverage, quote time and vault reference, even when another position uses the same outcome. Event positions settle at the venue’s finalized result if they are still open. **Closed** shows the verified close reason, closing mark and protection paid.
 
 Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. The worker checks fresh marks while the position is open. The closed receipt shows the trigger, actual closing mark and protection paid.
 

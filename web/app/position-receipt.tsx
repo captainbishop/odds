@@ -121,6 +121,8 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const [share, setShare] = useState("");
   const [receipt, setReceipt] = useState<{ signature: string; costs: Awaited<ReturnType<typeof readPositionCosts>> }>();
   const { signature } = position;
+  const shortVault = position.vault.slice(-7);
+  const quoteTime = terms.observed > 0 ? new Date(terms.observed * 1000).toISOString() : null;
   const costs = receipt?.signature === signature ? receipt.costs : null;
   const hasSettlement = Boolean(settlement);
   const readCosts = useEffectEvent(() => readPositionCosts(position));
@@ -170,10 +172,14 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     try { await navigator.clipboard.writeText(url); setShare("Link copied"); }
     catch { setShare(url); }
   }
-  return <article className="local-position-receipt">
+  return <article className="local-position-receipt" aria-label={(position.title ?? terms.id) + " position " + shortVault}>
     <div className="position-header">
       <div>{market}
-        <p className="position-side"><strong data-side={terms.side}>{terms.side === "up" ? "Long" : "Short"}</strong><span>{terms.outcome} · {terms.venue}</span></p>
+        <p className="position-side"><strong data-side={terms.side}>{terms.side === "up" ? "Long" : "Short"}</strong>
+          <span>{terms.outcome} · {terms.venue}</span>
+          <span>{count.format(terms.contracts)} units{!scenario && " · " + (terms.leverage ?? 2) + "×"}</span></p>
+        <p className="position-identity"><code title={"Vault " + position.vault}>#{shortVault}</code>
+          {quoteTime && <time dateTime={quoteTime}>Quoted {clock(quoteTime)}</time>}</p>
       </div>
       <span className="position-status" data-state={state === "open" && phase !== "active" ? phase : state}>{status}</span>
     </div>

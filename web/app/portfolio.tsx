@@ -82,7 +82,8 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
   const [view, setView] = useState<PortfolioView>("positions");
   const [filter, setFilter] = useState<PortfolioSource | "All">("All");
   const [connection, setConnection] = useState<KalshiConnection | null>(null);
-  const [entries, setEntries] = useState<Partial<Record<Venue, Entry>>>({});
+  const [positionEntries, setPositionEntries] = useState<Partial<Record<Venue, Entry>>>({});
+  const [historyEntries, setHistoryEntries] = useState<Partial<Record<Venue, Entry>>>({});
   const [revision, refresh] = useState(0);
   const positionReceipts = usePositionReceipts(localPositionsEnabled, revision);
   const now = useClock();
@@ -101,7 +102,10 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
     return () => abort.abort();
   }, [revision, kalshiAccount?.account]);
 
-  const key = [portfolioWallet, view, connection, kalshiAccount && tradeAccountKey(kalshiAccount), revision].join(":");
+  const scope = [portfolioWallet, connection, kalshiAccount && tradeAccountKey(kalshiAccount), revision].join(":");
+  const key = scope + ":" + view;
+  const entries = view === "positions" ? positionEntries : historyEntries;
+  const setEntries = view === "positions" ? setPositionEntries : setHistoryEntries;
   useEffect(() => {
     const abort = new AbortController();
     controller.current = abort;
@@ -121,7 +125,7 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
     if (portfolioWallet) load("Polymarket");
     if (connection === "connected" || connection === "key") load("Kalshi");
     return () => abort.abort();
-  }, [key, portfolioWallet, view, connection]);
+  }, [key, portfolioWallet, view, connection, setEntries]);
 
   async function loadMore(venue: Venue, entry: Entry) {
     const signal = controller.current?.signal;
@@ -149,6 +153,13 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
   const sources: PortfolioSource[] = positionReceipts.records.length || positionReceipts.orders.length || filter === "Odds" ? ["Odds", ...connected] : connected;
   const selected = connected.filter((venue) => filter === "All" || venue === filter);
   const showOdds = filter === "All" || filter === "Odds";
+  const oddsOpen = showOdds ? positionReceipts.records.filter(({ state }) => state === "open").length : 0;
+  const venuePositions = selected.map((venue) => positionEntries[venue]?.key === scope + ":positions"
+    ? positionEntries[venue]?.page : undefined);
+  const openCount = oddsOpen + venuePositions.reduce((total, page) => total + (page?.rows.length ?? 0), 0);
+  const countPartial = (showOdds && localPositionsEnabled && (positionReceipts.loading || positionReceipts.statusError)) ||
+    venuePositions.some((page) => !page || page.partial || page.cursor !== null);
+  const countLabel = openCount || !countPartial ? count.format(openCount) + (countPartial ? "+" : "") : null;
   const oddsRecords = showOdds ? positionReceipts.records.filter(({ state }) => view === "activity" ||
     (view === "positions" ? state === "open" || state === "pending" : state === "settled" || state === "refunded")) : [];
   const orders = showOdds ? positionReceipts.orders.filter(({ status }) => view === "activity" ||
@@ -182,7 +193,10 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
       </section>}
       {notice && <p className="notice" role="status">{notice}</p>}
       <div className="topics portfolio-tabs" role="group" aria-label="Portfolio views">
-        {portfolioViews.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{tabs[item]}</button>)}
+        {portfolioViews.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}
+          aria-label={item === "positions" && countLabel !== null ? "Positions, " + countLabel + " open" : undefined}>
+          <span>{tabs[item]}{item === "positions" && countLabel !== null && <span className="position-count" aria-hidden="true">{countLabel}</span>}</span>
+        </button>)}
       </div>
       {sources.length > 1 && <div className="topics portfolio-venues" role="group" aria-label="Portfolio source">
         {(["All", ...sources] as const).map((source) => <button type="button" key={source} aria-pressed={filter === source} onClick={() => setFilter(source)}>{source}</button>)}

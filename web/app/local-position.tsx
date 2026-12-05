@@ -159,7 +159,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
       {restingOrders.map(order => <RestingLimitRow order={order} onChange={refreshReceipts} key={order.order}/>)}
     </section>}
     {(positions.length > 0 || statusError) && <section ref={positionsPanel} tabIndex={-1} className="market-positions" aria-labelledby={positionsHeading}>
-      <h3 id={positionsHeading}>Your positions</h3>
+      <h3 id={positionsHeading}>Your positions <span className="position-count">{openPositions.filter(({ state }) => state === "open").length}</span></h3>
       {statusError && <p role="status" className="fine">Couldn’t refresh position status.</p>}
       {openPositions.map((position) => <PositionReceipt position={position}
         reference={positionReference(position.terms, { ...detail, book }, now)}
