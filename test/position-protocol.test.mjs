@@ -15,6 +15,22 @@ test("long and short deposits fund the adverse boundary and reserve the close fe
   assert.throws(() => openingCollateral(10000, "up", 10));
 });
 
+test("isolated leverage changes wallet margin and reserve while funding the same full exposure", () => {
+  for (const [side, entry] of [["up", 6_000], ["down", 4_000]]) {
+    for (const [leverage, margin, reserve] of [[1, 60_000n, 0n], [2, 30_000n, 30_000n], [3, 20_000n, 40_000n]]) {
+      const terms = { side, entry, leverage, contracts: 10 };
+      const amounts = positionProtocol.positionCollateral(terms);
+      assert.equal(amounts.trader, margin + 5_000n);
+      assert.equal(amounts.protection, reserve);
+      assert.equal(amounts.trader + amounts.protection + amounts.maker, 105_000n);
+      const close = positionProtocol.positionCloseAmounts(terms, side === "up" ? 0 : 10_000);
+      assert.equal(close.payout, 0n);
+      assert.equal(close.reserveUsed, reserve);
+    }
+  }
+  assert.throws(() => openingCollateral(6_000, "up", 10, false, 4));
+});
+
 test("a vault market digest commits to the venue, identifier, outcome and rules", async () => {
   const market = { venue: "Kalshi", id: "KXFEDDECISION", outcome: "Yes", rulesVersion: "a".repeat(64) };
   const key = await marketDigest(market);
@@ -66,6 +82,10 @@ test("a refund uses the opening vault and pays the original participants", async
     blockhash: "11111111111111111111111111111111", lastValidBlockHeight: "10",
   };
   const { vault } = await positionProtocol.openingTransaction(terms);
+  const { transaction } = await positionProtocol.openingTransaction({ ...terms, leverage: 3 });
+  const { getCompiledTransactionMessageDecoder } = createRequire(new URL("../web/package.json", import.meta.url))("@solana/kit");
+  const data = Uint8Array.from(getCompiledTransactionMessageDecoder().decode(transaction.messageBytes).instructions[0].data);
+  assert.equal(new DataView(data.buffer).getBigUint64(52, true), 6667n);
   const instruction = await positionProtocol.refundInstruction(terms, vault);
   assert.equal(instruction.programAddress, terms.program);
   assert.deepEqual([...instruction.data], [2]);

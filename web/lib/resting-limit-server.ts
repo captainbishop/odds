@@ -22,7 +22,8 @@ const reviewWindow = 120;
 
 function inputs(body: unknown): PositionRequest | null {
   const draft = localPositionRequest(body);
-  if (!draft || draft.thesis || draft.entryWatch || isScenarioMarket(draft)) return null;
+  if (!draft || draft.thesis || draft.entryWatch || isScenarioMarket(draft) ||
+      (draft.leverage !== undefined && draft.leverage !== 2)) return null;
   const { venue, id, outcome, rulesVersion, trader, side, contracts } = draft;
   return { venue, id, outcome, rulesVersion, trader, side, contracts };
 }

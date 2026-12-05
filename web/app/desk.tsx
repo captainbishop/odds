@@ -10,8 +10,11 @@ import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "../lib/types";
 import { diverseBriefs, marketKey, signalLabels } from "../lib/types";
 import { marketRef, readProfileActivity } from "../lib/community";
+import { feedSnapshot, reconcileFeed, timelineTime } from "../lib/timeline";
+import type { FeedSnapshot } from "../lib/timeline";
 import type { Draft, Engagement, MarketRef, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile, TradeShare } from "../lib/community";
 import type { PositionDraft } from "../lib/position-intent";
+import type { PositionLeverage } from "../lib/position-protocol";
 import { previewContracts } from "../lib/position-intent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
@@ -66,7 +69,7 @@ const noSavedPosts: string[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
 type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean; publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity };
-type SocialFeed = { posts: Post[]; viewer: string | null };
+type SocialFeed = { posts: Post[]; viewer: string | null; asOf?: number };
 type UpdatedInteraction = { viewer: string; received: number; value: SocialInteraction };
 
 function readLocation(search: string): Location {
@@ -263,8 +266,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [socialRevision, refreshSocial] = useState(0);
   const [socialUpdates, setSocialUpdates] = useState<UpdatedInteraction[]>([]);
   const pendingLikes = useRef(new Set<string>());
-  const [visiblePosts, setVisiblePosts] = useState<Post[] | null>(null);
-  const [visibleNews, setVisibleNews] = useState<Story[] | null>(null);
+  const [visiblePosts, setVisiblePosts] = useState<FeedSnapshot<Post> | null>(null);
+  const [visibleNews, setVisibleNews] = useState<FeedSnapshot<Story> | null>(null);
   const previousProfile = useRef<string | undefined>(undefined);
   const profileId = account.profile?.id;
   useEffect(() => {
@@ -342,9 +345,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     view === "Notifications" ? 12_000 : 25_000, inboxRevision + socialRevision);
   const inbox = inboxFeed.value?.viewer === profileId ? inboxFeed.value : null;
   const unread = inbox?.unread ?? 0;
+  const news = reconcileFeed(visibleNews, headlines.value?.stories ?? [], ({ url }) => url);
   const storyQuery = new URLSearchParams({ storyStats: "1" });
   const overviewStories = view === "Bookmarks" ? bookmarks : publisher ? (headlines.value?.stories ?? []).filter(({ source }) => source === publisher)
-    : view === "Home" ? visibleNews ?? headlines.value?.stories ?? [] : headlines.value?.stories ?? [];
+    : view === "Home" ? news.visible : headlines.value?.stories ?? [];
   for (const url of [...new Set([...(storyId ? [storyId] : []), ...overviewStories.slice(0, 60).map(({ url }) => url)])]) {
     const entry = new URLSearchParams({ story: url }).toString();
     if (url.length <= 2048 && (storyQuery.toString().length + entry.length < 6500 || !storyQuery.has("story"))) storyQuery.append("story", url);
@@ -365,11 +369,13 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     document.documentElement.dataset.theme = theme.toLowerCase();
   }, [theme]);
   useEffect(() => {
-    if (timeline.value) setVisiblePosts((items) => items ?? timeline.value!.posts);
-  }, [timeline.value]);
+    const { value, received } = timeline;
+    if (value && received) setVisiblePosts((snapshot) => snapshot ?? feedSnapshot(value.posts, value.asOf ?? received));
+  }, [timeline.value, timeline.received]);
   useEffect(() => {
-    if (headlines.value) setVisibleNews((items) => items ?? headlines.value!.stories);
-  }, [headlines.value]);
+    const { value, received } = headlines;
+    if (value && received) setVisibleNews((snapshot) => snapshot ?? feedSnapshot(value.stories, value.asOf ?? received));
+  }, [headlines.value, headlines.received]);
   useEffect(() => {
     const target = replyTarget.current;
     if (target && target.id === postId && replyEditor.current) {
@@ -491,13 +497,14 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       navigate({ view: "Notifications", market: null, post: item.post });
     } else openProfile("@" + item.actor);
   }
-  function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number) {
+  function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number, leverage?: PositionLeverage) {
     if (!requireAccount()) return;
-    const trade = side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget, entryLimit };
+    const trade = side === undefined ? undefined : { side, contracts: contracts ?? null, marginBudget, entryLimit, leverage };
     const matchingChat = privateChat.history.find(({ context, turns }) => turns.length > 0 && !context.story &&
       context.market?.venue === item.venue && context.market.id === item.id &&
       context.trade?.side === trade?.side && context.trade?.contracts === trade?.contracts &&
-      context.trade?.marginBudget === trade?.marginBudget && context.trade?.entryLimit === trade?.entryLimit);
+      context.trade?.marginBudget === trade?.marginBudget && context.trade?.entryLimit === trade?.entryLimit &&
+      context.trade?.leverage === trade?.leverage);
     if (matchingChat) privateChat.open(matchingChat.id);
     else privateChat.start({ market: marketRef(item), trade });
     setShowTradeChat(true);
@@ -530,7 +537,15 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   async function publish(draft: Draft) {
     if (!requireAccount()) throw new Error("Sign in to continue.");
     const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    updateSocial(await account.update({ action: "publish", id: post.id, draft }));
+    const state = await account.update({ action: "publish", id: post.id, draft });
+    const saved = state.posts.find(({ id }) => id === post.id);
+    if (saved && !saved.replyTo && !saved.story) {
+      setVisiblePosts((snapshot) => ({
+        items: [saved, ...(snapshot?.items ?? timeline.value?.posts ?? [])],
+        asOf: snapshot?.asOf ?? timeline.value?.asOf ?? timeline.received ?? Date.now(),
+      }));
+    }
+    updateSocial(state);
     if (mentionsOdds(post.body)) void ask(post);
     if (!draft.story && !draft.replyTo && (view !== "Home" || market)) {
       navigate({ view: "Home", market: null });
@@ -567,10 +582,14 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const matches = (value: string) => value.toLowerCase().includes(normalized);
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
   const allStories = headlines.value?.stories ?? [];
-  const latestPosts = timeline.value?.posts ?? noPosts;
+  const confirmedPosts = timeline.value?.posts ?? noPosts;
+  const knownPostIds = new Set(confirmedPosts.map(({ id }) => id));
+  const latestPosts = [...confirmedPosts, ...ownPosts.filter(post => !post.replyTo && !post.story &&
+    timelineTime(post) >= (timeline.value?.asOf ?? timeline.received ?? Infinity) && !knownPostIds.has(post.id))];
+  const social = reconcileFeed(visiblePosts, latestPosts, ({ id }) => id);
   const postUpdates = new Map(socialUpdates.filter(({ viewer, value }) => viewer === profileId && value.kind === "post")
     .map((update) => [update.value.key, update]));
-  const postsById = new Map([...visiblePosts?.map((post) => ({ ...post, liked: false })) ?? [], ...ownPosts].map((post) => [post.id, post]));
+  const postsById = new Map(ownPosts.map((post) => [post.id, post]));
   const postReceived = new Map<string, number>();
   for (const source of [timeline, publicProfile, discussionFeed].sort((a, b) => (a.received ?? 0) - (b.received ?? 0))) {
     for (const post of source.value?.posts ?? []) {
@@ -591,21 +610,18 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       storiesByUrl.set(value.key, value);
     }
   }
-  const timelinePosts = [...new Set([...ownPosts.filter((post) => !post.replyTo && !post.story), ...visiblePosts ?? []].map(({ id }) => id))]
-    .map((id) => postsById.get(id)!).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const stableStories = visibleNews ?? allStories;
-  const knownPosts = new Set(timelinePosts.map(({ id }) => id));
-  const knownStories = new Set(stableStories.map(({ url }) => url));
-  const incomingPosts = (visiblePosts ? latestPosts : []).filter(({ id, author }) => !knownPosts.has(id) &&
+  const timelinePosts = social.visible.map(post => postsById.get(post.id) ?? post).sort((a, b) => timelineTime(b) - timelineTime(a));
+  const stableStories = news.visible;
+  const incomingPosts = social.incoming.filter(({ author }) =>
     (tab === "For you" || tab === "Traders" || tab === "Following" && following.includes("@" + author)));
-  const incomingStories = (visibleNews ? allStories : []).filter(({ url, source }) => !knownStories.has(url) &&
+  const incomingStories = news.incoming.filter(({ source }) =>
     (tab === "For you" || tab === "News" || tab === "Following" && following.includes(source)));
   const incomingCount = incomingPosts.length + incomingStories.length;
   const incomingAuthors = [...new Set([...incomingPosts.flatMap(({ author }) => author ? ["@" + author] : []),
     ...incomingStories.map(({ source }) => source)])].slice(0, 3);
   function revealFeed() {
-    if (incomingPosts.length) setVisiblePosts((items) => [...incomingPosts, ...items ?? []].slice(0, 160));
-    if (incomingStories.length) setVisibleNews((items) => [...incomingStories, ...items ?? []].slice(0, 160));
+    if (incomingPosts.length) setVisiblePosts(feedSnapshot([...social.visible, ...social.incoming], timeline.value?.asOf ?? timeline.received ?? Date.now()));
+    if (incomingStories.length) setVisibleNews(feedSnapshot([...news.visible, ...news.incoming], headlines.value?.asOf ?? headlines.received ?? Date.now()));
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   const sources = [...(marketFeed.value?.sources ?? []), ...(headlines.value?.sources ?? [])];
@@ -629,6 +645,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const leadBrief = briefItems[0];
   const lead = view === "Home" && tab === "For you" ? leadBrief?.market ?? discoveries[0] : null;
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
+  const forYou = view === "Home" && tab === "For you";
+  const homeItems = forYou ? [...visibleTimeline, ...shownStories].sort((a, b) => timelineTime(b) - timelineTime(a)).slice(0, 38) : [];
   const showHeadlines = !peopleOnly && (view !== "Explore" || handles.length === 0 || homeNews.length > 0);
   const storyInteractions = (story: Story): StoryInteractions => {
     const key = URL.parse(story.url)?.href ?? story.url;
@@ -806,7 +824,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
               onClick={() => toggleFollow("@" + handle)}>{following.includes("@" + handle) ? "Following" : "Follow"}</button>
           </div>)}
         </section>}
-        {view === "Home" && visibleTimeline.slice(0, tab === "For you" ? 8 : 80).map(postRow)}
+        {view === "Home" && !forYou && visibleTimeline.slice(0, 80).map(postRow)}
         {view === "Home" && tab === "Traders" && !visibleTimeline.length && !timeline.loading && <p className="empty">No trader posts yet.</p>}
         {view === "Home" && tab !== "News" && timeline.error && <p className="notice" role="status">Trader posts couldn’t refresh. <button className="text-button" onClick={() => refreshSocial((value) => value + 1)}>Retry</button></p>}
         {view === "Bookmarks" && savedPosts.map((id) => {
@@ -836,10 +854,13 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         </>}
         {view === "Explore" && showHeadlines && <h2 className="feed-label">{query ? "Headlines" : "Latest headlines"}</h2>}
         {showHeadlines && view !== "Bookmarks" && headlines.loading && <LoadingMark label="Loading headlines"/>}
-        {showHeadlines && homeNews.map((story, index) => <Fragment key={story.url}>{index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>} {row(story)}</Fragment>)}
-        {homeNews.length < 2 && !headlines.loading && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>}
+        {forYou ? homeItems.map((item, index) => <Fragment key={"id" in item ? item.id : item.url}>
+          {index === 1 && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>}
+          {"id" in item ? postRow(item) : row(item)}
+        </Fragment>) : showHeadlines && homeNews.map(row)}
+        {homeItems.length < 2 && !headlines.loading && lead && <AgentRow market={lead} view={view} open={open} signal={currentSignals.get(lead.id)} brief={leadBrief} askMarket={askMarket} more={moreSignals}/>}
         {showHeadlines && homeNews.length === 0 && (view === "Bookmarks" ? !savedPosts.length
-          : view === "Home" && (tab === "Traders" || tab === "Following" && visibleTimeline.length) ? false : !headlines.loading && !headlines.error) &&
+          : view === "Home" && (tab === "Traders" || visibleTimeline.length) ? false : !headlines.loading && !headlines.error) &&
           <p className="empty">{view === "Bookmarks" ? "Bookmark a post or headline to find it here." : view === "Home" && tab === "Following" ? "Follow traders and publishers to build this timeline." : "No headlines found."}</p>}
       </>}
     </main>

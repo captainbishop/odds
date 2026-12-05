@@ -12,7 +12,8 @@ import { localPositionsEnabled, localScenariosEnabled } from "../lib/position-ch
 import { restingLimitsEnabled } from "../lib/position-network";
 import { sizeForRestingLimit } from "../lib/resting-limit";
 import { formatSol, parseSol, walletNetwork } from "../lib/wallet-chain";
-import { openingCollateral, positionProtection } from "../lib/position-protocol";
+import { leverageOptions, openingCollateral, positionProtection, validLeverage } from "../lib/position-protocol";
+import type { PositionLeverage } from "../lib/position-protocol";
 import { reviewDepth, satisfiesEntryLimit } from "../lib/review";
 import { sizeForMargin } from "../lib/trade-size";
 import type { MarketDetail } from "../lib/types";
@@ -46,7 +47,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   initialContracts?: number | null;
   outcomeLabel?: string;
   refreshBook: () => void;
-  ask?: (side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number) => void;
+  ask?: (side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number, leverage?: PositionLeverage) => void;
   onPostTrade?: (trade: TradeShare) => void;
   signedIn: boolean;
   requireAccount: () => boolean;
@@ -61,21 +62,23 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const [review, setReview] = useState<OrderEstimate | null>(null);
   const [venueOrder, setVenueOrder] = useState(false);
   const [orderType, setOrderType] = useState<"Market" | "Limit">("Market");
+  const [preferredLeverage, setPreferredLeverage] = useState<PositionLeverage>(2);
   const [limitPrice, setLimitPrice] = useLocal("odds.limit-price." + marketKey(detail.market), "");
   const limit = orderType === "Limit" ? limitUnits(limitPrice) : null;
   const rests = restingLimitsEnabled && !scenario && orderType === "Limit";
+  const leverage = scenario ? 1 : rests || !funded ? 2 : preferredLeverage;
   const budget = sizing === "margin" ? parseSol(size) : null;
   const contracts = sizing === "units" ? (/^\d{1,6}$/.test(size) ? Number(size) : 0)
     : budget && side ? rests ? limit === null ? 0 : sizeForRestingLimit(side, limit, budget)
-      : now && book ? sizeForMargin(book, side, now, budget, scenario, limit ?? undefined) : 0 : 0;
+      : now && book ? sizeForMargin(book, side, now, budget, scenario, limit ?? undefined, leverage) : 0 : 0;
   const validSize = Number.isSafeInteger(contracts) && contracts >= 1 && contracts <= 100_000;
   const exposure = side && now && validSize ? reviewDepth(book, side, contracts, now) : null;
   const metLimit = orderType === "Market" || (limit !== null && side !== null && exposure?.status === "ready" &&
     satisfiesEntryLimit(side, Math.round(exposure.limit * 10_000), limit));
   const entry = exposure?.status === "ready" ? Math.round(exposure.average * 10_000) : null;
   const terms = side && metLimit && !detail.marketClosed && detail.rules && entry !== null && entry > 0 && entry < 10_000
-    ? openingCollateral(entry, side, contracts, scenario) : null;
-  const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts, id: detail.market.id, venue: detail.market.venue }) : null;
+    ? openingCollateral(entry, side, contracts, scenario, leverage) : null;
+  const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts, leverage, id: detail.market.id, venue: detail.market.venue }) : null;
   const maxMargin = rests && side && limit !== null && validSize ? openingCollateral(limit, side, contracts).trader : null;
   const priceLoss = terms ? terms.trader - terms.closeFee + terms.protection : 0n;
   const adverse = side === "up" ? "0¢" : "100¢";
@@ -111,6 +114,14 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <button type="button" aria-pressed={side === "down"} onClick={() => setSide("down")}>
         <strong><ArrowDownRight size={17}/> Short</strong>
       </button>
+    </div>}
+    {!scenario && <div className="perp-leverage">
+      <span>Isolated</span>
+      {funded && !rests ? <label>Leverage <select value={leverage} onChange={(event) => {
+        const value = Number(event.currentTarget.value);
+        if (validLeverage(value)) setPreferredLeverage(value);
+      }}>{leverageOptions.map(value => <option value={value} key={value}>{value}×</option>)}</select></label>
+        : <span>{leverage}× leverage</span>}
     </div>}
 
     {orderType === "Limit" && <label className="perp-input trade-limit">
@@ -155,8 +166,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       : exposure?.status === "ready" && !terms ? <p className="perp-blocked" role="status">This price is outside the supported entry range.</p> : null}
 
     {scenario && entryWatch && <p className="fine">Watched entry · Limit {cents(entryWatch.limit / 10_000)}</p>}
-    {!scenario && <details className="perp-scenarios protection-summary">
-      <summary><span><ShieldCheck size={17} aria-hidden="true"/> Funded protection</span>{risk && <strong>{(side === "up" ? "≤" : "≥") + " " + cents(risk.firstCoveredMark / 10_000)}</strong>}</summary>
+    {!scenario && leverage > 1 && (!risk || risk.reserve > 0n) && <details className="perp-scenarios protection-summary">
+      <summary><span><ShieldCheck size={17} aria-hidden="true"/> Funded protection</span>{risk && risk.reserve > 0n && <strong>{(side === "up" ? "≤" : "≥") + " " + cents(risk.firstCoveredMark / 10_000)}</strong>}</summary>
       {terms && risk ? <>
         <p className="fine">Reserve kicks in at {side === "up" ? "≤" : "≥"} {cents(risk.firstCoveredMark / 10_000)} and covers the move to {adverse} at settlement.</p>
       </> : <p className="fine">The reserve covers losses beyond your price margin at settlement. Review a quote for your protection level.</p>}
@@ -166,6 +177,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <summary>Size and payoff <ChevronDown size={15} aria-hidden="true"/></summary>
       <dl className="ticket perp-breakdown">
         <div><dt>Position units</dt><dd>{contracts.toLocaleString("en")}</dd></div>
+        <div><dt>Price exposure before reserve</dt><dd>{testSol(priceLoss)}</dd></div>
+        <div><dt>Your margin at risk</dt><dd>{testSol(terms.trader - terms.closeFee)}</dd></div>
         <div><dt>Per 1¢ move</dt><dd>{testSol(BigInt(contracts) * 100n)}</dd></div>
         {exposure?.status === "ready" && <div><dt>Worst reference fill</dt><dd>{cents(exposure.limit)}</dd></div>}
         <div><dt>Close at {adverse}</dt><dd data-pnl="-1">−{testSol(priceLoss)}</dd></div>
@@ -174,7 +187,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <p className="fine">Venue prices are quoted in cents. Odds settles in test SOL. Move estimates exclude fees and protection.</p>
     </details>}
 
-    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} budget={budget} canQuote={Boolean(terms && detail.rulesVersion)} now={now} rests={rests}
+    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} leverage={scenario || rests ? undefined : leverage} budget={budget} canQuote={Boolean(terms && detail.rulesVersion)} now={now} rests={rests}
       entryLimit={limit ?? undefined} entryWatch={entryWatch} onPostTrade={onPostTrade} onWatchDraft={(amount, watch) => { setSizing("units"); setSize(String(amount)); setEntryWatch(watch); }}/>
       : !signedIn ? <button className="primary-button perp-review" type="button" onClick={requireAccount}>Sign in to trade</button>
       : scenario ? <p className="fine">Funded scenario orders are unavailable in this preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
@@ -182,7 +195,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       }}>Review order</button>}
     {review && !scenario && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}
     {ask && <button className="text-button perp-ask" type="button"
-      onClick={() => ask(side, validSize ? contracts : null, budget === null ? undefined : formatSol(budget), limit ?? undefined)}><Radio size={15}/> Ask Odds</button>}
+      onClick={() => ask(side, validSize ? contracts : null, budget === null ? undefined : formatSol(budget), limit ?? undefined, leverage)}><Radio size={15}/> Ask Odds</button>}
   </div>;
 }
 

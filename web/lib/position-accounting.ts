@@ -1,15 +1,14 @@
 import { getBase58Encoder } from "@solana/kit";
 import type { Signature } from "@solana/kit";
-import { openingCollateral, positionPriceResult, SYSTEM } from "./position-protocol.ts";
+import { positionCollateral, positionPriceResult, SYSTEM } from "./position-protocol.ts";
 import { limitAddress } from "./resting-limit.ts";
-import { isScenarioMarket } from "./scenario.ts";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
 import type { LocalPosition } from "./wallet-store.ts";
 
 export function realizedPosition(position: Pick<LocalPosition, "terms" | "state" | "settlement">) {
   const { terms, state, settlement } = position;
   if (!settlement || (state !== "settled" && state !== "refunded")) return null;
-  const deposit = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms));
+  const deposit = positionCollateral(terms);
   const { pnl, reserveUsed } = state === "refunded" ? { pnl: 0n, reserveUsed: 0n } : positionPriceResult(terms, settlement.mark);
   return { deposit: deposit.trader, pnl, reserveUsed, closeFee: state === "refunded" ? 0n : deposit.closeFee,
     result: settlement.traderPayout - deposit.trader };

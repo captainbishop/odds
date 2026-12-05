@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { marketRef } from "../lib/community";
 import type { MarketRef, TradeShare } from "../lib/community";
+import type { PositionLeverage } from "../lib/position-protocol";
 import type { PositionDraft } from "../lib/position-intent";
 import { findVolumeRush, reviewDepth } from "../lib/review";
 import type { Market, MarketDetail, Point, Story, Venue } from "../lib/types";
@@ -107,7 +108,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
   watching: boolean; onWatch: (market: Market) => void;
   event?: { title: string; options: { label: string; market: Market }[] }; onSelect: (market: Market, side?: PositionDraft["side"]) => void;
   onPostTrade: (trade: TradeShare) => void; openStory: (story: Story) => void;
-  onAsk: (market: MarketRef, side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number) => void;
+  onAsk: (market: MarketRef, side: PositionDraft["side"], contracts: number | null, marginBudget?: string, entryLimit?: number, leverage?: PositionLeverage) => void;
   requireAccount: () => boolean; signedIn: boolean;
 }) {
   const ticket = useRef<HTMLElement>(null);
@@ -190,7 +191,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
             detail={detail} book={book} now={now} outcomeLabel={selectedOutcome} initialSide={initialSide} initialContracts={initialContracts}
             requireAccount={requireAccount} signedIn={signedIn}
             refreshBook={() => retry((value) => value + 1)} onPostTrade={onPostTrade}
-            ask={(side, contracts, marginBudget, entryLimit) => onAsk(marketRef(market), side, contracts, marginBudget, entryLimit)}/>
+            ask={(side, contracts, marginBudget, entryLimit, leverage) => onAsk(marketRef(market), side, contracts, marginBudget, entryLimit, leverage)}/>
         </aside>}
         {detail && market && <div className="terminal-context">
           <div className="market-social">

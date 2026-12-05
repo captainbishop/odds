@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
 import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
-import { openingCollateral, positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
+import { positionCollateral, positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol, walletScope } from "../lib/wallet-chain";
 import { copyToken } from "../lib/copy-fill";
@@ -126,7 +126,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     return () => { alive = false; };
   }, [position, receipt?.signature, settlement]);
   const scenario = isScenarioMarket(terms);
-  const openingMargin = openingCollateral(terms.entry, terms.side, terms.contracts, scenario).trader;
+  const openingMargin = positionCollateral(terms).trader;
   const venuePair = scenario ? scenarioIdentity(terms.id) : null;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
@@ -225,7 +225,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeLabel={challenged ? "Review exit" : undefined}/>
       </div>}
     </PositionThesisControl>}
-    {state === "open" && !scenario && <section className="position-risk" aria-label="Funded protection">
+    {state === "open" && !scenario && risk.reserve > 0n && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
         <small>{checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
       </div>
@@ -244,6 +244,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     </section>}
     <details className="position-proof"><summary><ChevronDown size={14} aria-hidden="true"/> Position details</summary>
       <dl><div><dt>Position units</dt><dd>{count.format(terms.contracts)}</dd></div>
+        {!scenario && <div><dt>Isolated leverage</dt><dd>{terms.leverage ?? 2}×</dd></div>}
         <div><dt>Opening transaction</dt><dd><code>{position.signature}</code></dd></div>
         {(position.refundSignature || (state === "refunded" && costs)) && <div><dt>Refund transaction</dt><dd><code>{position.refundSignature ?? costs?.exit}</code></dd></div>}
         {(position.closeSignature || (state === "settled" && costs)) && <div><dt>Closing transaction</dt><dd><code>{position.closeSignature ?? costs?.exit}</code></dd></div>}

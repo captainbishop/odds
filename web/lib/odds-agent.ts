@@ -4,10 +4,11 @@ import type { DiscoveryResult, MarketMatch } from "./market-discovery.ts";
 import type { QwenProvider } from "./agent-model.ts";
 import type { AgentTradeIntent, MarketFocus } from "./agent-trade-intent.ts";
 import { openingCollateral, positionProtection } from "./position-protocol.ts";
+import type { PositionLeverage } from "./position-protocol.ts";
 import { isScenarioMarket } from "./scenario.ts";
 import { formatSol, parseSol } from "./wallet-chain.ts";
 
-export type TradeContext = { side: "up" | "down" | null; contracts: number | null; marginBudget?: string; entryLimit?: number };
+export type TradeContext = { side: "up" | "down" | null; contracts: number | null; marginBudget?: string; entryLimit?: number; leverage?: PositionLeverage };
 
 export type AgentEngine = "qwen" | "gemini";
 export type AgentReply = {
@@ -101,13 +102,13 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
     }
   }
   if (trade) {
-    const { side, contracts, marginBudget, entryLimit } = trade;
+    const { side, contracts, marginBudget, entryLimit, leverage } = trade;
     const limitLabel = side === "up" ? "maximum" : "minimum";
     if (entryLimit !== undefined && side) points.push(`Your ${limitLabel} entry is ${cents(entryLimit / 10_000)}. The ticket keeps that price while you wait.`);
     if (detail.marketClosed) {
       points.push("This market is closed.");
     } else if (!side || !contracts) {
-      if (!isScenarioMarket(market) && (interpreted ? interpreted.focus === "risk" : /\bprotect\w*|\breserve\b/i.test(query))) {
+      if (leverage !== 1 && !isScenarioMarket(market) && (interpreted ? interpreted.focus === "risk" : /\bprotect\w*|\breserve\b/i.test(query))) {
         points.push("At settlement, the funded reserve covers losses beyond your price margin up to its funded amount. Your margin remains at risk.");
       }
       points.push(entryLimit !== undefined && side && marginBudget ? "The ticket has no eligible size at this price and budget." :
@@ -119,13 +120,15 @@ export function answerOdds(prompt: string, detail: MarketDetail | null, story: S
           !satisfiesEntryLimit(side, Math.round(order.limit * 10_000), entryLimit)) {
         points.push(`This size reaches ${cents(order.limit)} in visible depth. The order is outside your entry limit.`);
       } else if (entry > 0 && entry < 10_000 && rules && order.status === "ready") {
-        const terms = openingCollateral(entry, side, contracts, isScenarioMarket(market));
+        const scenario = isScenarioMarket(market);
+        const terms = openingCollateral(entry, side, contracts, scenario, leverage);
         const direction = side === "up" ? "Long" : "Short";
         const budget = marginBudget ? parseSol(marginBudget) : null;
-        const risk = positionProtection({ ...market, entry, side, contracts });
+        const risk = positionProtection({ ...market, entry, side, contracts, leverage });
         points.push(`${direction} ${market.outcome} would enter near ${cents(entry / 10_000)} with ${formatSol(terms.trader)} test SOL for margin and the close fee.`);
+        if (!scenario) points.push(`Isolated ${leverage ?? 2}× leverage on the price exposure. Your margin at risk before fees is ${formatSol(risk.priceMargin)} test SOL.`);
         points.push(`The worst visible fill is ${cents(order.limit)} for this size.`);
-        if (risk.reserve > 0n) points.push(`The reserve starts covering losses at ${side === "up" ? "≤" : "≥"} ${cents(risk.firstCoveredMark / 10_000)}. Your price margin at risk is ${formatSol(risk.priceMargin)} test SOL before fees.`);
+        if (risk.reserve > 0n) points.push(`The reserve starts covering losses at ${side === "up" ? "≤" : "≥"} ${cents(risk.firstCoveredMark / 10_000)}.`);
         if (budget !== null && terms.trader > budget) points.push("Current depth puts this size above your margin budget. Review a fresh quote.");
       } else points.push("I couldn’t price this order from fresh venue depth and settlement rules.");
     }

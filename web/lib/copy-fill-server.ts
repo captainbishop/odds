@@ -3,7 +3,7 @@ import { getBase58Encoder, getBase64Encoder } from "@solana/kit";
 import { marketRef } from "./community.ts";
 import type { CopyFill, CopyReference } from "./copy-fill.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
-import { marketDigest, POSITION_SIZE, positionAddress, SYSTEM } from "./position-protocol.ts";
+import { marketDigest, openingCollateral, POSITION_SIZE, positionAddress, SYSTEM } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import { PositionQuoteError } from "./position-server";
 import { verifyPositionVault } from "./position-vault.ts";
@@ -61,10 +61,14 @@ export async function readCopyFill(reference: CopyReference, config: NonNullable
       (direction === 1 ? entry < worst : entry > worst) ||
       contracts < 1 || contracts > 100_000 || !Number.isSafeInteger(expires) || !Number.isSafeInteger(observed) ||
       (resting && !data.subarray(13, 45).some(Boolean))) throw new PositionQuoteError("The opening instruction couldn’t be verified.");
+  const side = direction === 1 ? "down" : "up";
+  const deposit = termsView.getBigUint64(resting ? 180 : 52, true);
+  const leverage = (resting ? [2] as const : [2, 1, 3] as const).find(ratio => openingCollateral(entry, side, contracts, false, ratio).trader === deposit);
+  if (!leverage) throw new PositionQuoteError("The fill’s original margin couldn’t be verified.");
   const terms: PositionTerms = { venue: reference.venue, id: reference.id, outcome: detail.market.outcome,
     rulesVersion: createHash("sha256").update(detail.rules).digest("hex"),
     trader, maker, protector, oracle, program: config.program, nonce,
-    entry, contracts, expires, observed, side: direction === 1 ? "down" : "up", blockhash: message.recentBlockhash, lastValidBlockHeight: "0" };
+    entry, contracts, leverage, expires, observed, side, blockhash: message.recentBlockhash, lastValidBlockHeight: "0" };
   const digest = await marketDigest(terms);
   if (!digest.every((byte, index) => byte === termsBytes[(resting ? 137 : 9) + index]) || await positionAddress(terms) !== vault ||
       (resting && await limitAddress(terms) !== instruction.accounts[4])) {
@@ -76,6 +80,6 @@ export async function readCopyFill(reference: CopyReference, config: NonNullable
     throw new PositionQuoteError("The original position is no longer open for copying.");
   }
 
-  const fill: CopyFill = { market: marketRef(detail.market), side: terms.side, entry, contracts, expires, signature: reference.signature, vault };
+  const fill: CopyFill = { market: marketRef(detail.market), side, leverage, entry, contracts, expires, signature: reference.signature, vault };
   return { fill, terms, genesis };
 }

@@ -2,13 +2,13 @@ import { isSignature } from "@solana/kit";
 import type { Signature } from "@solana/kit";
 import type { MarketRef } from "./community.ts";
 import { openingCollateral } from "./position-protocol.ts";
-import type { PositionRequest } from "./position-protocol.ts";
+import type { PositionLeverage, PositionRequest } from "./position-protocol.ts";
 import { reviewDepth } from "./review.ts";
 import type { MarketDetail, Venue } from "./types.ts";
 
 const tokenPattern = /(?<![\w-])oddsfill1\.[dl]\.[kp]\.(?:[A-Z0-9][A-Z0-9.-]{0,159}|0x[a-f0-9]{64})\.[1-9A-HJ-NP-Za-km-z]{75,90}(?![\w-])/;
 export type CopyReference = { network: "devnet" | "localnet"; venue: Venue; id: string; signature: Signature };
-export type CopyFill = { market: MarketRef; side: PositionRequest["side"]; entry: number; contracts: number; expires: number; signature: Signature; vault: string };
+export type CopyFill = { market: MarketRef; side: PositionRequest["side"]; leverage?: PositionLeverage; entry: number; contracts: number; expires: number; signature: Signature; vault: string };
 export type CopyLimits = { entry: number; maxContracts: number; budget: bigint; drift: number; expires: number };
 export type CopyDraft = { token: string; budget?: string; drift?: number };
 

@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readNews, readStoryText } from "../web/lib/news.ts";
 import { marketHeadlines } from "../web/lib/market-headlines.ts";
+import { feedSnapshot, reconcileFeed } from "../web/lib/timeline.ts";
+
+test("feed refresh drops removed rows and only queues newly published items", () => {
+  const post = (id, time) => ({ id, createdAt: new Date(time).toISOString() });
+  const retained = post("kept", 2000);
+  const snapshot = feedSnapshot([retained, post("removed", 1500)], 4000);
+  const updated = { ...retained, author: "new_handle" };
+  const delayed = post("late archive row", 3000);
+  const incoming = post("new", 6000);
+  assert.deepEqual(reconcileFeed(snapshot, [incoming, updated, delayed], post => post.id),
+    { visible: [updated], incoming: [incoming] });
+  assert.deepEqual(reconcileFeed(feedSnapshot([], 4000), [delayed, incoming], post => post.id),
+    { visible: [], incoming: [incoming] });
+});
 
 test("market headlines prefer a named subject over newer stories from the same category", () => {
   const now = Date.parse("2026-12-03T12:00:00Z");

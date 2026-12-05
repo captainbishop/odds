@@ -4,7 +4,7 @@ import type { Address } from "@solana/kit";
 import { readPositionMarket } from "./scenario-market";
 import { entryPrice, entryRegistry } from "./scenario-entry";
 import { gtaScenario, isScenarioMarket, scenarioFallback, scenarioThesis } from "./scenario";
-import { openingCollateral, openingTransaction, positionAddress, traderCloseTransaction, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
+import { openingTransaction, positionAddress, positionCollateral, traderCloseTransaction, validLeverage, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
 import { reviewDepth, satisfiesEntryLimit } from "./review";
 import { rpcOptions, walletNetwork } from "./wallet-chain";
@@ -24,7 +24,7 @@ export class PositionQuoteError extends Error {}
 
 export function localPositionRequest(value: unknown): PositionQuoteRequest | null {
   if (!value || typeof value !== "object") return null;
-  const { venue, id, outcome, rulesVersion, trader, side, contracts, thesis, entryWatch, entryLimit } = value as Partial<PositionQuoteRequest>;
+  const { venue, id, outcome, rulesVersion, trader, side, contracts, leverage, thesis, entryWatch, entryLimit } = value as Partial<PositionQuoteRequest>;
   if ((venue !== "Kalshi" && venue !== "Polymarket") || typeof id !== "string" || id.length > 160 || !id ||
       typeof outcome !== "string" || !outcome || outcome.length > 180 || typeof rulesVersion !== "string" || !/^[a-f0-9]{64}$/.test(rulesVersion) ||
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
@@ -34,7 +34,8 @@ export function localPositionRequest(value: unknown): PositionQuoteRequest | nul
       typeof entryWatch.revision !== "string" || !/^[a-f0-9-]{36}$/.test(entryWatch.revision) ||
       !Number.isInteger(entryWatch.limit) || entryWatch.limit < 1 || entryWatch.limit >= 10_000)) return null;
   if (entryLimit !== undefined && (!Number.isInteger(entryLimit) || entryLimit < 1 || entryLimit >= 10_000)) return null;
-  return { venue, id, outcome, rulesVersion, trader, side, contracts, thesis: thesis?.trim(), entryWatch, entryLimit };
+  if (leverage !== undefined && (!validLeverage(leverage) || (isScenarioMarket({ venue, id }) && leverage !== 1))) return null;
+  return { venue, id, outcome, rulesVersion, trader, side, contracts, leverage, thesis: thesis?.trim(), entryWatch, entryLimit };
 }
 
 type CloseRequest = { vault: Address; genesis: string; terms: PositionTerms };
@@ -179,7 +180,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...re
     }).send(rpcOptions()),
   ]);
   if (fee.value === null) throw new PositionQuoteError("The quote expired before the network could price its fee.");
-  const amounts = openingCollateral(terms.entry, terms.side, terms.contracts, scenario);
+  const amounts = positionCollateral(terms);
   const [traderBalance, makerBalance, protectionBalance] = balances.value.map((account) => account?.lamports ?? 0n);
   if (traderBalance < amounts.trader + rent + exitRent + fee.value) throw new PositionQuoteError("Add test SOL to cover your deposit, vault rent, and network fee.");
   if (makerBalance < amounts.maker || protectionBalance < amounts.protection) throw new PositionQuoteError("The maker or protection account needs test SOL.");

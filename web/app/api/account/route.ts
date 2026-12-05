@@ -146,7 +146,7 @@ async function handle(request: Request) {
       if (params.get("timeline") === "1") {
         const thread = params.get("thread"), story = params.get("story");
         if (thread !== null && !postId.test(thread) || story !== null && (story.length > 2048 || !URL.canParse(story))) return error("Thread not found.", 404);
-        return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined), viewer: current });
+        return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined), viewer: current, asOf: now });
       }
       return json(store.state(current, session));
     }

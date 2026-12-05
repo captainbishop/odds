@@ -3,6 +3,7 @@ import { readNews } from "../../../lib/news";
 import type { Feed } from "../../../lib/types";
 
 export async function GET(request: Request) {
+  const asOf = Date.now();
   const section = new URL(request.url).searchParams.get("section");
   const [venues, publishers] = await Promise.all([
     section === "headlines" ? [] : readMarkets(),
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
       return true;
     });
   const feed: Feed = {
+    asOf,
     markets: venues.flatMap((venue) => venue.items),
     marketCards: Object.assign({}, ...venues.map((venue) => venue.cards)),
     stories,

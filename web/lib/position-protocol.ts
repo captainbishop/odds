@@ -18,9 +18,13 @@ export const THESIS_EXIT_SIZE = 73n;
 export const TRIGGER_OFF = SCALE + 1;
 export const QUOTE_WINDOW = 30;
 
+export const leverageOptions = [1, 2, 3] as const;
+export type PositionLeverage = typeof leverageOptions[number];
+export const validLeverage = (value: unknown): value is PositionLeverage => leverageOptions.some(option => option === value);
+
 export type PositionRequest = {
   venue: Venue; id: string; outcome: string; rulesVersion: string;
-  trader: Address; side: "up" | "down"; contracts: number;
+  trader: Address; side: "up" | "down"; contracts: number; leverage?: PositionLeverage;
 };
 
 export type PositionTerms = PositionRequest & {
@@ -57,21 +61,27 @@ export function crossedTrigger(side: PositionTerms["side"], { takeProfit, stopLo
   return null;
 }
 
-export function openingCollateral(entry: number, side: PositionRequest["side"], contracts: number, scenario = false) {
+export function openingCollateral(entry: number, side: PositionRequest["side"], contracts: number, scenario = false, leverage: PositionLeverage = 2) {
   if (!Number.isInteger(entry) || entry <= 0 || entry >= SCALE || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) {
     throw new Error("The position needs an entry inside 0–100¢ and 1 to 100,000 contracts.");
   }
   const adverseTicks = side === "up" ? entry : SCALE - entry;
   const maxLoss = BigInt(adverseTicks) * BigInt(contracts);
-  const protection = scenario ? 0n : (maxLoss + 1n) / 2n;
-  return { trader: maxLoss - protection + CLOSE_FEE, protection, maker: BigInt(SCALE - adverseTicks) * BigInt(contracts), closeFee: CLOSE_FEE };
+  if (!validLeverage(leverage)) throw new Error("Choose 1×, 2× or 3× leverage.");
+  // Keep the original two-way split for previously signed 2× positions.
+  const margin = scenario || leverage === 1 ? maxLoss : leverage === 2 ? maxLoss / 2n : (maxLoss + 2n) / 3n;
+  return { trader: margin + CLOSE_FEE, protection: maxLoss - margin, maker: BigInt(SCALE - adverseTicks) * BigInt(contracts), closeFee: CLOSE_FEE };
 }
 
-type PriceTerms = Pick<PositionTerms, "entry" | "side" | "contracts"> & Partial<Pick<PositionTerms, "venue" | "id">>;
+type PriceTerms = Pick<PositionTerms, "entry" | "side" | "contracts" | "leverage"> & Partial<Pick<PositionTerms, "venue" | "id">>;
+
+export function positionCollateral(terms: PriceTerms) {
+  return openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms), terms.leverage);
+}
 
 export function positionProtection(terms: PriceTerms) {
   const { entry, side, contracts } = terms;
-  const { trader, closeFee, protection } = openingCollateral(entry, side, contracts, isScenarioMarket(terms));
+  const { trader, closeFee, protection } = positionCollateral(terms);
   const priceMargin = trader - closeFee;
   const firstCoveredMove = Number(priceMargin / BigInt(contracts)) + 1;
   const adverseMark = side === "up" ? 0 : SCALE;
@@ -87,7 +97,7 @@ export function positionPriceResult(terms: PriceTerms, mark: number) {
 }
 
 export function positionCloseAmounts(terms: PriceTerms, mark: number) {
-  const { trader, closeFee } = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms));
+  const { trader, closeFee } = positionCollateral(terms);
   const { pnl, reserveUsed } = positionPriceResult(terms, mark);
   return { pnl, reserveUsed, payout: trader - closeFee + pnl + reserveUsed };
 }
@@ -240,7 +250,7 @@ export async function traderCloseTransaction(terms: PositionTerms, quote: Pick<C
   return compileTransaction(message);
 }
 export async function openingTransaction(terms: PositionTerms, commitment?: string) {
-  const amounts = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms));
+  const amounts = positionCollateral(terms);
   const data = new Uint8Array(84);
   const view = new DataView(data.buffer);
   if (isScenarioMarket(terms)) data[0] = 7;

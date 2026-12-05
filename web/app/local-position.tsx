@@ -4,8 +4,8 @@ import type { TradeShare } from "../lib/community";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote, signLocalPosition } from "../lib/position-chain";
-import { openingCollateral } from "../lib/position-protocol";
-import type { PositionQuote, PositionRequest } from "../lib/position-protocol";
+import { positionCollateral } from "../lib/position-protocol";
+import type { PositionLeverage, PositionQuote, PositionRequest } from "../lib/position-protocol";
 import type { MarketDetail } from "../lib/types";
 import { isScenarioMarket, scenarioThesis } from "../lib/scenario";
 import type { EntryWatchReference } from "../lib/scenario";
@@ -22,9 +22,9 @@ import { useOddsWallet } from "./use-odds-wallet";
 import { ScenarioSuggestion } from "./scenario-suggestion";
 import { RestingLimitReview, RestingLimitRow } from "./resting-limit-order";
 
-export function LocalPosition({ detail, book, side, contracts, budget, canQuote, now, entryLimit, entryWatch, rests, onWatchDraft, onPostTrade }: {
+export function LocalPosition({ detail, book, side, contracts, leverage, budget, canQuote, now, entryLimit, entryWatch, rests, onWatchDraft, onPostTrade }: {
   detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
-  budget: bigint | null; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
+  leverage?: PositionLeverage; budget: bigint | null; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
   entryLimit?: number;
   rests?: boolean;
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
@@ -47,8 +47,9 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
   const [refresh, setRefresh] = useState(0);
   const { records, setRecords, checks, statusError, orders, orderError } = usePositionReceipts(true, refresh);
   const active = !rests && quote && quote.terms.venue === detail.market.venue && quote.terms.id === detail.market.id &&
-    quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts ? quote : null;
-  const amounts = active && openingCollateral(active.terms.entry, active.terms.side, active.terms.contracts, scenario);
+    quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts &&
+    quote.terms.leverage === leverage ? quote : null;
+  const amounts = active && positionCollateral(active.terms);
   const withinBudget = budget === null || Boolean(amounts && amounts.trader <= budget);
   const seconds = active ? Math.max(0, Math.ceil((active.reviewUntil - now) / 1000)) : 0;
   const wantedThesis = allowExit ? officialReleaseWatch ? scenarioThesis : thesis.trim() : undefined;
@@ -84,8 +85,8 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
       const signer = await localTrader(read);
       if (!signer) throw new Error("Open Wallet to connect a Solana wallet.");
       const next = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
-        trader: signer.address, side, contracts: amount, thesis: wantedThesis, entryWatch: watch, entryLimit });
-      if (!watch && budget !== null && openingCollateral(next.terms.entry, side, amount, scenario).trader > budget) {
+        trader: signer.address, side, contracts: amount, leverage, thesis: wantedThesis, entryWatch: watch, entryLimit });
+      if (!watch && budget !== null && positionCollateral(next.terms).trader > budget) {
         setReview(null);
         throw new Error("The price moved above your margin budget. Review the new price.");
       }
@@ -132,6 +133,7 @@ export function LocalPosition({ detail, book, side, contracts, budget, canQuote,
       <dl className="ticket perp-breakdown" aria-label="Test position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
+        {!scenario && <div><dt>Isolated leverage</dt><dd>{active.terms.leverage ?? 2}×</dd></div>}
         {entryLimit !== undefined && <div><dt>{side === "down" ? "Minimum entry" : "Maximum entry"}</dt><dd>{cents(entryLimit / 10_000)}</dd></div>}
         <div><dt>Margin + close fee</dt><dd>{sol(amounts.trader)}</dd></div>
         <div><dt>Network fee + account rent</dt><dd>{sol(BigInt(active.rent) + BigInt(active.thesisExit?.rent ?? "0") + BigInt(active.networkFee))}</dd></div>

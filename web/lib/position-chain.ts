@@ -5,7 +5,7 @@ import {
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 import type { ReadOddsWallet } from "./odds-wallet";
-import { crossedTrigger, openingCollateral, openingTransaction, positionCloseAmounts, positionPhase, positionTriggerAddress,
+import { crossedTrigger, openingTransaction, positionCloseAmounts, positionCollateral, positionPhase, positionTriggerAddress,
   refundInstruction, setThesisExitInstruction, setTriggersInstruction, thesisExitAddress, traderCloseTransaction,
   POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE, TRIGGER_SIZE } from "./position-protocol";
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault";
@@ -32,7 +32,7 @@ function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
   for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
   return true;
 }
-const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "contracts"] as const;
+const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "contracts", "leverage"] as const;
 
 export async function localTrader(read: ReadOddsWallet) {
   if (!localPositionsEnabled) throw new Error("Position signing is unavailable on this network.");
@@ -111,7 +111,7 @@ export async function signLocalPosition(quote: PositionQuote, read: ReadOddsWall
       exitRent !== BigInt(quote.thesisExit?.rent ?? "0")) {
     throw new Error("The network costs changed. Review a fresh quote.");
   }
-  if (balance.value < openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms)).trader + networkFee.value + rent + exitRent) {
+  if (balance.value < positionCollateral(terms).trader + networkFee.value + rent + exitRent) {
     throw new Error("Your test SOL balance changed. Review again.");
   }
   const signed = await signer.sign(transaction);
@@ -149,7 +149,7 @@ export async function preparePositionRefund(position: LocalPosition, read: ReadO
   ]);
   if (fee === null) throw new Error("The network fee is unavailable. Review the refund again.");
   const { terms } = position;
-  const amount = openingCollateral(terms.entry, terms.side, terms.contracts, isScenarioMarket(terms)).trader;
+  const amount = positionCollateral(terms).trader;
   return { transaction, vault: position.vault, owner: signer.address, genesis: position.genesis,
     lastValidBlockHeight: latest.value.lastValidBlockHeight, amount, fee, canPayFee: balance >= fee };
 }

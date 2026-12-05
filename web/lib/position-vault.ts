@@ -1,7 +1,7 @@
 import { isScenarioMarket, scenarioOutcome } from "./scenario.ts";
 import type { ScenarioResult } from "./types.ts";
 import { getAddressEncoder, getBase64Encoder } from "@solana/kit";
-import { marketDigest, openingCollateral, positionPriceResult, validTriggerLevels, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
+import { marketDigest, positionCollateral, positionPriceResult, validTriggerLevels, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
 import type { PositionTerms, PositionTriggers, ThesisExitApproval } from "./position-protocol.ts";
 import type { PositionSettlement } from "./wallet-store.ts";
 
@@ -58,7 +58,7 @@ export async function verifyPositionVault(terms: PositionTerms, value: VaultAcco
   const view = new DataView(Uint8Array.from(data).buffer);
   const accounts = [terms.trader, terms.maker, terms.protector, terms.oracle];
   const scenario = isScenarioMarket(terms);
-  const proposed = openingCollateral(terms.entry, terms.side, terms.contracts, scenario);
+  const proposed = positionCollateral(terms);
   if (!accounts.every((address, index) => equalBytes(data.slice(1 + index * 32, 33 + index * 32), getAddressEncoder().encode(address))) ||
       view.getBigUint64(129, true) !== BigInt(terms.nonce) || !equalBytes(data.slice(137, 169), await marketDigest(terms)) ||
       view.getUint8(169) !== Number(terms.side === "down") || view.getUint16(170, true) !== terms.entry ||

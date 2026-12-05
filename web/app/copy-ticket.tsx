@@ -29,7 +29,7 @@ async function copyRequest(input: Record<string, unknown>) {
 function inputsMatch(fill: CopyFill, quote: PositionQuote, owner: string, budget: bigint, drift: number) {
   const { terms, worstFill } = quote;
   return terms.trader === owner && terms.venue === fill.market.venue && terms.id === fill.market.id && terms.outcome === fill.market.outcome
-    && terms.side === fill.side && terms.contracts <= fill.contracts && terms.expires <= fill.expires && !quote.thesisExit
+    && terms.side === fill.side && (terms.leverage ?? 2) === 2 && terms.contracts <= fill.contracts && terms.expires <= fill.expires && !quote.thesisExit
     && worstFill !== undefined && copyPriceAllowed(fill.side, worstFill, fill.entry, drift)
     && openingCollateral(terms.entry, terms.side, terms.contracts).trader <= budget;
 }
@@ -106,7 +106,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
 
   const costs = review && openingCollateral(review.terms.entry, review.terms.side, review.terms.contracts);
   const protection = review && positionProtection(review.terms);
-  const sourceMargin = fill && openingCollateral(fill.entry, fill.side, fill.contracts).trader;
+  const sourceMargin = fill && openingCollateral(fill.entry, fill.side, fill.contracts, false, fill.leverage).trader;
   return <dialog ref={dialog} className="position-review-dialog copy-ticket" aria-labelledby={title} onClose={onClose}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <header className="feed-trade-head"><h2 id={title}>Copy a verified fill</h2>
@@ -124,6 +124,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
           <div className="position-review-market"><p className="fine">{walletNetwork} · {fill.market.venue}</p><h3>{fill.market.title}</h3></div>
           <dl className="ticket perp-breakdown">
             <div><dt>Source fill</dt><dd>{fill.side === "up" ? "Long" : "Short"} {fill.market.outcome} · {cents(fill.entry / 10_000)}</dd></div>
+            <div><dt>Source leverage</dt><dd>{fill.leverage ?? 2}×</dd></div>
             {sourceMargin !== null && sourceMargin !== undefined && <div><dt>Source margin and close fee</dt><dd>{testSol(sourceMargin)}</dd></div>}
             {tolerance !== null && <div><dt>Your worst acceptable entry</dt><dd>{cents(copyEntryLimit(fill.side, fill.entry, tolerance) / 10_000)}</dd></div>}
           </dl>
@@ -136,6 +137,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
           </form> : costs && protection && <>
             <dl className="ticket perp-breakdown">
               <div><dt>Your average entry</dt><dd>{cents(review.terms.entry / 10_000)}</dd></div>
+              <div><dt>Your isolated leverage</dt><dd>2×</dd></div>
               <div><dt>Worst reference fill</dt><dd>{cents(review.worstFill! / 10_000)}</dd></div>
               <div><dt>Protection starts at</dt><dd>{review.terms.side === "up" ? "≤ " : "≥ "}{cents(protection.firstCoveredMark / 10_000)}</dd></div>
               <div><dt>Margin and close fee</dt><dd>{testSol(costs.trader)}</dd></div>

@@ -30,6 +30,7 @@ export type Story = {
 export type StoryText = string | { tag: string; children: StoryText[] };
 
 export type Feed = {
+  asOf?: number;
   markets: Market[];
   marketCards?: Record<string, MarketCardDetails>;
   stories: Story[];

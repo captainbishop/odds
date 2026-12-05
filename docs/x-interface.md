@@ -10,7 +10,7 @@ Trader profiles show follower and following counts. **Posts** holds regular upda
 
 ## Accounts and conversation
 
-Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. The new-posts pill brings in updates when tapped.
+Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. **For you** orders headlines and trader posts by publish time. The feed removes entries that disappear from its sources and queues newer items behind the new-posts pill.
 
 ## Markets
 
@@ -19,6 +19,8 @@ Browse events from both venues in a card grid. Use **More** for additional marke
 ## Market and agent
 
 Trading brings together the outcome-price chart, reference depth ladder and order ticket. On smaller screens **Order ticket** jumps to the trade controls. The ticket shows an entry estimate, trader margin and the required protection deposit.
+
+Market orders and limits reviewed against live depth offer 1×, 2× and 3× isolated leverage. The multiplier uses the position’s adverse price exposure before fees. At 1× the trader covers the full price exposure. At 2× or 3× the Solana vault holds a reserve for the rest. The signed review shows the margin, fees and leverage. Resting limits and copy orders use 2×.
 
 Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
 

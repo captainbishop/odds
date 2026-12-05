@@ -1,5 +1,6 @@
 import { answerMarketLookup, answerOdds, mentionsOdds } from "../../../lib/odds-agent.ts";
 import type { AgentReply, TradeContext } from "../../../lib/odds-agent.ts";
+import { validLeverage } from "../../../lib/position-protocol.ts";
 import { discoverMarkets } from "../../../lib/markets.ts";
 import { readPositionMarket } from "../../../lib/scenario-market.ts";
 import { marketWords } from "../../../lib/market-discovery.ts";
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
     contracts: Number.isInteger(draft.contracts) && draft.contracts! >= 1 && draft.contracts! <= 100_000 ? draft.contracts! : null,
     marginBudget: typeof draft.marginBudget === "string" && /^\d{1,10}(?:\.\d{1,9})?$/.test(draft.marginBudget) ? draft.marginBudget : undefined,
     entryLimit: Number.isInteger(draft.entryLimit) && draft.entryLimit! >= 1 && draft.entryLimit! < 10_000 ? draft.entryLimit : undefined,
+    leverage: validLeverage(draft.leverage) ? draft.leverage : undefined,
   } : undefined;
 
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
