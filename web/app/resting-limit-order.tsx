@@ -55,9 +55,10 @@ export function RestingLimitReview({ detail, side, contracts, limit, onChange }:
         <div><dt>Direction</dt><dd>{side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>{side === "up" ? "Maximum entry" : "Minimum entry"}</dt><dd>{cents(active.terms.limit / 10_000)}</dd></div>
         <div><dt>Order size</dt><dd>{active.terms.contracts.toLocaleString("en")} units</dd></div>
-        <div><dt>Expires</dt><dd><time dateTime={new Date(active.terms.expires * 1_000).toISOString()}>
+        <div><dt>Order expires</dt><dd><time dateTime={new Date(active.terms.expires * 1_000).toISOString()}>
           {new Date(active.terms.expires * 1_000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
         </time></dd></div>
+        <div><dt>Auto-settlement</dt><dd>{active.terms.positionTerm / 60} min after fill</dd></div>
         <div><dt>Max margin + close fee</dt><dd>{testSol(margin)}</dd></div>
         <div><dt>Account rent + network fee</dt><dd>{testSol(rent + fee)}</dd></div>
         <div className="perp-total"><dt>From your wallet now</dt><dd>{testSol(margin + rent + fee)}</dd></div>

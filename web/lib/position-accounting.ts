@@ -19,6 +19,9 @@ const parsedTransaction = (signature: Signature) => rpc.getTransaction(signature
   encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed",
 }).send(rpcOptions());
 
+const exitReasons = { 2: "refund", 4: "trigger", 6: "thesis", 8: "resolution" } as const;
+type ExitReason = "manual" | "term" | typeof exitReasons[keyof typeof exitReasons];
+
 function readPositionTransaction(tx: Awaited<ReturnType<typeof parsedTransaction>>, position: LocalPosition) {
   if (!tx?.meta) return null;
   const { accountKeys, instructions } = tx.transaction.message;
@@ -32,7 +35,7 @@ function readPositionTransaction(tx: Awaited<ReturnType<typeof parsedTransaction
   const limitAccounts = (opcode === 9 || opcode === 10) && "data" in instruction ? instruction.accounts : null;
   return { opcode, ok: tx.meta.err === null,
     fee: index === 0 ? tx.meta.fee : 0n, change: tx.meta.postBalances[index] - tx.meta.preBalances[index],
-    limitAccounts, payer: accountKeys[0]?.pubkey };
+    limitAccounts, payer: accountKeys[0]?.pubkey, traderSigned: accountKeys[index].signer };
 }
 
 export async function readPositionCosts(position: LocalPosition) {
@@ -60,7 +63,7 @@ export async function readPositionCosts(position: LocalPosition) {
   const vaultRent = -change - openingFees - realized.deposit;
   if (vaultRent < 0n) return null;
   let setupFees = 0n, exitFees = 0n, controlRent = 0n;
-  let exit: Signature | undefined;
+  let closed: { exit: Signature; reason: ExitReason } | undefined;
   for (let offset = 0; offset < opened; offset += 8) {
     const batch = await Promise.all(transactions.slice(offset, Math.min(offset + 8, opened)).map(async ({ signature }) =>
       ({ signature, tx: await parsedTransaction(signature) })));
@@ -78,9 +81,12 @@ export async function readPositionCosts(position: LocalPosition) {
       } else if ([1, 2, 4, 6, 8].includes(row.opcode)) {
         exitFees += row.fee;
         if (row.ok && (row.opcode === 2) === (position.state === "refunded") &&
-            row.change + row.fee === position.settlement.traderPayout) exit = signature;
+            row.change + row.fee === position.settlement.traderPayout) {
+          const reason = row.opcode === 1 ? row.traderSigned ? "manual" : "term" : exitReasons[row.opcode as keyof typeof exitReasons];
+          closed = { exit: signature, reason };
+        }
       }
     }
   }
-  return exit ? { networkFees: openingFees + setupFees + exitFees, rent: vaultRent + controlRent, exit } : null;
+  return closed ? { networkFees: openingFees + setupFees + exitFees, rent: vaultRent + controlRent, ...closed } : null;
 }

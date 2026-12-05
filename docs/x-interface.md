@@ -32,7 +32,7 @@ For an attached market, Qwen reads the question and recent private turns before 
 
 **Odds → Review order** shows the funded position and estimated wallet debit in test SOL. **Limit** can hold a signed order until there is enough live reference depth at its price. Choose the venue in the ticket to use a connected account.
 
-On Localnet, **Review order** shows the quoted entry, deposits, fees and term. **Sign and open position** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. Track it below the ticket or in **Portfolio → Positions**. With the settlement worker running, Odds searches for a fresh two-sided mark near maturity and submits the close without another wallet prompt. **Closed** shows the settlement mark and protection paid from the verified vault receipt.
+**Review order** shows the quoted entry, deposits, fees and auto-settlement time. **Confirm open** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. Track it below the ticket or in **Portfolio → Positions**. At the end of the term, the settlement worker uses a fresh two-sided mark to close without another wallet prompt. **Closed** shows the verified close reason, closing mark and any protection paid.
 
 Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. With the worker running, the next fresh verified mark that reaches a level before maturity closes the full position. The closed receipt shows the trigger, the actual closing mark and protection paid.
 

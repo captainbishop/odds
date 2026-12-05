@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
@@ -107,6 +107,10 @@ const markStatus = {
   changed: "Market terms changed", closed: "Venue closed", stale: "Book is stale",
   "one-sided": "No two-sided book", crossed: "Book is crossed", unavailable: "Unavailable",
 };
+const closeReasons = {
+  manual: "Closed manually", term: "Term ended", trigger: "Price trigger",
+  thesis: "Thesis exit", resolution: "Window resolved", refund: "Refund claimed",
+};
 
 export function PositionReceipt({ position, reference, checkedAt, market, onChange, onPostTrade, children }: {
   position: LocalPosition; reference?: PositionReference; checkedAt?: number | null; market?: ReactNode;
@@ -116,22 +120,29 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const realized = realizedPosition(position);
   const [share, setShare] = useState("");
   const [receipt, setReceipt] = useState<{ signature: string; costs: Awaited<ReturnType<typeof readPositionCosts>> }>();
-  const costs = receipt?.signature === position.signature ? receipt.costs : null;
+  const { signature } = position;
+  const costs = receipt?.signature === signature ? receipt.costs : null;
+  const hasSettlement = Boolean(settlement);
+  const readCosts = useEffectEvent(() => readPositionCosts(position));
   useEffect(() => {
-    if (!settlement || receipt?.signature === position.signature) return;
+    if (!hasSettlement || receipt?.signature === signature) return;
     let alive = true;
-    void readPositionCosts(position).catch(() => null).then(result => {
-      if (alive) setReceipt({ signature: position.signature, costs: result });
+    void readCosts().catch(() => null).then(result => {
+      if (alive) setReceipt({ signature, costs: result });
     });
     return () => { alive = false; };
-  }, [position, receipt?.signature, settlement]);
+  }, [hasSettlement, receipt?.signature, signature]);
   const scenario = isScenarioMarket(terms);
   const openingMargin = positionCollateral(terms).trader;
   const venuePair = scenario ? scenarioIdentity(terms.id) : null;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
   const exitKind = position.close ? "close" : position.refund ? "refund" : phase === "active" ? "close" : phase === "refundable" ? "refund" : null;
-  const status = state !== "open" ? positionStatusLabels[state] : position.close ? "Close pending" : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
+  const confirmedReason = state === "refunded" ? closeReasons.refund
+    : settlement?.trigger ? settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"
+      : settlement?.thesisExit ? closeReasons.thesis : settlement?.scenarioResult ? closeReasons.resolution
+        : costs ? closeReasons[costs.reason] : undefined;
+  const status = state !== "open" ? confirmedReason ?? positionStatusLabels[state] : position.close ? "Close pending" : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
     : phase === "settling" ? "Awaiting settlement" : phase === "active" ? "Open" : "Open · last known";
   const isLive = state === "open" && phase === "active" && reference?.kind === "live";
   const pnl = isLive ? positionPriceResult(terms, Math.round(reference.price * 10_000)).pnl : null;
@@ -179,7 +190,9 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
               {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>}
         </div>
       </>}
-      {state === "settled" && settlement && <div><dt>{settlement.scenarioResult ? "Final payout mark" : scenario || settlement.trigger || settlement.thesisExit ? "Closing mark" : "Settlement mark"}</dt><dd>{cents(settlement.mark / 10_000)}</dd></div>}
+      {state === "settled" && settlement && <div><dt>{settlement.scenarioResult ? "Final payout mark"
+        : scenario || settlement.trigger || settlement.thesisExit || (costs && costs.reason !== "term") ? "Closing mark" : "Settlement mark"}</dt>
+        <dd>{cents(settlement.mark / 10_000)}</dd></div>}
       {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
         <dd>{formatSol(settlement.traderPayout)} <small>test SOL</small></dd></div>}
     </dl>

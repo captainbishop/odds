@@ -15,7 +15,7 @@ import { positionReference } from "../lib/review";
 import { broadcastTransfer, walletNetwork } from "../lib/wallet-chain";
 import { readLocalPositions, reserveLocalPosition } from "../lib/wallet-store";
 import type { LocalPosition as LocalPositionRecord } from "../lib/wallet-store";
-import { cents } from "./display";
+import { cents, clock } from "./display";
 import { PositionReceipt, testSol as sol, usePositionReceipts } from "./position-receipt";
 import { PositionReviewDialog } from "./position-review-dialog";
 import { useOddsWallet } from "./use-odds-wallet";
@@ -133,6 +133,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
       <dl className="ticket perp-breakdown" aria-label="Test position quote">
         <div><dt>Direction</dt><dd>{active.terms.side === "up" ? "Long" : "Short"} · {active.terms.outcome}</dd></div>
         <div><dt>Entry</dt><dd>{cents(active.terms.entry / 10_000)}</dd></div>
+        <div><dt>Auto-settlement</dt><dd>{scenario ? "After both outcomes are final" : clock(active.terms.expires * 1_000)}</dd></div>
         {!scenario && <div><dt>Isolated leverage</dt><dd>{active.terms.leverage ?? 2}×</dd></div>}
         {entryLimit !== undefined && <div><dt>{side === "down" ? "Minimum entry" : "Maximum entry"}</dt><dd>{cents(entryLimit / 10_000)}</dd></div>}
         <div><dt>Margin + close fee</dt><dd>{sol(amounts.trader)}</dd></div>
@@ -149,7 +150,6 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
           <div><dt>Vault rent held after close</dt><dd>{sol(BigInt(active.rent))}</dd></div>
           {active.thesisExit && <div><dt>Thesis authorization rent</dt><dd>{sol(BigInt(active.thesisExit.rent))}</dd></div>}
           <div><dt>Network fee</dt><dd>{sol(BigInt(active.networkFee))}</dd></div>
-          <div><dt>Settlement</dt><dd>{scenario ? "After both outcomes are final" : Math.floor(active.termSeconds / 60) + "m " + (active.termSeconds % 60) + "s"}</dd></div>
         </dl>
       </details>
       {detail.scenario && <TestScenarioThesis window={detail.scenario}/>}

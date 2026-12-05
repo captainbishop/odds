@@ -171,6 +171,8 @@ test("a closed resting fill uses the net wallet cash flow and excludes the oracl
   });
   const position = { terms, vault, genesis: DEVNET_GENESIS, signature: fill, limitPlacementSignature: placement,
     state: "settled", settlement: { mark: 6500, traderPayout: 45_000n } };
-  assert.deepEqual(await readPositionCosts(position), { networkFees: 15_000n, rent: 2_000_000n, exit: close });
+  assert.deepEqual(await readPositionCosts(position), { networkFees: 15_000n, rent: 2_000_000n, exit: close, reason: "manual" });
+  rows[close] = makeRow(close, oracle, 10_000, 45_000, Uint8Array.of(1), [trader, maker, protector, oracle, vault]);
+  assert.deepEqual(await readPositionCosts(position), { networkFees: 5_000n, rent: 2_000_000n, exit: close, reason: "term" });
   assert.equal(await readPositionCosts({ ...position, limitPlacementSignature: close }), null);
 });

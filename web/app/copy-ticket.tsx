@@ -10,7 +10,7 @@ import { openingCollateral, positionProtection } from "../lib/position-protocol"
 import type { PositionQuote } from "../lib/position-protocol";
 import { broadcastTransfer, parseSol, walletNetwork } from "../lib/wallet-chain";
 import { reserveLocalPosition } from "../lib/wallet-store";
-import { cents } from "./display";
+import { cents, clock } from "./display";
 import { testSol } from "./position-receipt";
 import { useOddsWallet } from "./use-odds-wallet";
 import { useClock } from "./use-odds";
@@ -137,6 +137,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
           </form> : costs && protection && <>
             <dl className="ticket perp-breakdown">
               <div><dt>Your average entry</dt><dd>{cents(review.terms.entry / 10_000)}</dd></div>
+              <div><dt>Auto-settlement</dt><dd>{clock(review.terms.expires * 1_000)}</dd></div>
               <div><dt>Your isolated leverage</dt><dd>2×</dd></div>
               <div><dt>Worst reference fill</dt><dd>{cents(review.worstFill! / 10_000)}</dd></div>
               <div><dt>Protection starts at</dt><dd>{review.terms.side === "up" ? "≤ " : "≥ "}{cents(protection.firstCoveredMark / 10_000)}</dd></div>
