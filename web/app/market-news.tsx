@@ -4,23 +4,15 @@ import { Radio } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import type { MarketHeadlines } from "../lib/market-headlines";
-import type { Feed, Market, Story } from "../lib/types";
+import type { Market, Story } from "../lib/types";
 import { clock, relativeTime } from "./display";
 import { useRemote } from "./use-odds";
 import "./market-news.css";
 
-export function MarketNews({ market, openStory, includeRecent = false }: { market: Market; openStory?: (story: Story) => void; includeRecent?: boolean }) {
-  const heading = useId();
+export function MarketNews({ market, openStory }: { market: Market; openStory?: (story: Story) => void }) {
   const [visible, setVisible] = useState(true);
   const query = new URLSearchParams({ venue: market.venue, id: market.id });
   const request = useRemote<MarketHeadlines>(visible ? "/api/market-news?" + query : null, 45_000);
-  const relevant = request.value?.stories ?? [];
-  const recent = useRemote<Feed>(visible && includeRecent && !request.loading && relevant.length < 3 ? "/api/feed?section=headlines" : null, 45_000);
-  const seen = new Set(relevant.map(({ url }) => url));
-  const additional = recent.value?.stories.filter(({ url }) => !seen.has(url)).slice(0, 5 - relevant.length) ?? [];
-  const stories = [...relevant, ...additional];
-  const label = additional.length ? "Latest headlines" : request.value?.kind === "category" ? request.value.category + " headlines" : "Market news";
-  const count = stories.length;
 
   useEffect(() => {
     function checkVisibility() { setVisible(!document.hidden); }
@@ -29,10 +21,21 @@ export function MarketNews({ market, openStory, includeRecent = false }: { marke
     return () => document.removeEventListener("visibilitychange", checkVisibility);
   }, []);
 
+  return <HeadlineTicker stories={request.value?.stories ?? []} received={request.received} visible={visible} openStory={openStory}
+    label={request.value?.kind === "category" ? request.value.category + " headlines" : "Market news"}
+    empty={request.loading ? "Checking publisher feeds…" : request.error ? "Headlines are temporarily unavailable." : "No recent related headlines."}/>;
+}
+
+export function HeadlineTicker({ stories, received, visible, label, empty, openStory }: {
+  stories: Story[]; received: number | null; visible: boolean; label: string; empty?: string; openStory?: (story: Story) => void;
+}) {
+  const heading = useId();
+  const count = stories.length;
+
   function headline(story: Story) {
     return <>
       <span className="market-news-source">{story.source} <span aria-hidden="true">·</span> <time dateTime={story.publishedAt} title={clock(story.publishedAt)}>
-        {relativeTime(story.publishedAt, Math.max(request.received ?? 0, recent.received ?? 0) || Date.parse(story.publishedAt))}
+        {relativeTime(story.publishedAt, received ?? Date.parse(story.publishedAt))}
       </time></span>
       <span className="market-news-title">{story.title}</span>
     </>;
@@ -59,6 +62,6 @@ export function MarketNews({ market, openStory, includeRecent = false }: { marke
           {stories.map(story => headlineItem(story, true))}
         </div>}
       </div>
-    </div> : <p className="market-news-empty fine">{request.loading || (includeRecent && recent.loading) ? "Checking publisher feeds…" : request.error ? "Headlines are temporarily unavailable." : "No recent related headlines."}</p>}
+    </div> : <div className="market-news-stage">{empty && <p className="market-news-empty fine">{empty}</p>}</div>}
   </section>;
 }

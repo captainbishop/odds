@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Bitcoin, ChartNoAxesCombined, ChevronRight, CloudSun, FlaskConical, Globe2, Landmark, Pause, Play, Search, Trophy } from "lucide-react";
+import { ArrowRight, Bitcoin, ChartNoAxesCombined, CloudSun, FlaskConical, Globe2, Landmark, Search, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { referenceMark } from "../lib/review";
@@ -8,7 +8,7 @@ import type { Feed, Market, MarketCardDetails, MarketDetail } from "../lib/types
 import { marketKey } from "../lib/types";
 import { cents, compact, count } from "./display";
 import { CategoryBar } from "./category-bar";
-import { MarketNews } from "./market-news";
+import { HeadlineTicker } from "./market-news";
 import { useRemote } from "./use-odds";
 
 const icons = { Crypto: Bitcoin, Sports: Trophy, Politics: Landmark, Economics: Landmark,
@@ -95,8 +95,9 @@ function FeaturedChart({ market, visible, preview }: { market: Market; visible: 
   </figure>;
 }
 
-function FeaturedMarket({ market, card, delayed, visible, preview }: {
+function FeaturedMarket({ market, card, delayed, visible, preview, headlines }: {
   market: Market; card?: MarketCardDetails; delayed: boolean; visible: boolean; preview?: Preview;
+  headlines: { value: Feed | null; received: number | null; error: string | null };
 }) {
   const title = card?.title ?? market.title;
   return <article className="landing-featured" data-market-tone={market.category} aria-labelledby="landing-featured-title">
@@ -116,7 +117,8 @@ function FeaturedMarket({ market, card, delayed, visible, preview }: {
       </div>
       <FeaturedChart key={marketKey(market)} market={market} visible={visible} preview={preview}/>
     </div>
-    <MarketNews key={marketKey(market)} market={market} includeRecent/>
+    <HeadlineTicker stories={headlines.value?.stories.slice(0, 5) ?? []} received={headlines.received} visible={visible}
+      label="Latest headlines" empty={headlines.error ? "Headlines are temporarily unavailable." : undefined}/>
   </article>;
 }
 
@@ -139,12 +141,13 @@ export function LandingMarkets() {
   const [rotation, setRotation] = useState(0);
   const [visible, setVisible] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(true);
-  const [playing, setPlaying] = useState<boolean>();
+  const [lookAhead, setLookAhead] = useState(1);
   const [selection, setSelection] = useState<{ key: string; preview?: Preview }>();
   const hero = useRef<HTMLDivElement>(null);
   const browse = useRef<HTMLDivElement>(null);
   const activity = useRef<HTMLElement>(null);
   const { value, loading, error, received } = useRemote<Feed>(feedUrl, visible ? 45_000 : null, retry);
+  const headlines = useRemote<Feed>("/api/feed?section=headlines", visible ? 45_000 : null);
   const markets = value && received ? distinctEvents(value, received) : [];
   const names = new Set(markets.map((market) => market.category));
   const categories = ["All", ...categoryOrder.filter((name) => names.delete(name)), ...names];
@@ -158,9 +161,8 @@ export function LandingMarkets() {
   const featuredPool = terms.length ? [] : results.filter(({ volume24h }) => volume24h > 0).slice(0, 8);
   const selected = featuredPool.findIndex(market => marketKey(market) === selection?.key);
   const featured = featuredPool[Math.max(0, selected)] ?? (!terms.length ? results[0] : undefined);
-  const next = featuredPool.length > 1 ? featuredPool[(Math.max(0, selected) + 1) % featuredPool.length] : undefined;
-  const detail = useRemote<MarketDetail>(visible && next ? detailPath(next) : null, null);
-  const autoRotate = playing ?? !reducedMotion;
+  const next = featuredPool.length > 1 ? featuredPool[(Math.max(0, selected) + Math.min(lookAhead, featuredPool.length - 1)) % featuredPool.length] : undefined;
+  const detail = useRemote<MarketDetail>(visible && !reducedMotion && next ? detailPath(next) : null, 15_000);
   const otherMarkets = results.filter((market) => market !== featured);
   const activityMarkets = markets.filter((market) => market !== featured);
   const slice = (items: Market[], capacity: number, step: number) => {
@@ -175,9 +177,13 @@ export function LandingMarkets() {
   function advance() {
     if (!next) return;
     const key = marketKey(next);
-    const preview = detail.value && detail.received && marketKey(detail.value.market) === key
-      ? { value: detail.value, received: detail.received } : undefined;
-    setSelection({ key, preview });
+    if (detail.value && !detail.value.marketClosed && marketKey(detail.value.market) === key &&
+        detail.value.history.filter(point => typeof point.price === "number").length >= 2) {
+      setSelection({ key, preview: { value: detail.value, received: Date.now() } });
+      setLookAhead(1);
+    } else {
+      setLookAhead(lookAhead < featuredPool.length - 1 ? lookAhead + 1 : 1);
+    }
   }
 
   useEffect(() => {
@@ -197,10 +203,10 @@ export function LandingMarkets() {
   const rotate = useEffectEvent(() => {
     const hover = window.matchMedia("(hover: hover)").matches;
     const interacting = (element: HTMLElement | null) => element?.matches(":focus-within") || (hover && element?.matches(":hover"));
-    if (autoRotate && !interacting(hero.current)) advance();
+    if (!reducedMotion && !interacting(hero.current)) advance();
     if (!reducedMotion && rotateLists && !interacting(browse.current) && !interacting(activity.current)) setRotation(value => value + 1);
   });
-  const canRotate = Boolean(next && autoRotate) || rotateLists && !reducedMotion;
+  const canRotate = !reducedMotion && (Boolean(next) || rotateLists);
   useEffect(() => {
     if (!visible || !canRotate) return;
     const timer = window.setInterval(() => rotate(), rotationInterval);
@@ -213,11 +219,11 @@ export function LandingMarkets() {
       <div className="search landing-search" role="search">
         <Search size={18} aria-hidden="true"/>
         <input type="search" aria-label="Search markets" name="market" autoComplete="off" placeholder="Search markets"
-          value={search} onChange={(event) => { setSearch(event.currentTarget.value); setSelection(undefined); setRotation(0); }}/>
+          value={search} onChange={(event) => { setSearch(event.currentTarget.value); setSelection(undefined); setLookAhead(1); setRotation(0); }}/>
       </div>
     </div>
     <CategoryBar categories={categories} featured={primaryCategories} wideOnly={["Business", "World"]}
-      selected={category} select={(category) => { setCategory(category); setSelection(undefined); setRotation(0); }}
+      selected={category} select={(category) => { setCategory(category); setSelection(undefined); setLookAhead(1); setRotation(0); }}
       label="Market categories" moreLabel="More market categories" className="landing-category-nav"/>
     {loading ? <div className="landing-market-placeholder" role="status">Loading markets…</div> : error && !value ? <div className="landing-market-placeholder" role="status">
       <p>Market prices are temporarily unavailable.</p><button type="button" className="text-button" onClick={() => setRetry((count) => count + 1)}>Try again</button>
@@ -225,14 +231,7 @@ export function LandingMarkets() {
     {featured && <div className="landing-discover-hero">
       <div className="landing-featured-slot" ref={hero}>
         <FeaturedMarket market={featured} card={value?.marketCards?.[marketKey(featured)]} delayed={delayed(featured)}
-          visible={visible} preview={selection?.key === marketKey(featured) ? selection?.preview : undefined}/>
-        {next && <div className="landing-feature-controls" aria-label="Trending markets" role="group">
-          <button type="button" className="icon-button" title={autoRotate ? "Pause market rotation" : "Play market rotation"}
-            aria-label={autoRotate ? "Pause market rotation" : "Play market rotation"} onClick={() => setPlaying(!autoRotate)}>
-            {autoRotate ? <Pause size={16}/> : <Play size={16}/>}
-          </button>
-          <button type="button" className="icon-button" title="Next trending market" aria-label="Next trending market" onClick={advance}><ChevronRight size={18}/></button>
-        </div>}
+          visible={visible} headlines={headlines} preview={selection?.key === marketKey(featured) ? selection?.preview : undefined}/>
       </div>
       {trending.length > 0 && <aside className="landing-activity" aria-labelledby="landing-activity-title" ref={activity}>
         <header><h2 id="landing-activity-title">Market activity</h2></header>
