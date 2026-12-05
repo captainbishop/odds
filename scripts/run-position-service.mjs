@@ -93,3 +93,4 @@ start("Position API", ["node_modules/next/dist/bin/next", "start", "--hostname",
 start("Settlement worker", ["--disable-warning=ExperimentalWarning", "../scripts/settle-local-positions.mjs"]);
 start("Thesis worker", ["--disable-warning=ExperimentalWarning", "../scripts/watch-local-theses.mjs"]);
 if (restingLimitsEnabled) start("Resting limits worker", ["--disable-warning=ExperimentalWarning", "../scripts/watch-resting-limits.mjs"]);
+if (process.env.ODDS_COMMUNITY_REFUND_KEEPER === "1") start("Community refund keeper", ["../scripts/refund-community-markets.mjs"]);

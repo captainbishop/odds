@@ -20,6 +20,18 @@ Polymarket and Kalshi run order books where many traders can trade the same list
 
 The program holds the receipt rent in the market account after payout or cancellation. The market's two stakes are fully funded before a match resolves. The settlement instruction records the terminal state and disburses funds atomically. The browser signs these transactions directly against Solana. The venue-based position service remains separate. [Program source](../contracts/odds-community-market/src/lib.rs) · [Devnet program](https://explorer.solana.com/address/BQUEvcyaXFCr6WHDW2k3rNtCwUnysTmg7npEHj42C8ka?cluster=devnet)
 
+## Recover an unresolved match
+
+The market page shows the refund deadline after trading closes. If the resolver window ends with the match unresolved, `Refund both sides` shows the exact amount returned to each wallet and the network fee. Submitting the refund sends both stakes to the wallets that originally funded them.
+
+The hosted Devnet worker can also submit eligible refunds. Set `ODDS_COMMUNITY_REFUND_KEEPER=1` on the position service. The worker checks Solana time and uses the existing service fee payer to submit up to one expired refund per minute. The named resolver remains responsible for reporting outcomes during the seven-day window.
+
+To check a single market or submit its refund when eligible, run this from the repository root with the position signer and Devnet RPC configuration loaded.
+
+```sh
+node --disable-warning=ExperimentalWarning scripts/refund-community-markets.mjs --once --market MARKET_ADDRESS
+```
+
 ## Devnet proof
 
 Three wallets created, matched and settled a real Solana Devnet block-height question. The target was block height 516845123. Devnet reached height 516845147 before the cutoff. The resolver submitted Yes, the winning wallet received 0.0001 test SOL, and the market retained its receipt rent. A separate unmatched offer returned its creator's stake on cancellation. [Market account](https://explorer.solana.com/address/A8poPYa8FY7bhoxw3jojrivUQUv2GxfVLdr1z3KfAFi4?cluster=devnet) · [Create](https://explorer.solana.com/tx/5FoPCaTgogMjrw6KZfbmuK3WtdzbyUqKnXTtLdCUJymySUCtxkMCpzP7VAV7cYbj9sht3hSGuof9bPY3NpAt5JqT?cluster=devnet) · [Match](https://explorer.solana.com/tx/s7X7tAn5VFK3HysG66cerhVJjXmFmoCATC87asxvvFtDm1zGrgvkvL1CsruVA5oEmCoezSgRYyfpcK9vQvqvR5M?cluster=devnet) · [Settle](https://explorer.solana.com/tx/3DqNYMw5kw46tTycHGv75sTYaDqK9r7Gaqmo5GaTuLRgJaAjWKturo5fxTHCUDivEzvpy15uTXaSR9Y7mCjS8gkg?cluster=devnet) · [Cancel](https://explorer.solana.com/tx/3wRnN4XwCF48GLA8gXV2zkQZYu7caPoJvoLYsRB3B1sQdZj34qttZTmqwTBVw2Wuifotb8KREiwx216Ucr1jjH4f?cluster=devnet)

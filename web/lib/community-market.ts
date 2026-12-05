@@ -101,6 +101,10 @@ export async function createCommunityInstruction(creator: Address, draft: Commun
   return { market, instruction, rentSize: 138 + strings.reduce((sum, value) => sum + value.length, 0) };
 }
 
+export function communityRefundDeadline({ status, closes, taker }: CommunityMarket) {
+  return status === 1 && taker ? closes + resolutionWindow : null;
+}
+
 export function communityMarketAction(market: CommunityMarket, owner: Address, action: CommunityAction, now: number): Instruction {
   const { status, creator, resolver, taker, closes } = market;
   const accounts = [writable(market.address)];
@@ -112,9 +116,10 @@ export function communityMarketAction(market: CommunityMarket, owner: Address, a
   if (action === "cancel" && status === 0 && (owner === creator || now >= closes)) {
     return instruction([2], [owner === creator ? signer(creator) : writable(creator)]);
   }
-  if (status === 1 && taker && now >= closes) {
-    if (action === "refund" && now >= closes + resolutionWindow) return instruction([4], [writable(creator), writable(taker)]);
-    if (owner === resolver && now < closes + resolutionWindow && (action === "yes" || action === "no" || action === "void")) {
+  const refundDeadline = communityRefundDeadline(market);
+  if (refundDeadline !== null && taker && now >= closes) {
+    if (action === "refund" && now >= refundDeadline) return instruction([4], [writable(creator), writable(taker)]);
+    if (owner === resolver && now < refundDeadline && (action === "yes" || action === "no" || action === "void")) {
       return instruction([3, action === "yes" ? 2 : action === "no" ? 3 : 4],
         [signer(resolver, false), writable(creator), writable(taker)]);
     }
