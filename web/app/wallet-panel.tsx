@@ -25,14 +25,14 @@ const headings: Record<Screen, string> = { overview: "Wallet", receive: "Receive
 
 const shortAddress = (value: string) => value.slice(0, 8) + "…" + value.slice(-6);
 
-type WalletProps = { close: () => void; openAccounts: () => void };
+type WalletProps = { close: () => void; openAccounts: () => void; repairWallet?: () => Promise<void> };
 
 export function WalletPanel(props: WalletProps) {
   const { selection } = useOddsWallet();
   return <WalletDetails key={selection} {...props}/>;
 }
 
-function WalletDetails({ close, openAccounts }: WalletProps) {
+function WalletDetails({ close, openAccounts, repairWallet }: WalletProps) {
   const { read, linked, browser, usingBrowser, embedded, useBrowser, rememberBrowser } = useOddsWallet();
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef(false);
@@ -291,10 +291,19 @@ function WalletDetails({ close, openAccounts }: WalletProps) {
       {loading ? <LoadingMark label="Opening wallet" compact/> : storageFailed ? <p className="wallet-alert" role="alert">Wallet storage is unavailable in this browser.</p>
         : !signer ? <section className="wallet-create">
           <span className="wallet-symbol"><Wallet size={22}/></span>
-          <h3>Connect a Solana wallet</h3>
-          <p className="muted">Use your wallet to trade with test SOL on {walletNetwork}.</p>
-          <button type="button" className="primary-button" disabled={busy} onClick={openAccounts}>Connect wallet</button>
-          <button type="button" className="text-button" disabled={busy} onClick={makeWallet}>{busy ? "Creating…" : "Create demo wallet"}</button>
+          {repairWallet ? <>
+            <h3>Finish setting up your Solana wallet</h3>
+            <button type="button" className="primary-button" disabled={busy}
+              onClick={() => void run(repairWallet, "Your Solana wallet couldn’t be set up yet. Try again.")}>
+              {busy ? "Setting up…" : "Retry wallet setup"}
+            </button>
+            <button type="button" className="text-button" disabled={busy} onClick={openAccounts}>Connect a wallet instead</button>
+          </> : <>
+            <h3>Connect a Solana wallet</h3>
+            <p className="muted">Use your wallet to trade with test SOL on {walletNetwork}.</p>
+            <button type="button" className="primary-button" disabled={busy} onClick={openAccounts}>Connect wallet</button>
+            <button type="button" className="text-button" disabled={busy} onClick={makeWallet}>{busy ? "Creating…" : "Create demo wallet"}</button>
+          </>}
         </section>
         : screen === "overview" ? <>
           <section className="wallet-balance">

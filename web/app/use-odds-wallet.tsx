@@ -10,8 +10,8 @@ const WalletContext = createContext<{
   useBrowser: (value: boolean) => void; rememberBrowser: () => void;
 }>({ read: async () => null, browser: false, usingBrowser: false, useBrowser: () => {}, rememberBrowser: () => {} });
 
-export function OddsWalletProvider({ profile, linked, privyAppId, walletProvider, children }: {
-  profile?: string; linked?: string; privyAppId?: string; walletProvider?: "privy"; children: ReactNode;
+export function OddsWalletProvider({ profile, linked, privyAppId, walletProvider, privyWalletPending, children }: {
+  profile?: string; linked?: string; privyAppId?: string; walletProvider?: "privy"; privyWalletPending?: true; children: ReactNode;
 }) {
   const [browser, setBrowser] = useState(false);
   const [browserChoice, setBrowserChoice] = useState<string>();
@@ -40,7 +40,7 @@ export function OddsWalletProvider({ profile, linked, privyAppId, walletProvider
   }, [profile, linked]);
 
   const read = useCallback<ReadOddsWallet>(async () => {
-    if (!selected || active.current !== selected) return null;
+    if (!selected || active.current !== selected || privyWalletPending) return null;
     const wallet = embedded ? linked && privyAppId ? (await import("./privy-wallet")).emailOddsWallet(privyAppId, linked) : null
       : linked && !usingBrowser ? walletForAddress(linked) : await browserOddsWallet();
     if (!wallet || active.current !== selected) return null;
@@ -50,7 +50,7 @@ export function OddsWalletProvider({ profile, linked, privyAppId, walletProvider
       if (active.current !== selected) throw new Error("The Odds wallet changed. The transaction was not submitted.");
       return signed;
     } };
-  }, [embedded, linked, privyAppId, selected, usingBrowser]);
+  }, [embedded, linked, privyAppId, privyWalletPending, selected, usingBrowser]);
 
   return <WalletContext.Provider value={{ read, linked, selection: selected, browser, usingBrowser, embedded,
     useBrowser: (value) => setBrowserChoice(value ? linked : undefined), rememberBrowser: () => setBrowser(true) }}>{children}</WalletContext.Provider>;

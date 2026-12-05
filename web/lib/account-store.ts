@@ -308,14 +308,23 @@ export class AccountStore {
     return typeof profile?.handle === "string" && profile.handle.startsWith(pendingHandlePrefix);
   }
 
+  bindPrivyWallet(account: string, subject: string, address: string, token: string) {
+    return this.db.prepare(`UPDATE credentials SET data = ? WHERE method = 'privy' AND account = ? AND key = ?
+      AND (data IS NULL OR data = ?) AND EXISTS
+        (SELECT 1 FROM account_sessions WHERE token = ? AND account = ? AND expires > ?)`)
+      .run(address, account, subject, address, hash(token), account, Date.now()).changes > 0;
+  }
+
   state(account: string | null, token?: string): AccountState {
     const profile = account && this.db.prepare("SELECT id, handle FROM profiles WHERE id = ?").get(account) as OddsProfile | undefined;
     if (!profile) return emptyAccount;
-    if (profile.handle.startsWith(pendingHandlePrefix)) return { ...emptyAccount, onboarding: { id: profile.id } };
-    const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
     const wallet = this.sessionWallet(profile.id, token);
+    const walletSetup = !wallet && this.db.prepare("SELECT 1 FROM credentials WHERE account = ? AND method = 'privy'").get(profile.id)
+      ? { privyWalletPending: true as const } : {};
+    if (profile.handle.startsWith(pendingHandlePrefix)) return { ...emptyAccount, ...walletSetup, onboarding: { id: profile.id } };
+    const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
     return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)),
-      ...(wallet ? { wallet: wallet.address, ...(wallet.privy ? { walletProvider: "privy" as const } : {}) } : {}) };
+      ...walletSetup, ...(wallet ? { wallet: wallet.address, ...(wallet.privy ? { walletProvider: "privy" as const } : {}) } : {}) };
   }
 
   setHandle(account: string, handle: string, onboarding: boolean) {

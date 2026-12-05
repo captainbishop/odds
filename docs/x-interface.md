@@ -54,7 +54,7 @@ The window combines the earlier NO and later YES shares. The reference price sub
 
 ## Wallet
 
-Wallet opens inside the desk. Email and Google sign-in provision a Privy Solana wallet and restore it when you sign in again. You can also connect an existing wallet. Tap **+** beside the balance to request 0.05 test SOL on Devnet for an address that has yet to claim. The icon disappears once the grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
+Wallet opens inside the desk. Email and Google sign-in set up a Privy Solana wallet and reuse it on later sign-ins. If wallet setup fails, you can finish creating your profile and retry from **Wallet**. You can also connect an existing wallet. Tap **+** beside the balance to request 0.05 test SOL on Devnet for an address that has yet to claim. The icon disappears once the grant is confirmed. The browser-held demo wallet remains available for Localnet and existing demo positions.
 
 ## Portfolio
 

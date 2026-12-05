@@ -670,7 +670,14 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
 
   const gatedView = !account.profile && !discussion &&
     (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Notifications" || view === "Profile" && !user && !publisher);
-  return <OddsWalletProvider profile={profileId} linked={account.wallet} walletProvider={account.walletProvider} privyAppId={privyAppId}>
+  const repairWallet = account.privyWalletPending && privyAppId ? async () => {
+    const { preparePrivyWallet } = await import("./privy-wallet");
+    const session = await preparePrivyWallet(privyAppId);
+    if (!session.wallet) throw new Error("Your Solana wallet couldn’t be set up yet. Try again.");
+    await account.update({ action: "privy-wallet", ...session });
+  } : undefined;
+  return <OddsWalletProvider profile={profileId} linked={account.wallet} walletProvider={account.walletProvider} privyAppId={privyAppId}
+    privyWalletPending={account.privyWalletPending}>
     <div className={"shell" + (market ? " terminal-shell" : showingCatalog ? " catalog-shell" : "")}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
@@ -878,9 +885,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     </dialog>}
     {account.profile && copyDraft && <CopyTicket key={copyDraft.token} draft={copyDraft} onClose={() => setCopyDraft(null)}
       onPortfolio={() => { setCopyDraft(null); changeView("Portfolio"); }}/>}
-    {account.profile && walletOpen && <WalletPanel close={() => setWalletOpen(false)}
+    {account.profile && walletOpen && <WalletPanel close={() => setWalletOpen(false)} repairWallet={repairWallet}
       openAccounts={() => { setWalletOpen(false); changeView("Accounts"); }}/>}
-    <AccountDialog open={authOpen && !account.profile} pending={account.onboarding} onClose={closeAuth}
+    <AccountDialog open={authOpen && !account.profile} pending={account.onboarding} walletPending={account.privyWalletPending} onClose={closeAuth}
       onSignedIn={(value) => { account.accept(value); if (value.profile) closeAuth(); }} privyAppId={privyAppId}/>
     </div>
   </OddsWalletProvider>;

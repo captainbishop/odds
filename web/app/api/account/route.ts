@@ -173,22 +173,33 @@ async function handle(request: Request) {
       return cookie(response, challengeCookie, "", 0, config.secure);
     };
     const rpID = config.origin.hostname, expectedOrigin = config.origin.origin;
-    if (input.action === "privy-finish") {
-      if (current) return error("You’re already signed in to Odds.", 409);
+    if (input.action === "privy-finish" || input.action === "privy-wallet") {
+      const repair = input.action === "privy-wallet";
+      if (repair && !current) return error("Sign in to set up your Solana wallet.", 401);
+      if (!repair && current) return error("You’re already signed in to Odds.", 409);
       const verification = privyVerification();
-      if (!verification) return error("Email sign-in is unavailable.", 503);
+      if (!verification) return error("Google and email sign-in are unavailable.", 503);
       const accessToken = text(input.accessToken, 8_192);
       const subject = accessToken ? await verifyPrivyAccessToken(accessToken, verification) : null;
-      if (!subject) return error("The email session expired or could not be verified. Confirm your code again.", 401);
-      const privyWallet = input.wallet;
-      if (privyWallet !== undefined && (typeof privyWallet !== "string" || !isAddress(privyWallet) ||
-          !await privyOwnsWallet(accessToken, verification.appId, subject, privyWallet, expectedOrigin))) {
-        return error("Odds couldn’t verify this Solana wallet. Retry wallet setup.", 409);
+      if (!subject) return error("Your sign-in expired. Please sign in again.", 401);
+      const credential = store.credential("privy", subject);
+      if (repair && credential?.account !== current) return error("Use the Google or email account linked to this Odds profile.", 409);
+      const address = input.wallet;
+      let privyWallet: string | undefined;
+      if (address !== undefined || repair) {
+        if (typeof address !== "string" || !isAddress(address)) return error("Choose a valid Solana wallet.");
+        if ((!credential?.data || credential.data === address) &&
+            await privyOwnsWallet(accessToken, verification.appId, subject, address, expectedOrigin)) privyWallet = address;
+        else if (repair || input.allowPendingWallet !== true) return error("Odds couldn’t verify this Solana wallet. Try again.", 409);
+      }
+      if (current && repair) {
+        if (!privyWallet || !store.bindPrivyWallet(current, subject, privyWallet, session)) return error("Couldn’t link your Solana wallet. Try again.", 409);
+        return json(store.state(current, session));
       }
       const key = accountToken();
       const id = store.startSession("privy", subject, key, now, { current, registration: randomUUID(), replace: session, privyWallet });
       if (nonce) store.takeChallenge(nonce, now);
-      return id ? complete(id, key) : error("Email sign-in did not finish. Try again.", 409);
+      return id ? complete(id, key) : error("Sign-in did not finish. Try again.", 409);
     }
     if (input.action === "solana-start") {
       const address = input.address;

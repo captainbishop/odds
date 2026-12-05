@@ -171,13 +171,28 @@ test("email sign-in binds and restores the Solana wallet reported by Privy", asy
       { type: "wallet", chain_type: "solana", wallet_client_type: "privy", connector_type: "embedded", address: linkedAddress },
     ] } });
   });
-  const login = (address) => POST(request({ action: "privy-finish", accessToken, wallet: address }));
-  const prior = await chooseHandle(await signedIn(await login(undefined)), "wallet_reader");
+  const login = (address, options) => POST(request({ action: "privy-finish", accessToken, wallet: address, ...options }));
+  const recover = (address, cookie) => POST(request({ action: "privy-wallet", accessToken, wallet: address }, cookie));
+  const deferred = await signedIn(await login(wrong, { allowPendingWallet: true }));
+  assert.equal(deferred.privyWalletPending, true);
+  const prior = await chooseHandle(deferred, "wallet_reader");
   assert.equal(prior.wallet, undefined);
+  assert.equal(prior.privyWalletPending, true);
+  assert.equal((await recover(original)).status, 401);
+  const other = await chooseHandle(await signIn(wallet()), "other_wallet_reader");
+  assert.equal((await recover(original, other.cookie)).status, 409);
+  assert.equal((await recover(wrong, prior.cookie)).status, 409);
   assert.equal((await login(wrong)).status, 409);
   activeSubject = "did:privy:somebody-else";
   assert.equal((await login(original)).status, 409);
   activeSubject = subject;
+  const repair = await recover(original, prior.cookie);
+  assert.equal(repair.status, 200);
+  const repaired = await repair.json();
+  assert.equal(repaired.wallet, original);
+  assert.equal(repaired.walletProvider, "privy");
+  assert.equal(repaired.privyWalletPending, undefined);
+  assert.equal((await recover(original, prior.cookie)).status, 200);
   const state = await signedIn(await login(original));
   assert.deepEqual(state.profile, prior.profile);
   assert.equal(state.wallet, original);
@@ -186,6 +201,7 @@ test("email sign-in binds and restores the Solana wallet reported by Privy", asy
   assert.equal(restored.wallet, original);
   assert.equal(restored.walletProvider, "privy");
   linkedAddress = wrong;
+  assert.equal((await recover(wrong, prior.cookie)).status, 409);
   assert.equal((await login(wrong)).status, 409);
   linkedAddress = original;
   assert.equal((await signedIn(await login(original))).wallet, original);

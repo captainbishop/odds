@@ -26,6 +26,7 @@ export function LandingLogin({ initial, initialOpen, privyAppId }: {
     {account.profile ? <Link className="landing-signin" href="/?view=home">Open Odds <ArrowRight size={16} aria-hidden="true"/></Link>
       : <button type="button" className="landing-signin" onClick={() => setOpen(true)}>Log in / Sign up</button>}
     <AccountDialog heading="Log in / Sign up" open={open && !account.profile} onClose={close} privyAppId={privyAppId}
-      pending={account.onboarding} onSignedIn={(state) => { account.accept(state); if (state.profile) close(); }}/>
+      pending={account.onboarding} walletPending={account.privyWalletPending}
+      onSignedIn={(state) => { account.accept(state); if (state.profile) close(); }}/>
   </>;
 }

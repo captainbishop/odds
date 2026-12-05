@@ -1,24 +1,19 @@
 "use client";
 
 import { X } from "lucide-react";
-import dynamic from "next/dynamic";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AccountState } from "../lib/account-model";
 import { normalizeHandle, validHandle } from "../lib/account-model";
 import { AccountSignIn } from "./account-sign-in";
+import { PrivyEmail } from "./privy-email";
 import { accountRequest } from "./use-odds-account";
 import "./accounts.css";
 
-const PrivyEmail = dynamic(() => import("./privy-email").then((module) => module.PrivyEmail), {
-  ssr: false,
-  loading: () => <p className="fine" role="status">Loading sign-in…</p>,
-});
-
 type DialogProps = { onClose: () => void; onSignedIn: (state: AccountState) => void; privyAppId?: string;
-  pending?: AccountState["onboarding"]; heading?: string };
+  pending?: AccountState["onboarding"]; walletPending?: true; heading?: string };
 
-function SignInDialog({ onClose, onSignedIn, privyAppId, pending, heading = "Sign in to Odds" }: DialogProps) {
+function SignInDialog({ onClose, onSignedIn, privyAppId, pending, walletPending, heading = "Sign in to Odds" }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
@@ -41,7 +36,7 @@ function SignInDialog({ onClose, onSignedIn, privyAppId, pending, heading = "Sig
       </header>
       <h1 ref={title} tabIndex={-1} id="account-dialog-title">{pending ? "Choose your handle" : heading}</h1>
       {pending
-        ? <HandleForm key={pending.id} account={pending.id} onSave={onSignedIn} onClose={onClose} setBusy={setBusy}/>
+        ? <HandleForm key={pending.id} account={pending.id} walletPending={walletPending} onSave={onSignedIn} onClose={onClose} setBusy={setBusy}/>
         : <>
           <p className="fine">Trade, share positions and follow traders.</p>
           {privyAppId && <PrivyEmail appId={privyAppId} onSignedIn={onSignedIn} setBusy={setBusy} busy={busy}/>}
@@ -51,8 +46,8 @@ function SignInDialog({ onClose, onSignedIn, privyAppId, pending, heading = "Sig
   </dialog>;
 }
 
-function HandleForm({ account, onSave, onClose, setBusy }: {
-  account: string; onSave: DialogProps["onSignedIn"]; onClose: DialogProps["onClose"]; setBusy: (value: boolean) => void;
+function HandleForm({ account, walletPending, onSave, onClose, setBusy }: {
+  account: string; walletPending?: true; onSave: DialogProps["onSignedIn"]; onClose: DialogProps["onClose"]; setBusy: (value: boolean) => void;
 }) {
   const helpId = useId();
   const errorId = useId();
@@ -95,6 +90,7 @@ function HandleForm({ account, onSave, onClose, setBusy }: {
     </span></label>
     {error ? <p className="fine account-error" id={errorId} role="alert">{error}</p>
       : <p className="fine" id={helpId}>People can find and tag you by this name.</p>}
+    {walletPending && <p className="fine">You can finish setting up your Solana wallet later in Wallet.</p>}
     <button className="primary-button" type="submit" disabled={busy || !handle.trim()}>{busy ? "Saving…" : "Finish setup"}</button>
     <button className="text-button" type="button" disabled={busy} onClick={onClose}>Browse for now</button>
   </form>;

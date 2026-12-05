@@ -3,6 +3,7 @@
 import Privy, { LocalStorage, generateWalletIdempotencyKey, getAllUserEmbeddedSolanaWallets, getEntropyDetailsFromAccount,
   getUserEmbeddedEthereumWallet, getUserEmbeddedSolanaWallet } from "@privy-io/js-sdk-core";
 import { getTransactionEncoder, isAddress } from "@solana/kit";
+import { decodeJwt } from "jose";
 import type { OddsWallet } from "../lib/odds-wallet";
 import { verifyWalletSignature } from "../lib/odds-wallet";
 
@@ -49,17 +50,40 @@ function secureFrame(value: ReturnType<typeof getEmailClient>) {
   return value.frame;
 }
 
-export async function getOrCreateEmailWallet(value: ReturnType<typeof getEmailClient>, user: PrivyUser) {
-  const { user: active } = await value.client.user.refreshUser();
-  if (active.id !== user.id) throw new Error("The email session changed. Request a new code.");
-  const existing = getUserEmbeddedSolanaWallet(active);
+async function getOrCreateEmailWallet(value: ReturnType<typeof getEmailClient>, user: PrivyUser) {
+  const existing = getUserEmbeddedSolanaWallet(user);
   if (existing) return existing;
-  await secureFrame(value);
+  if (value.client.app.getConfig()?.embedded_wallet_config.mode !== "user-controlled-server-wallets-only") await secureFrame(value);
   const { wallet } = await value.client.embeddedWallet.createSolanaWallet({
-    ethereumAccount: getUserEmbeddedEthereumWallet(active) ?? undefined,
-    idempotencyKey: await generateWalletIdempotencyKey(active.id, "solana"),
+    ethereumAccount: getUserEmbeddedEthereumWallet(user) ?? undefined,
+    idempotencyKey: await generateWalletIdempotencyKey(user.id, "solana"),
   });
   return wallet;
+}
+
+export async function preparePrivyWallet(appId: string, signedInUser?: PrivyUser) {
+  const value = getEmailClient(appId);
+  await value.ready;
+  const token = await value.client.getAccessToken();
+  if (!token) throw new Error("Sign in with Google or email again to set up your wallet.");
+  const subject = decodeJwt(token).sub;
+  const user = signedInUser ?? (await value.client.user.refreshUser()).user;
+  if (user.id !== subject) throw new Error("Your sign-in changed. Please sign in again.");
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const wallet = await Promise.race([
+      getOrCreateEmailWallet(value, user),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8_000); }),
+    ]).catch(() => null);
+    const accessToken = await value.client.getAccessToken();
+    if (session !== value || !accessToken || decodeJwt(accessToken).sub !== subject) {
+      throw new Error("Your sign-in changed. Please sign in again.");
+    }
+    return { accessToken, wallet: wallet?.address };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function emailOddsWallet(appId: string, address: string): OddsWallet | null {
@@ -69,16 +93,16 @@ export function emailOddsWallet(appId: string, address: string): OddsWallet | nu
     const value = getEmailClient(appId);
     await value.ready;
     const { user } = await value.client.user.refreshUser().catch(() => {
-      throw new Error("Sign in again with your email to approve this transaction.");
+      throw new Error("Sign in with Google or email again to approve this transaction.");
     });
     const wallet = getAllUserEmbeddedSolanaWallets(user).find((candidate) => candidate.address === address);
-    if (!wallet || session !== value) throw new Error("This email session does not control the selected wallet.");
+    if (!wallet || session !== value) throw new Error("This sign-in does not control the selected wallet.");
     const { entropyId, entropyIdVerifier } = getEntropyDetailsFromAccount(wallet);
     await secureFrame(value);
     const provider = await value.client.embeddedWallet.getSolanaProvider(wallet, entropyId, entropyIdVerifier);
     const { signedTransaction } = await provider.request({ method: "signTransaction",
       params: { transaction: Uint8Array.from(getTransactionEncoder().encode(transaction)) } });
-    if (session !== value) throw new Error("The email session changed. Review the transaction again.");
+    if (session !== value) throw new Error("Your sign-in changed. Review the transaction again.");
     return verifyWalletSignature(address, transaction, signedTransaction);
   } };
 }

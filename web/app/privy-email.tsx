@@ -1,11 +1,9 @@
 "use client";
 
-import { decodeJwt } from "jose";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { AccountState } from "../lib/account-model";
 import { accountRequest } from "./use-odds-account";
-import { getEmailClient, getOrCreateEmailWallet } from "./privy-wallet";
 import type { PrivyUser } from "./privy-wallet";
 
 type Props = { onSignedIn: (state: AccountState) => void; setBusy: (value: boolean) => void; busy: boolean };
@@ -34,16 +32,9 @@ export function PrivyEmail({ appId, onSignedIn, setBusy, busy }: Props & { appId
   }, [setBusy]);
 
   const finish = useCallback(async (user: PrivyUser) => {
-    const value = getEmailClient(appId);
-    const wallet = await getOrCreateEmailWallet(value, user);
-    const accessToken = await value.client.getAccessToken();
-    if (!accessToken || decodeJwt(accessToken).sub !== user.id) {
-      verified.current = null;
-      setWalletSetup(false);
-      setGoogleSetup(false);
-      throw new Error("The sign-in session changed.");
-    }
-    const state = await accountRequest({ action: "privy-finish", accessToken, wallet: wallet.address });
+    const { preparePrivyWallet } = await import("./privy-wallet");
+    const walletSession = await preparePrivyWallet(appId, user);
+    const state = await accountRequest({ action: "privy-finish", ...walletSession, allowPendingWallet: true }, AbortSignal.timeout(18_000));
     if (!state.profile && !state.onboarding) throw new Error("Odds could not open your profile.");
     onSignedIn(state);
   }, [appId, onSignedIn]);
@@ -62,13 +53,14 @@ export function PrivyEmail({ appId, onSignedIn, setBusy, busy }: Props & { appId
       return;
     }
     run(async () => {
+      const { getEmailClient } = await import("./privy-wallet");
       const { client, ready } = getEmailClient(appId);
       await ready;
       const { user } = await client.auth.oauth.loginWithCode(code, state, "google");
       verified.current = user;
       setGoogleSetup(true);
       await finish(user);
-    }, () => verified.current ? "Google verified your sign-in. Try setting up your Solana wallet again." :
+    }, () => verified.current ? "Couldn’t finish signing in to Odds. Try again." :
       "Couldn’t sign in with Google. Try again.");
   }, [appId, finish, run]);
 
@@ -77,6 +69,7 @@ export function PrivyEmail({ appId, onSignedIn, setBusy, busy }: Props & { appId
     const user = googleSetup ? verified.current : null;
     run(async () => {
       if (user) return finish(user);
+      const { getEmailClient } = await import("./privy-wallet");
       const { client, ready } = getEmailClient(appId);
       await ready;
       if (await client.getAccessToken()) await client.auth.logout();
@@ -89,13 +82,14 @@ export function PrivyEmail({ appId, onSignedIn, setBusy, busy }: Props & { appId
         throw new Error("Invalid Google sign-in URL.");
       }
       window.location.assign(destination.href);
-    }, () => user ? "Couldn’t finish setting up your Solana wallet. Try again." : "Couldn’t open Google sign-in. Try again.");
+    }, () => user ? "Couldn’t finish signing in to Odds. Try again." : "Couldn’t open Google sign-in. Try again.");
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     run(async () => {
+      const { getEmailClient } = await import("./privy-wallet");
       const { client, ready } = getEmailClient(appId);
       await ready;
       if (!codeSent) {
@@ -108,28 +102,28 @@ export function PrivyEmail({ appId, onSignedIn, setBusy, busy }: Props & { appId
         setWalletSetup(true);
         await finish(user);
       }
-    }, () => verified.current ? "Your email was verified. Try setting up your Solana wallet again." :
+    }, () => verified.current ? "Couldn’t finish signing in to Odds. Try again." :
       codeSent ? "Couldn’t verify that email code. Try again or request a new one." :
       "Couldn’t send the email code. Check your address and try again.");
   }
 
   return <form className="account-email" onSubmit={submit}>
     {googleSetup ? <button className="primary-button" type="button" disabled={busy} onClick={google}>
-      {pending ? "Setting up wallet…" : "Retry wallet setup"}
+      {pending ? "Signing in…" : "Finish Google sign-in"}
     </button> : codeSent ? <>
       <p className="fine" role="status">Enter the code sent to {email.trim()}.</p>
       <label>Email code<input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
         value={code} onChange={(event) => setCode(event.currentTarget.value)} required/></label>
-      <button className="primary-button" type="submit" disabled={busy}>{walletSetup ? (pending ? "Setting up wallet…" : "Retry wallet setup") :
+      <button className="primary-button" type="submit" disabled={busy}>{walletSetup ? (pending ? "Signing in…" : "Finish sign-in") :
         pending ? "Checking…" : "Verify code"}</button>
       <button className="text-button" type="button" disabled={busy} onClick={() => {
         verified.current = null; setWalletSetup(false); setCodeSent(false); setCode(""); setError("");
       }}>Change email or resend code</button>
     </> : <>
+      <button className="account-method" type="button" disabled={busy} onClick={google}>Continue with Google</button>
       <label>Email address<input type="email" autoComplete="email" placeholder="you@example.com" maxLength={254}
         value={email} onChange={(event) => setEmail(event.currentTarget.value)} required/></label>
       <button className="primary-button" type="submit" disabled={busy}>{pending ? "Sending…" : "Continue with email"}</button>
-      <button className="secondary-button" type="button" disabled={busy} onClick={google}>Continue with Google</button>
     </>}
     {error && <p className="fine account-error" role="alert">{error}</p>}
   </form>;
