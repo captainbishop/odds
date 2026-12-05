@@ -13,6 +13,7 @@ import { KalshiKeyImport, PolymarketWalletConnect } from "./venue-account-connec
 import { tradeAccountKey, tradeAccountLabel, useVenueAccount } from "./use-venue-account";
 import type { TradeAccount } from "./use-venue-account";
 import { confirmTradeAccount, VenueOrderFacts, VenueOrderPanel } from "./venue-order-panel";
+import { VenueComparisonTicket } from "./venue-comparison-ticket";
 
 const currency = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
@@ -21,11 +22,20 @@ export function VenueTicket({ detail, direction }: {
   detail: MarketDetail; direction: PositionDraft["side"];
 }) {
   const account = useVenueAccount(detail.market.venue);
-  if (!account || account.venue === "Kalshi" && !account.account.canTrade) return <div className="perp-ticket">
-    <div className="perp-heading"><h2>{detail.market.venue} order</h2></div>
-    {detail.market.venue === "Polymarket" ? <PolymarketWalletConnect/> : <KalshiKeyImport trading/>}
-  </div>;
-  return <ConnectedTicket key={tradeAccountKey(account) + ":" + detail.market.id} detail={detail} account={account} direction={direction}/>;
+  const [compare, setCompare] = useState(false);
+  const sourceOutcome = detail.market.outcome.toLowerCase() === "no" ? "no" : "yes";
+  const outcome = direction === "down" ? (sourceOutcome === "yes" ? "no" : "yes") : sourceOutcome;
+  return <>
+    <div className="perp-sizes venue-ticket-switch" role="group" aria-label="Venue order type">
+      <button type="button" aria-pressed={!compare} onClick={() => setCompare(false)}>{detail.market.venue} limit</button>
+      <button type="button" aria-pressed={compare} onClick={() => setCompare(true)}>Compare venues</button>
+    </div>
+    {compare ? <VenueComparisonTicket key={detail.market.venue + ":" + detail.market.id} market={detail.market} initialOutcome={outcome}/>
+      : !account || account.venue === "Kalshi" && !account.account.canTrade ? <div className="perp-ticket">
+        <div className="perp-heading"><h2>{detail.market.venue} order</h2></div>
+        {detail.market.venue === "Polymarket" ? <PolymarketWalletConnect/> : <KalshiKeyImport trading/>}
+      </div> : <ConnectedTicket key={tradeAccountKey(account) + ":" + detail.market.id} detail={detail} account={account} direction={direction}/>}
+  </>;
 }
 
 function ConnectedTicket({ detail, direction, account }: {

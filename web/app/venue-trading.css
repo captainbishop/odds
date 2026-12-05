@@ -8,3 +8,8 @@
 .venue-order-row .fine { margin: 0; }
 .venue-order-id { overflow-wrap: anywhere; }
 .venue-order-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+.venue-comparison form { display: grid; gap: 8px; }
+.venue-comparison details summary { cursor: pointer; font-size: 13px; }
+.venue-comparison .venue-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
+.venue-quote-heading { display: flex; justify-content: space-between; gap: 8px; }

@@ -64,8 +64,12 @@ export async function placeKalshiOrder(account: KalshiKeyConnection, detail: Mar
   if (!venueOrderId("Kalshi", result.order_id) || result.client_order_id !== clientId || filled === null || remaining === null) {
     throw new VenueOrderError("Kalshi did not confirm this order. Check orders and fills before placing another.", true);
   }
+  const immediate = input.action === "sell" || input.timeInForce === "fill_or_kill";
+  if (input.timeInForce === "fill_or_kill" && filled !== 0 && filled !== input.contracts) {
+    throw new VenueOrderError("Check Kalshi orders and fills. The venue returned an unexpected fill quantity.", true);
+  }
   return { id: result.order_id, marketId: ticker, outcome: input.outcome, action: input.action, price: input.price / 10_000,
-    filled, remaining, status: input.action === "sell" ? (filled === input.contracts ? "Filled" : "Canceled")
+    filled, remaining, status: immediate ? (filled === input.contracts ? "Filled" : "Canceled")
       : remaining > 0 ? "Open" : filled === input.contracts ? "Filled" : "Accepted" };
 }
 

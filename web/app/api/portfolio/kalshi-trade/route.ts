@@ -55,6 +55,7 @@ export async function POST(request: Request) {
     if (ticker) query.set("ticker", ticker);
     if (cursor) query.set("cursor", cursor);
   } else if (operation === "place" && kalshiTicker(ticker) && venueOrderInput(input)
+      && (input.timeInForce !== "fill_or_kill" || network === "live")
       && typeof clientId === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(clientId)
       && typeof title === "string" && typeof rulesVersion === "string" && /^[a-f0-9]{64}$/.test(rulesVersion)) {
     path = kalshiOrderPath;

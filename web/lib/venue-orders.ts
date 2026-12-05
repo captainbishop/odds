@@ -1,6 +1,6 @@
 import type { Venue } from "./types.ts";
 
-export type VenueOrderInput = { action: "buy" | "sell"; outcome: "yes" | "no"; contracts: number; price: number };
+export type VenueOrderInput = { action: "buy" | "sell"; outcome: "yes" | "no"; contracts: number; price: number; timeInForce?: "fill_or_kill" };
 export type VenueOrder = {
   id: string;
   marketId: string;
@@ -37,6 +37,7 @@ export function limitUnits(value: string) {
 export function venueOrderInput(value: unknown): value is VenueOrderInput {
   const input = value as Partial<VenueOrderInput> | null;
   return !!input && (input.action === "buy" || input.action === "sell") && (input.outcome === "yes" || input.outcome === "no")
+    && (input.timeInForce === undefined || input.timeInForce === "fill_or_kill" && input.action === "buy")
     && Number.isSafeInteger(input.contracts) && input.contracts! > 0 && input.contracts! <= 100_000
     && Number.isSafeInteger(input.price) && input.price! > 0 && input.price! < 10_000;
 }
@@ -45,7 +46,7 @@ export function kalshiOrderBody(ticker: string, clientId: string, input: VenueOr
   const bid = (input.action === "buy") === (input.outcome === "yes");
   const yesPrice = input.outcome === "yes" ? input.price : 10_000 - input.price;
   return { ticker, client_order_id: clientId, side: bid ? "bid" : "ask", count: input.contracts.toFixed(2),
-    price: (yesPrice / 10_000).toFixed(4), time_in_force: input.action === "sell" ? "immediate_or_cancel" : "good_till_canceled",
+    price: (yesPrice / 10_000).toFixed(4), time_in_force: input.timeInForce ?? (input.action === "sell" ? "immediate_or_cancel" : "good_till_canceled"),
     self_trade_prevention_type: "taker_at_cross",
     cancel_order_on_pause: true, ...(input.action === "sell" && { reduce_only: true }) };
 }

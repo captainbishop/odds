@@ -54,3 +54,70 @@ test("Kalshi trade forwards a scoped signed request only for the reviewed market
   assert.equal(orders[1].url.searchParams.get("market_ticker"), "KXTEST");
   assert.equal(orders[1].url.pathname, "/trade-api/v2/portfolio/events/orders/c03c1c7a-f4ef-4f0d-8b9a-9e53c61f1a0d");
 });
+
+test("a routed Kalshi buy can only use fill-or-kill on the live venue", async (context) => {
+  const orders = [];
+  context.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(input);
+    assert.equal(url.hostname, "external-api.kalshi.com");
+    if (url.pathname.endsWith("/markets/KXTEST")) {
+      return Response.json({ market: {ticker:"KXTEST",title:"Example",status:"active",rules_primary:"Reviewed rules",
+        price_ranges:[{start:"0.01",end:"0.99",step:"0.01"}]} });
+    }
+    orders.push(JSON.parse(init.body));
+    return Response.json({ order_id:"c03c1c7a-f4ef-4f0d-8b9a-9e53c61f1a0d" });
+  });
+  const request = (value) => new Request("http://localhost/api/portfolio/kalshi-trade", {
+    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(value),
+  });
+  const body = {
+    operation:"place", network:"live", ticker:"KXTEST", id:"qa-key-fixture",
+    timestamp:Date.now().toString(), signature:"a".repeat(86) + "==",
+    clientId:"d03c1c7a-f4ef-4f0d-8b9a-9e53c61f1a0d", title:"Example",
+    rulesVersion:createHash("sha256").update("Reviewed rules").digest("hex"),
+    input:{action:"buy",outcome:"no",contracts:7,price:3800,timeInForce:"fill_or_kill"},
+  };
+  assert.equal((await POST(request({...body,network:"demo"}))).status, 400);
+  assert.equal((await POST(request({...body,input:{...body.input,action:"sell"}}))).status, 400);
+  assert.equal(orders.length, 0);
+  assert.equal((await POST(request(body))).status, 200);
+  assert.equal(orders[0].time_in_force, "fill_or_kill");
+  assert.equal(orders[0].price, "0.6200");
+  assert.equal(orders[0].count, "7.00");
+});
+
+test("a routed Polymarket order cannot post after confirmation if the updated route is unavailable", async (context) => {
+  const { placePolyOrder } = await import("../web/lib/polymarket-trade.ts");
+  const id = "0x" + "2".repeat(64);
+  const orderId = "0x" + "3".repeat(64);
+  const address = "0x" + "4".repeat(40);
+  const actions = [];
+  context.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(new URL(url).pathname, "/api/geoblock");
+    return Response.json({ blocked: false });
+  });
+  const account = { address, assertActive: async () => {}, client: {
+    getBalanceAllowance: async () => ({ balance:"25000000" }),
+    getOrderBook: async () => ({ market:id, asset_id:"123", tick_size:"0.01", min_order_size:"5" }),
+    createOrder: async () => {
+      actions.push("sign");
+      return { maker:address, tokenId:"123", side:"BUY", makerAmount:"4100000", takerAmount:"10000000" };
+    },
+    postOrder: async (_signed, orderType) => {
+      actions.push(orderType);
+      return { success:true, orderID:orderId, status:"matched" };
+    },
+    getOrder: async () => null,
+  } };
+  const detail = { market:{ id }, venueOutcomes:{ yes:{ token:"123" } } };
+  const input = { action:"buy", outcome:"yes", contracts:10, price:4100, timeInForce:"fill_or_kill" };
+  await assert.rejects(placePolyOrder(account, detail, input, async () => {
+    actions.push("verify");
+    throw new Error("Route changed");
+  }), /Route changed/);
+  assert.deepEqual(actions, ["sign","verify"]);
+
+  actions.length = 0;
+  assert.equal((await placePolyOrder(account, detail, input, async () => { actions.push("verify"); })).status, "Matched");
+  assert.deepEqual(actions, ["sign","verify","FOK"]);
+});

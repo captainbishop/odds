@@ -122,7 +122,8 @@ export async function polyOrders(account: PolyAccount, market?: string): Promise
   }), cursor: null };
 }
 
-export async function placePolyOrder(account: PolyAccount, detail: MarketDetail, input: VenueOrderInput): Promise<VenueOrder> {
+export async function placePolyOrder(account: PolyAccount, detail: MarketDetail, input: VenueOrderInput,
+  beforePost?: () => Promise<void>): Promise<VenueOrder> {
   const asset = detail.venueOutcomes?.[input.outcome];
   if (!asset) throw new VenueOrderError("This outcome is unavailable.");
   await reviewPolyOrder(account, detail, input);
@@ -139,8 +140,12 @@ export async function placePolyOrder(account: PolyAccount, detail: MarketDetail,
       || BigInt(signed.makerAmount) !== (buy ? collateral : shares) || BigInt(signed.takerAmount) !== (buy ? shares : collateral)) {
     throw new VenueOrderError("The signed order doesn’t match the reviewed wallet and outcome.");
   }
+  if (beforePost) {
+    await beforePost();
+    await account.assertActive();
+  }
   let receipt;
-  try { receipt = await account.client.postOrder(signed, OrderType.GTC); }
+  try { receipt = await account.client.postOrder(signed, input.timeInForce === "fill_or_kill" ? OrderType.FOK : OrderType.GTC); }
   catch (failure) {
     const status = failure && typeof failure === "object" && "status" in failure ? Number(failure.status) : 0;
     if (status >= 400 && status < 500 && status !== 409 && status !== 408) {
@@ -154,6 +159,9 @@ export async function placePolyOrder(account: PolyAccount, detail: MarketDetail,
   }
   const row = await account.client.getOrder(receipt.orderID).catch(() => null);
   const order = row && row.market === detail.market.id ? polyOrder(row, account) : null;
+  if (input.timeInForce === "fill_or_kill" && (order?.status === "Open" || receipt.status === "live")) {
+    throw new VenueOrderError("Check Polymarket orders and activity. The venue returned an unexpected open order.", true);
+  }
   if (order) return order;
   return { id: receipt.orderID, marketId: detail.market.id, outcome: input.outcome, action: input.action,
     price: input.price / 10_000, filled: null, remaining: null,
