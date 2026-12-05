@@ -103,6 +103,35 @@ test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", 
   assert.equal(upstream.mock.callCount(), 6);
 });
 
+test("an ordinary question about a profitable close receives the verified reserve accounting", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  const prompt = "I have not opened a trade. What happens to my reserve if I close a position when the price has moved in my favor?";
+  const answer = "The provider gets the entire reserve back. Your price profit comes from the maker’s collateral, and fees reduce what you keep.";
+  const model = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.hostname, "api.groq.com");
+    const { messages } = JSON.parse(options.body);
+    const input = JSON.parse(messages[1].content);
+    if (input.prompt) {
+      assert.equal(input.prompt, prompt);
+      return Response.json({ choices: [{ message: { content: '{"kind":"answer"}' } }] });
+    }
+    const settlement = input.facts.find(({ text }) => /favorable price move/i.test(text) && /maker/i.test(text) && /provider/i.test(text));
+    if (!settlement) return Response.json({ error: "No verified accounting was provided" }, { status: 422 });
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ answer, factIds: [settlement.id] }) } }] });
+  });
+  const response = await ask({ mode: "private", prompt });
+  assert.equal(model.mock.callCount(), 2);
+  assert.equal(response.status, 200);
+  const reply = await response.json();
+  assert.equal(reply.answer, answer);
+  assert.equal(reply.explanationEngine, "qwen");
+  assert.deepEqual(reply.evidence.map(({ url }) => url),
+    ["https://github.com/captainbishop/odds/tree/main/contracts#readme"]);
+  assert.equal(reply.tradeIntent, undefined);
+});
+
 test("the Agent accepts only the requested market order size or budget and leverage", async (t) => {
   const key = process.env.GROQ_API_KEY;
   process.env.GROQ_API_KEY = "test-key";

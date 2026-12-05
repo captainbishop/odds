@@ -35,6 +35,8 @@ const capabilities = [
   "The Agent can prepare an order or a verified-fill copy review. The wallet holder reviews and signs any new trade separately.",
   "If a question requires live facts, a source, or an exact market and those facts have not been retrieved, ask for that context.",
 ];
+const settlementEvidence = { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" };
+const settlementFacts = protectionFacts.map(({ text }) => ({ text, evidence: settlementEvidence }));
 
 export async function POST(request: Request) {
   const deadline = Date.now() + agentRequestTimeout;
@@ -168,9 +170,9 @@ export async function POST(request: Request) {
     title: route.kind === "portfolio" ? "Check my positions" : "Check a window trade",
     points: [], evidence: [], clientAction: route.kind, routingEngine,
   }, { headers });
-  if (route.kind === "protection" && !trade) return explain({ title: "Funded protection", points: [], evidence: [
-    { label: "Odds settlement rules", url: "https://github.com/captainbishop/odds/tree/main/contracts#readme" },
-  ] }, protectionFacts.map(({ text }) => text));
+  if (route.kind === "protection" && !trade) {
+    return explain({ title: "Funded protection", points: [], evidence: [settlementEvidence] }, settlementFacts);
+  }
 
   if (route.kind === "signals" && !hasMarket && !storyUrl) {
     const focus = route.signal;
@@ -223,7 +225,7 @@ export async function POST(request: Request) {
   const reply = market ? answerOdds(prompt, market, story, Date.now(), trade, interpreted) :
     { title: story ? "About this story" : postContext ? "About this post" : "Odds Agent", points: [],
       evidence: story ? [{ label: story.source + " · Original story", url: story.url }] : [] };
-  const facts = [...reply.points];
+  const facts: AnswerFact[] = [...reply.points];
   if (story) facts.push(story.source + " reports “" + story.title + "”.", story.excerpt ?? "");
   if (route.kind === "connection" && market && story) {
     facts.push(...connectionFacts(story, { ...market.market, rule: market.rules.trim().split(/\n\s*\n/)[0] }).map(({ text }) => text));
@@ -232,8 +234,9 @@ export async function POST(request: Request) {
     facts.push("Unverified public post, attribute any claims to its author: “" + postContext.body + "”");
     reply.evidence.push(postLink);
   }
-  if (!market && !story && !postContext) facts.push(...capabilities);
-  if (route.kind === "protection" && trade) facts.push(...protectionFacts.map(({ text }) => text));
+  const productHelp = !market && !story && !postContext;
+  if (productHelp) facts.push(...capabilities);
+  if (productHelp || route.kind === "protection" || interpreted.focus === "exit" || interpreted.focus === "risk") facts.push(...settlementFacts);
   const decision = interpreted.focus === "decision" && market ? market.marketClosed ? "closed" : "hold" : undefined;
   return explain(reply, facts, decision);
 }
