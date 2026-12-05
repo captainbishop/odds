@@ -61,19 +61,39 @@ test("the entertainment feed retains publisher text and leaves missing excerpts 
   assert.equal(items[1].excerpt, undefined);
 });
 
-test("full publisher text keeps article structure and drops active content and destinations", async (t) => {
-  const url = "https://www.nasa.gov/news-release/example/";
+test("NASA stories keep article links and drop publisher navigation and related panels", async (t) => {
+  const url = "https://science.nasa.gov/blog/curiosity/";
+  const excerptUrl = "https://www.nasa.gov/news-release/excerpt/";
   t.mock.method(globalThis, "fetch", async (feed) => {
     if (feed !== "https://www.nasa.gov/news-release/feed/") return new Response(null, { status: 503 });
     return new Response(`<rss><channel><item><title>NASA example</title><link>${url}</link>
       <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate><description>Short description</description>
-      <content:encoded><![CDATA[<h2>Schedule</h2><p>Last paragraph with <a href="https://example.com/">details</a>.</p><script>ignored()</script>]]></content:encoded>
+      <content:encoded><![CDATA[<div class="hds-module wp-block-nasa-blocks-secondary-navigation"><button>Curiosity Home</button><nav>Mission menu</nav></div>
+        <div class="wp-block-nasa-blocks-article-intro"><p>2 min read</p><h1>NASA example</h1></div>
+        <h2>Details</h2><p>Last paragraph with <a href="/mission/msl-curiosity/science-updates/" target="_self" onclick="ignored()"><br><span>Visit Mission Updates<br></span><svg></svg><br></a>.</p>
+        <p><a href="https://science.nasa.gov/mission/msl-curiosity/science-instruments/">Visit the Science Instruments page</a></p>
+        <p><a href="http://example.com/">Insecure</a>, <a href="https://user@example.com/">credentials</a> and <a>missing href</a> remain visible.</p>
+        <p hidden>Hidden content</p><script>ignored()</script><form><button>Submit</button></form>
+        <h2></h2><p>&nbsp;<br></p><ul><li><br><a href="https://example.com/"><svg></svg></a></li></ul>
+        <div class="wp-block-nasa-blocks-credits-and-details"><h2>Share</h2><p>Related Terms</p></div>
+        <div class="wp-block-nasa-blocks-related-articles"><h2>Explore More</h2></div>
+        <div class="wp-block-nasa-blocks-topic-cards">Keep Exploring</div>]]></content:encoded>
+      </item><item><title>NASA excerpt</title><link>${excerptUrl}</link>
+      <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate><description>Publisher summary</description>
+      <content:encoded><![CDATA[<div class="wp-block-nasa-blocks-credits-and-details"><p>Share</p></div><p><br></p>]]></content:encoded>
       </item></channel></rss>`);
   });
-  assert.deepEqual(await readStoryText(url), [{ tag: "h3", children: ["Schedule"] },
-    { tag: "p", children: ["Last paragraph with ", "details", "."] }]);
-  const story = (await readNews()).find(({ name }) => name === "NASA").items[0];
+  const body = await readStoryText(url);
+  assert.deepEqual(body.filter((entry) => typeof entry !== "string" || entry.trim()), [{ tag: "h3", children: ["Details"] },
+    { tag: "p", children: ["Last paragraph with ", { tag: "a", href: "https://science.nasa.gov/mission/msl-curiosity/science-updates/", children: ["Visit Mission Updates"] }, "."] },
+    { tag: "p", children: [{ tag: "a", href: "https://science.nasa.gov/mission/msl-curiosity/science-instruments/", children: ["Visit the Science Instruments page"] }] },
+    { tag: "p", children: ["Insecure", ", ", "credentials", " and ", "missing href", " remain visible."] }]);
+  const [story, excerpt] = (await readNews()).find(({ name }) => name === "NASA").items;
   assert.equal(story.fullTextAvailable, true);
   assert.equal("fullText" in story, false);
+  assert.equal(excerpt.fullTextAvailable, undefined);
+  assert.equal(excerpt.excerpt, "Publisher summary");
+  assert.equal(excerpt.url, excerptUrl);
+  assert.equal(await readStoryText(excerptUrl), null);
   assert.equal(await readStoryText("https://decrypt.co/384432/"), null);
 });

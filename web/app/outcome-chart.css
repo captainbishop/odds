@@ -1,12 +1,3 @@
-.workspace-board.workspace-chart-board { display: grid; grid-template-columns: minmax(0, 1fr); }
-.workspace-chart-board:has(.market-outcomes) { grid-template-columns: minmax(0, 1fr); }
-.workspace-chart-board .market-outcomes {
-  padding: 10px 15px 14px;
-  border: 0;
-  border-top: 1px solid var(--line);
-}
-.workspace-chart-board .market-outcomes h2 { margin: 0 0 5px; }
-.workspace-chart-board .workspace-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
 .outcome-chart { margin: 0; }
 .outcome-chart-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-height: 34px; }
 .outcome-chart-heading h2 { font-size: 16px; }

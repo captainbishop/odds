@@ -30,14 +30,39 @@ const parser = new XMLParser({
 const entities = new EntityDecoder({ namedEntities: ALL_ENTITIES });
 type NewsEntry = Story & { fullText?: StoryText[] };
 const textTags = new Set("p h3 h4 h5 h6 blockquote ol ul li strong em b i s sup sub br hr table caption thead tbody tfoot tr th td".split(" "));
-const ignoredTags = new Set("script style template iframe object embed svg form video audio".split(" "));
+const ignoredTags = new Set("script style template noscript iframe object embed form button select textarea video audio nav footer".split(" "));
+const nasaPageBlocks = new Set([
+  "wp-block-nasa-blocks-secondary-navigation",
+  "wp-block-nasa-blocks-hdsnav",
+  "wp-block-nasa-blocks-article-intro",
+  "wp-block-nasa-blocks-credits-and-details",
+  "wp-block-nasa-blocks-related-articles",
+  "wp-block-nasa-blocks-topic-cards",
+]);
 
-function articleText(node: DefaultTreeAdapterTypes.ChildNode): StoryText[] {
+function hasArticleText(block: StoryText): boolean {
+  return typeof block === "string" ? Boolean(block.trim()) : block.children.some(hasArticleText);
+}
+
+function articleText(node: DefaultTreeAdapterTypes.ChildNode, articleUrl: string, depth = 0): StoryText[] {
   if ("value" in node) return [node.value];
-  if (!("tagName" in node) || ignoredTags.has(node.tagName)) return [];
-  const children = node.childNodes.flatMap(articleText);
+  if (!("tagName" in node) || node.namespaceURI !== "http://www.w3.org/1999/xhtml" || depth >= 100 || ignoredTags.has(node.tagName)) return [];
+  if (node.attrs.some(({ name, value }) => name === "hidden" ||
+    (name === "class" && value.split(/\s+/).some((token) => nasaPageBlocks.has(token))))) return [];
+  const children = node.childNodes.flatMap((child) => articleText(child, articleUrl, depth + 1));
   const tag = node.tagName === "h1" || node.tagName === "h2" ? "h3" : node.tagName;
-  return textTags.has(tag) ? [{ tag, children }] : children;
+  if (tag === "a") {
+    const first = children.findIndex(hasArticleText);
+    if (first === -1) return [];
+    let last = children.length - 1;
+    while (!hasArticleText(children[last])) last--;
+    const label = children.filter((child, index) => typeof child === "string" || child.tag !== "br" || (index > first && index < last));
+    const destination = node.attrs.find(({ name }) => name === "href")?.value.trim();
+    const href = destination && httpsLink(URL.parse(destination, articleUrl)?.href);
+    return href ? [{ tag, href, children: label }] : label;
+  }
+  if (!textTags.has(tag)) return children;
+  return tag === "br" || tag === "hr" || children.some(hasArticleText) ? [{ tag, children }] : [];
 }
 
 function publisherExcerpt(value: unknown) {
@@ -64,8 +89,8 @@ async function readNewsFeed([name, category, url]: typeof feeds[number] | typeof
           if (!link || !publishedAt || !title) return [];
           const content = item["content:encoded"];
           const body = name === "NASA" && typeof content === "string" && content.length < 150_000 && !/\bmore-link\b/i.test(content)
-            ? parseFragment(content).childNodes.flatMap(articleText) : [];
-          const fullText = body.some((entry) => typeof entry === "string" ? entry.trim() : entry.children.length) ? body : undefined;
+            ? parseFragment(content).childNodes.flatMap((node) => articleText(node, link)) : [];
+          const fullText = body.some(hasArticleText) ? body : undefined;
           return [{ url: link, publishedAt, source: name, category, title, excerpt: publisherExcerpt(item.description),
             ...(fullText ? { fullText, fullTextAvailable: true } : {}) }];
         });

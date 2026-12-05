@@ -27,7 +27,7 @@ export type Story = {
   fullTextAvailable?: true;
 };
 
-export type StoryText = string | { tag: string; children: StoryText[] };
+export type StoryText = string | { tag: string; children: StoryText[]; href?: string };
 
 export type Feed = {
   asOf?: number;

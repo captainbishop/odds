@@ -297,6 +297,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .story-source { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--link); font-weight: 650; }
 .story-text { max-width: 65ch; font-size: 17px; line-height: 1.65; overflow-wrap: anywhere; }
 .story-text :is(p, h3, h4, h5, h6, blockquote, ol, ul, table) { margin-block: 0 1em; }
+.story-text a { color: var(--link); text-decoration: underline; text-underline-offset: .15em; }
 .story-text blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--outline); }
 .story-text table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .story-text :is(th, td) { padding: 5px; border: 1px solid var(--outline); text-align: start; }

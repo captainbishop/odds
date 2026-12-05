@@ -163,7 +163,7 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
     </>}
     {chartMarket && <div className="workspace-grid">
         <div className="workspace-market">
-          <div className="workspace-board workspace-chart-board">
+          <div className="workspace-board">
             <section className="terminal-chart" aria-label="Market chart">
               {scenario && detail && market ? <>
                 <div className="section-heading"><h2>{priceLabel} price</h2></div>

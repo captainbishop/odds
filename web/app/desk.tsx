@@ -159,7 +159,9 @@ function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractio
 
 function renderStoryText(block: StoryText, key: number): ReactNode {
   if (typeof block === "string") return block;
-  return createElement(block.tag, { key }, ...block.children.map(renderStoryText));
+  const children = block.children.map(renderStoryText);
+  if (block.tag === "a") return <a key={key} href={block.href} target="_blank" rel="noreferrer">{children}</a>;
+  return createElement(block.tag, { key }, ...children);
 }
 
 function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions & {
