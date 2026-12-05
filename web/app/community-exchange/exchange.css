@@ -26,4 +26,9 @@
 .exchange-page summary { cursor: pointer; width: fit-content; }
 .exchange-page details p { margin-bottom: 5px; }
 .exchange-review { scroll-margin-top: 20px; }
+.exchange-resolver-fields legend { padding: 0; font-size: 14px; font-weight: 650; }
+.exchange-resolution .community-market-actions { margin-top: 8px; }
+.exchange-votes { display: grid; gap: 6px; padding: 0; margin: 6px 0; list-style: none; }
+.exchange-votes li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.exchange-votes li span { flex: 0 0 auto; font-weight: 650; }
 @media (max-width: 380px) { .exchange-tabs :is(a, span, button) { padding-inline: 8px; } }

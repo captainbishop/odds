@@ -6,7 +6,7 @@ import {
 import type { Address } from "@solana/kit";
 import {
   createExchangeInstruction, decodeExchangeHolding, decodeExchangeMarket, exchangeCapacity, exchangeHoldingAddress,
-  exchangeHoldingSize, exchangeMarketInstruction, exchangeOrderFill, exchangePar, exchangePoolQuote, exchangeProgram,
+  exchangeHoldingSize, exchangeMarketInstruction, exchangeOrderFill, exchangePar, exchangePoolQuote, exchangeProgram, exchangeResolutionPhase,
 } from "./exchange-market.ts";
 import type { ExchangeAction, ExchangeDraft, ExchangeHolding, ExchangeMarket } from "./exchange-market.ts";
 import { rpcOptions, verifiedGenesis, walletRpc } from "./wallet-chain.ts";
@@ -116,7 +116,8 @@ function boundAction(market: ExchangeMarket, owner: Address, action: ExchangeAct
     case "resolve":
       break;
   }
-  return { bound, deposit, receives, outcomeUnits, lpUnits, outcomes, fills };
+  const resolution = action.kind === "resolve" ? exchangeResolutionPhase(market, now) : undefined;
+  return { bound, deposit, receives, outcomeUnits, lpUnits, outcomes, fills, resolution };
 }
 
 export async function prepareExchange(owner: Address, request: ExchangeRequest) {

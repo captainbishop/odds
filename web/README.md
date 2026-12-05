@@ -77,6 +77,8 @@ Vercel forwards position and faucet requests to Railway. The trader’s wallet s
 
 After deploying limit escrow to Devnet, set `NEXT_PUBLIC_ODDS_RESTING_LIMITS=1` on Railway, then Vercel. Verify a fill against live depth and a cancellation on the public URL. The worker submits the fill and expiry refund transactions using the configured Devnet signers.
 
+Set `NEXT_PUBLIC_ODDS_DEVNET_EXCHANGE_PROGRAM` on Vercel after deploying the community exchange program. This enables creation, ordering, pool trading and outcome votes on the community exchange. Set `ODDS_COMMUNITY_REFUND_KEEPER=1` on Railway to submit eligible refunds for the original fixed-stake markets.
+
 ## Checks
 
 ```sh

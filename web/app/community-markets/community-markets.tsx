@@ -202,10 +202,12 @@ function CommunityDesk({ signedIn, signIn, initialMarket, reviewOffer }: {
     <header className="top-bar community-top">
       <a className="icon-button" href="/?view=markets" aria-label="Back to Odds markets"><ArrowLeft size={21}/></a>
       <h1>Community markets</h1>
-      <button type="button" className="text-button" disabled={busy || Boolean(pending)} onClick={() => {
-        if (!signedIn) { signIn(); return; }
-        openMarket(); setCreating(!creating);
-      }}>{creating ? "Back to markets" : "Create market"}</button>
+      {exchangeProgram && !creating
+        ? <a className="text-button" href="/community-exchange?create=1">Create market</a>
+        : <button type="button" className="text-button" disabled={busy || Boolean(pending)} onClick={() => {
+          if (!signedIn) { signIn(); return; }
+          openMarket(); setCreating(!creating);
+        }}>{creating ? "Back to markets" : "Create market"}</button>}
     </header>
     <p className="fine">{walletNetwork} · Test SOL</p>
     {error && <p role="alert" className="notice">{error}</p>}

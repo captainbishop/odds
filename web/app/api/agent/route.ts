@@ -17,7 +17,7 @@ import { isAddress } from "@solana/kit";
 import { communityMarketLink, communityMarketUrl, communitySource, communityStates } from "../../../lib/community-market.ts";
 import { readCommunityMarket } from "../../../lib/community-market-chain.ts";
 import { serverWalletRpc, verifiedServerGenesis } from "../../../lib/server-wallet-chain.ts";
-import { exchangeBookDraft, exchangeMarketLink, exchangeMarketUrl } from "../../../lib/exchange-market.ts";
+import { exchangeBookDraft, exchangeMarketLink, exchangeMarketUrl, exchangeResultLabels } from "../../../lib/exchange-market.ts";
 import { readExchangeMarket } from "../../../lib/exchange-market-chain.ts";
 import { formatSol } from "../../../lib/wallet-chain.ts";
 
@@ -127,7 +127,9 @@ export async function POST(request: Request) {
       "User-published market question: “" + market.question + "”. The rule for Yes is “" + market.rule + "”.",
       "This is a community order book on Solana Devnet. State: " + (available ? "open" :
         (["closed to trading", "Yes won", "No won", "Void"][market.result])) + ". Closes " + new Date(market.closes * 1000).toISOString() + ".",
-      "The published resolver can act after closing during a seven-day window. After that an unresolved market can be marked void.",
+      "The three designated resolver wallets can each record one final vote during the seven days after close. Two matching votes settle the market. Recorded votes: " +
+        market.votes.map(vote => exchangeResultLabels[vote]).join(", ") +
+        ". Without two matching votes by the deadline, any wallet can mark the market void. Either outcome then redeems at half the standard winning payout.",
       "The market pairs complementary bids. An immediate order must fill fully at or below the approved price. The user can also provide liquidity to the outcome pool.",
     ]);
   }

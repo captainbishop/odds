@@ -2,6 +2,10 @@
 
 [Odds Community Market](odds-community-market/) settles independent, fixed-stake binary markets in Devnet test SOL. The program records immutable terms, escrows each side's deposit, and enforces who can settle or refund the match. [Community market lifecycle and proof](../docs/community-markets.md)
 
+[Odds Exchange](odds-exchange/) supports binary outcome shares funded with Devnet test SOL. Opposing orders match by price and time when their combined price covers the payout. An open market holds up to 12 resting orders. Immediate orders fill in full or fail. A separate constant-product pool accepts liquidity from users and honors their signed minimum output or maximum input.
+
+The market creator names three resolver wallets that cannot trade in the market. After trading closes, each resolver can record one vote. Two matching votes settle the market. If seven days pass without agreement, any wallet can mark it void. A winning share pays 10,000 lamports. A void pays 5,000 lamports per share on both sides. Owners can also withdraw the remaining escrow on unmatched orders. [Market walkthrough](../docs/community-markets.md#community-exchange)
+
 [Odds Position](odds-position/) is a bounded odds-settlement program. A trader, maker, protection provider and price signer approve the same opening terms. The program escrows the trader’s margin, the maker’s maximum price loss, and the protection needed to cover the trader’s remaining maximum price loss. Every position has its own vault.
 
 The price runs from 0 to 10,000 ticks. A long at 4,000 loses 4,000 ticks if the mark jumps straight to zero. At two lamports per tick, that is 8,000 lamports. If the trader locks 3,000 with a fixed 1,000 close fee, 2,000 is available for price loss. The program requires the protection provider to lock the remaining 6,000.
@@ -27,6 +31,8 @@ With Rust and the Anza CLI installed, run from the repository root.
 ```sh
 cargo test --locked --manifest-path contracts/odds-position/Cargo.toml
 cargo build-sbf --manifest-path contracts/odds-position/Cargo.toml
+cargo test --locked --manifest-path contracts/odds-exchange/Cargo.toml
+cargo build-sbf --manifest-path contracts/odds-exchange/Cargo.toml
 ```
 
 A local validator ran the compiled program through funded closes at 0 for a long and 10,000 for a short. In both cases, the stored receipt matched the recipients’ balance changes. The same run rejected stale opening marks, insufficient fee margin, and duplicate closes.

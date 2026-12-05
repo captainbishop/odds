@@ -17,5 +17,6 @@ export default async function ExchangePage({ searchParams }: { searchParams: Pro
   for (const [key, value] of Object.entries(query)) if (typeof value === "string") params.set(key, value);
   const market = params.get("market");
   return <ExchangeDesk account={account && account !== "unavailable" ? account : emptyAccount} appId={privyAppId()}
-    enabled={Boolean(exchangeProgram)} market={market && isAddress(market) ? market : undefined} draft={readExchangeReview(params)}/>;
+    enabled={Boolean(exchangeProgram)} market={market && isAddress(market) ? market : undefined}
+    createMarket={params.get("create") === "1" && !market} draft={readExchangeReview(params)}/>;
 }

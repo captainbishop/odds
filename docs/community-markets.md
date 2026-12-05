@@ -1,6 +1,16 @@
 # Community markets on Devnet
 
-Open **Markets → Community markets → Create market**. Enter a binary question, the rule for Yes to win, an HTTPS source, a closing time and the public Solana address of a separate resolver. Pick the side you will fund and enter both stakes. Review the deposit, receipt rent and network fee before signing.
+## Community exchange
+
+Use **Markets → Community markets → Create market** to publish a binary question, a clear Yes rule, a source and a trading cutoff. Enter three Solana resolver addresses controlled by separate people or organizations. The program verifies the addresses are distinct. Traders can check who can resolve the market before signing.
+
+An outcome share pays 0.00001 test SOL if it wins. Traders can take the available price, leave a limit order on the book, or trade against the liquidity pool. The order book needs complementary Yes and No bids, while the pool needs funded liquidity. Ask Odds to prepare a trade against the available book, then review the size and price cap before signing.
+
+After close, two matching resolver votes finalize the outcome. A resolver can vote once. If none of the outcomes has two votes after seven days, anyone can mark the market void. Each Yes and No share then pays 0.000005 test SOL, which can differ from what a trader paid. Canceling an unmatched order returns its remaining deposit.
+
+## Fixed-stake markets
+
+Existing fixed-stake markets remain accessible from **Markets → Community markets**. Their signed terms specify a binary question, the rule for Yes to win, a resolution source, a closing time, one resolver and the stake on each side.
 
 A second wallet can accept the other side at the stated stake before close. For example, a 0.002 test SOL Yes stake and a 0.003 test SOL No stake fund a 0.005 test SOL payout. The matched market pays the whole pot to the winner. Market pages hold these receipts separately from the leveraged positions in Portfolio.
 

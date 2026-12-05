@@ -97,6 +97,18 @@ struct Market {
     question: String,
     rule: String,
     source: String,
+    alternate_resolvers: [[u8; 32]; 2],
+    votes: [u8; 3],
+}
+
+impl Market {
+    fn resolvers(&self) -> [[u8; 32]; 3] {
+        [
+            self.resolver,
+            self.alternate_resolvers[0],
+            self.alternate_resolvers[1],
+        ]
+    }
 }
 
 #[derive(BorshDeserialize, BorshSerialize)]
@@ -263,7 +275,6 @@ fn create_market<'a>(
     program: &Pubkey,
     account: &AccountInfo<'a>,
     actor: &AccountInfo<'a>,
-    resolver: &AccountInfo<'a>,
     system_account: &AccountInfo<'a>,
     market: &Market,
     now: i64,
@@ -274,10 +285,15 @@ fn create_market<'a>(
             && value == value.trim()
             && !value.chars().any(char::is_control)
     };
+    let [first, second, third] = market.resolvers();
     if market.closes <= now
         || market.closes > now.saturating_add(MAX_TERM)
-        || actor.key == resolver.key
-        || resolver.key == &SYSTEM_ID
+        || first == second
+        || first == third
+        || second == third
+        || [first, second, third]
+            .iter()
+            .any(|key| key == &market.creator || key == SYSTEM_ID.as_ref())
         || !text(&market.question, 8, 120)
         || !text(&market.rule, 16, 280)
         || !text(&market.source, 9, 160)
@@ -309,14 +325,25 @@ fn resolve(market: &mut Market, actor: &Pubkey, result: u8, now: i64) -> Program
     if market.result != 0 || now < market.closes || !(1..=3).contains(&result) {
         return Err(BAD_TERMS);
     }
-    if now < market.closes.saturating_add(RESOLUTION_WINDOW) {
-        if actor.to_bytes() != market.resolver {
-            return Err(ProgramError::MissingRequiredSignature);
+    if now >= market.closes.saturating_add(RESOLUTION_WINDOW) {
+        if result != 3 {
+            return Err(BAD_TERMS);
         }
-    } else if result != 3 {
+        market.result = result;
+        return Ok(());
+    }
+    let index = market
+        .resolvers()
+        .iter()
+        .position(|key| key == actor.as_ref())
+        .ok_or(ProgramError::MissingRequiredSignature)?;
+    if market.votes[index] != 0 {
         return Err(BAD_TERMS);
     }
-    market.result = result;
+    market.votes[index] = result;
+    if market.votes.iter().filter(|&&vote| vote == result).count() >= 2 {
+        market.result = result;
+    }
     Ok(())
 }
 
@@ -342,6 +369,8 @@ pub fn process_instruction(
     } = action
     {
         let resolver = next_account_info(&mut iter)?;
+        let second = next_account_info(&mut iter)?;
+        let third = next_account_info(&mut iter)?;
         let system_account = next_account_info(&mut iter)?;
         let market = Market {
             marker: MARKET_MARKER,
@@ -359,16 +388,10 @@ pub fn process_instruction(
             question,
             rule,
             source,
+            alternate_resolvers: [second.key.to_bytes(), third.key.to_bytes()],
+            votes: [0; 3],
         };
-        return create_market(
-            program,
-            account,
-            actor,
-            resolver,
-            system_account,
-            &market,
-            now,
-        );
+        return create_market(program, account, actor, system_account, &market, now);
     }
     let mut market = load_market(program, account)?;
     match action {
@@ -438,7 +461,7 @@ fn apply_holding_action<'a>(
             immediate,
         } => {
             market_open(market, now)?;
-            if balance.owner == market.resolver {
+            if market.resolvers().contains(&balance.owner) {
                 return Err(BAD_TERMS);
             }
             let paid = market.place(balance, yes, limit, units, immediate)?;
@@ -484,7 +507,7 @@ fn apply_holding_action<'a>(
         }
         Action::Add { sets, min_shares } => {
             market_open(market, now)?;
-            if balance.owner == market.resolver {
+            if market.resolvers().contains(&balance.owner) {
                 return Err(BAD_TERMS);
             }
             let cost = sets.checked_mul(PAR).ok_or(MATH)?;
@@ -498,7 +521,7 @@ fn apply_holding_action<'a>(
             min_units,
         } => {
             market_open(market, now)?;
-            if balance.owner == market.resolver {
+            if market.resolvers().contains(&balance.owner) {
                 return Err(BAD_TERMS);
             }
             let cost = sets.checked_mul(PAR).ok_or(MATH)?;
@@ -539,6 +562,8 @@ fn fixture_market() -> Market {
         question: "Will the event occur?".into(),
         rule: "Yes if the official source confirms it.".into(),
         source: "https://example.com/event".into(),
+        alternate_resolvers: [[5; 32], [6; 32]],
+        votes: [0; 3],
     }
 }
 
@@ -556,7 +581,7 @@ fn fixture_holding(owner: u8) -> Holding {
 
 #[cfg(test)]
 #[test]
-fn result_requires_resolver_during_window_and_void_after_expiry() {
+fn two_distinct_resolvers_can_settle_without_the_primary_wallet() {
     let mut market = fixture_market();
     assert_eq!(
         resolve(&mut market, &Pubkey::new_from_array([4; 32]), 1, 119),
@@ -567,21 +592,64 @@ fn result_requires_resolver_during_window_and_void_after_expiry() {
         Err(ProgramError::MissingRequiredSignature)
     );
     assert_eq!(
-        resolve(&mut market, &Pubkey::new_from_array([4; 32]), 1, 121),
+        resolve(&mut market, &Pubkey::new_from_array([5; 32]), 1, 121),
+        Ok(())
+    );
+    assert_eq!(market.result, 0);
+    assert_eq!(
+        resolve(&mut market, &Pubkey::new_from_array([5; 32]), 2, 122),
+        Err(BAD_TERMS)
+    );
+    assert_eq!(
+        resolve(&mut market, &Pubkey::new_from_array([6; 32]), 1, 123),
+        Ok(())
+    );
+    assert_eq!(market.result, 1);
+    assert_eq!(
+        resolve(&mut market, &Pubkey::new_from_array([4; 32]), 1, 124),
+        Err(BAD_TERMS)
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn disagreement_reaches_the_public_void_path_at_the_deadline() {
+    let mut expired = fixture_market();
+    assert_eq!(
+        resolve(&mut expired, &Pubkey::new_from_array([4; 32]), 1, 121),
         Ok(())
     );
     assert_eq!(
-        resolve(&mut market, &Pubkey::new_from_array([4; 32]), 2, 122),
-        Err(BAD_TERMS)
+        resolve(&mut expired, &Pubkey::new_from_array([6; 32]), 2, 122),
+        Ok(())
     );
-    let mut expired = fixture_market();
+    assert_eq!(expired.result, 0);
+    assert_eq!(
+        resolve(
+            &mut expired,
+            &Pubkey::new_from_array([7; 32]),
+            3,
+            119 + RESOLUTION_WINDOW
+        ),
+        Err(ProgramError::MissingRequiredSignature)
+    );
     assert_eq!(
         resolve(
             &mut expired,
             &Pubkey::new_from_array([5; 32]),
+            1,
+            120 + RESOLUTION_WINDOW
+        ),
+        Err(BAD_TERMS)
+    );
+    assert_eq!(
+        resolve(
+            &mut expired,
+            &Pubkey::new_from_array([7; 32]),
             3,
             120 + RESOLUTION_WINDOW
         ),
         Ok(())
     );
+    assert_eq!(expired.result, 3);
 }

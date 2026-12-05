@@ -9,7 +9,7 @@ import type { FormEvent, ReactNode } from "react";
 import type { AccountState } from "../../lib/account-model";
 import { communitySource, resolutionWindow } from "../../lib/community-market";
 import { confirmCommunity, signCommunity } from "../../lib/community-market-chain";
-import { exchangeMarketUrl, exchangeOrderFill, exchangePar, exchangePrice, exchangeQuantity } from "../../lib/exchange-market";
+import { exchangeMarketUrl, exchangeOrderFill, exchangePar, exchangePrice, exchangeQuantity, exchangeResolutionPhase, exchangeResultLabels } from "../../lib/exchange-market";
 import type { ExchangeAction, ExchangeBookOrder, ExchangeHolding, ExchangeMarket, ExchangeOrder } from "../../lib/exchange-market";
 import { prepareExchange } from "../../lib/exchange-market-chain";
 import type { ExchangeRequest } from "../../lib/exchange-market-chain";
@@ -35,29 +35,32 @@ const actionTitles = {
 } satisfies Record<ExchangeAction["kind"], string>;
 
 function status(market: ExchangeMarket, now: number) {
-  return ["", "Yes won", "No won", "Void"][market.result] || (now >= market.closes ? "Awaiting result" : "Open");
+  const phase = exchangeResolutionPhase(market, now);
+  return ["", "Yes won", "No won", "Void"][market.result] ||
+    (phase === "void" ? "Void available" : phase === "voting" ? "Voting open" : "Open");
 }
 
-export function ExchangeDesk({ account: initial, appId, enabled, market, draft }: {
-  account: AccountState; appId?: string; enabled: boolean; market?: Address; draft?: ExchangeBookOrder;
+export function ExchangeDesk({ account: initial, appId, enabled, market, createMarket, draft }: {
+  account: AccountState; appId?: string; enabled: boolean; market?: Address; createMarket: boolean; draft?: ExchangeBookOrder;
 }) {
   const account = useOddsAccount(initial);
   const [authOpen, setAuthOpen] = useState(Boolean(initial.onboarding));
   return <OddsWalletProvider profile={account.profile?.id} linked={account.wallet} walletProvider={account.walletProvider}
     privyAppId={appId} privyWalletPending={account.privyWalletPending}>
-    <MarketScreen member={Boolean(account.profile)} signIn={() => setAuthOpen(true)} enabled={enabled} selected={market} draft={draft}/>
+    <MarketScreen member={Boolean(account.profile)} signIn={() => setAuthOpen(true)} enabled={enabled} selected={market}
+      createMarket={createMarket} draft={draft}/>
     <AccountDialog open={authOpen && !account.profile} onClose={() => setAuthOpen(false)} privyAppId={appId}
       pending={account.onboarding} walletPending={account.privyWalletPending}
       onSignedIn={value => { account.accept(value); if (value.profile) setAuthOpen(false); }}/>
   </OddsWalletProvider>;
 }
 
-function MarketScreen({ member, signIn, enabled, selected, draft }: {
-  member: boolean; signIn: () => void; enabled: boolean; selected?: Address; draft?: ExchangeBookOrder;
+function MarketScreen({ member, signIn, enabled, selected, createMarket: openCreation, draft }: {
+  member: boolean; signIn: () => void; enabled: boolean; selected?: Address; createMarket: boolean; draft?: ExchangeBookOrder;
 }) {
   const { read, selection } = useOddsWallet();
   const [wallet, setWallet] = useState<Address>();
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(openCreation);
   const [preferred, setPreferred] = useState(draft);
   const [revision, refresh] = useState(0);
   const [review, setReview] = useState<Quote>();
@@ -184,9 +187,12 @@ function MarketScreen({ member, signIn, enabled, selected, draft }: {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const read = (name: string) => String(data.get(name) ?? "").trim();
-    const resolver = read("resolver");
-    if (!isAddress(resolver)) { setMessage("Enter a valid Solana address for the resolver."); return; }
-    reviewAction({ draft: { question: read("question"), rule: read("rule"), source: read("source"), resolver,
+    const first = read("resolver-1"), second = read("resolver-2"), third = read("resolver-3");
+    if (!isAddress(first) || !isAddress(second) || !isAddress(third) || new Set([first, second, third]).size !== 3) {
+      setMessage("Enter three distinct Solana resolver wallets.");
+      return;
+    }
+    reviewAction({ draft: { question: read("question"), rule: read("rule"), source: read("source"), resolvers: [first, second, third],
       closes: Math.floor(Date.parse(read("closes")) / 1_000) } });
   }
 
@@ -218,7 +224,12 @@ function MarketScreen({ member, signIn, enabled, selected, draft }: {
         <label>Question<input name="question" required minLength={8} maxLength={120}/></label>
         <label>What resolves Yes?<textarea name="rule" required minLength={16} maxLength={280} rows={3}/></label>
         <label>Resolution source<input name="source" type="url" required placeholder="https://" maxLength={160}/></label>
-        <label>Resolver wallet<input name="resolver" required autoComplete="off" spellCheck={false}/></label>
+        <fieldset className="exchange-resolver-fields">
+          <legend>Resolver wallets</legend>
+          <p className="fine">Choose three independent people who can verify the source. Each uses a separate Solana wallet. Two matching votes settle the market.</p>
+          {[1, 2, 3].map(index => <label key={index}>Resolver {index} wallet
+            <input name={"resolver-" + index} required minLength={32} maxLength={44} autoComplete="off" spellCheck={false}/></label>)}
+        </fieldset>
         <label>Closes<input type="datetime-local" name="closes" required/></label>
         <button type="submit" className="primary-button">Review market</button>
       </fieldset>
@@ -246,28 +257,51 @@ function MarketScreen({ member, signIn, enabled, selected, draft }: {
         <a className="text-button" href={"/?view=agent&exchange=" + market.address}>Ask Odds</a>
         <a className="text-button" href={communitySource(market.source) ?? "#"} target="_blank" rel="noopener noreferrer">Resolution source ↗</a>
       </div>
-      <details><summary className="text-button">Market terms</summary><p className="fine">Resolver <code>{market.resolver}</code></p>
-        <p className="fine">Each winning unit pays {sol(exchangePar)}. If the market is void, either outcome pays {sol(exchangePar / 2n)} per unit.</p>
-        <p className="fine">The designated resolver has seven days after close to record the result. After that, any wallet can mark an unresolved market void.</p>
+      <details><summary className="text-button">Payout terms</summary>
+        <p className="fine">Each winning unit pays {sol(exchangePar)}. If the market is void, either outcome redeems for {sol(exchangePar / 2n)} per unit.</p>
+        <p className="fine">Any unmatched order funds can be recovered separately.</p>
       </details>
+      <Resolution market={market} wallet={wallet} now={now} disabled={disabled || Boolean(review)} onAction={open}/>
       <OrderBook orders={market.orders}/>
       {BigInt(market.lpSupply) > 0n && <p className="fine">Pool reserves · {count(market.poolYes)} Yes · {count(market.poolNo)} No</p>}
-      {market.result === 0 && now < market.closes && wallet !== market.resolver &&
+      {market.result === 0 && now < market.closes && (!wallet || !market.resolvers.includes(wallet)) &&
         <OrderTicket key={market.address + ":" + (preferred?.units ?? "")} initial={preferred} market={market} wallet={wallet}
           disabled={disabled || Boolean(review)} onAction={open} onError={setMessage}/>}
       {wallet && owned.error && <p className="fine" role="status">Holdings could not be refreshed.</p>}
       {wallet && <Holdings market={market} wallet={wallet} holding={holding} disabled={disabled || Boolean(review)} onAction={open} now={now}/>}
-      {market.result === 0 && now >= market.closes && <div className="community-market-actions">
-        {now >= market.closes + resolutionWindow ? <button className="text-button" type="button" disabled={disabled || Boolean(review)}
-          onClick={() => open({ kind: "resolve", result: 3 })}>Mark void</button>
-          : wallet === market.resolver && ([1, 2, 3] as const).map(result => <button className="text-button" type="button" key={result}
-            disabled={disabled || Boolean(review)} onClick={() => open({ kind: "resolve", result })}>
-            {result === 1 ? "Resolve Yes" : result === 2 ? "Resolve No" : "Mark void"}</button>)}
-      </div>}
+
     </section>}
     {review && <Review quote={review} disabled={disabled} headingRef={reviewHeading} close={() => setReview(undefined)} submit={submit}/>}
     {busy && !review && <LoadingMark compact label="Preparing Solana transaction"/>}
   </main>;
+}
+
+function Resolution({ market, wallet, now, disabled, onAction }: {
+  market: ExchangeMarket; wallet?: Address; now: number; disabled: boolean; onAction: (action: ExchangeAction) => void;
+}) {
+  const phase = exchangeResolutionPhase(market, now);
+  const member = wallet ? market.resolvers.indexOf(wallet) : -1;
+  const remaining = market.votes.filter(vote => vote === 0).length;
+  const deadline = market.closes + resolutionWindow;
+  return <details className="exchange-resolution" open={now >= market.closes || undefined}>
+    <summary className="text-button">Resolution votes · {3 - remaining}/3 recorded</summary>
+    <p className="fine">Two matching votes settle the market. Each resolver can vote once after close.</p>
+    <ul className="exchange-votes">
+      {market.resolvers.map((resolver, index) => <li key={resolver}>
+        <code>{resolver}</code><span>{market.votes[index] === 0
+          ? (market.result === 0 && now < deadline ? "Pending" : "No vote") : exchangeResultLabels[market.votes[index]]}</span>
+      </li>)}
+    </ul>
+    {market.result === 0 && <p className="fine">{phase === "void"
+      ? "The voting window ended without two matching votes. Any wallet can mark the market void."
+      : <>If the votes don’t settle the market by <time dateTime={new Date(deadline * 1_000).toISOString()}>{clock(deadline * 1_000)}</time>, any wallet can mark it void.</>}</p>}
+    {phase === "voting" && member >= 0 && market.votes[member] === 0 && <div className="community-market-actions">
+      {([1, 2, 3] as const).map(result => <button className="text-button" type="button" key={result} disabled={disabled}
+        onClick={() => onAction({ kind: "resolve", result })}>Vote {exchangeResultLabels[result]}</button>)}
+    </div>}
+    {phase === "void" && <button className="text-button" type="button" disabled={disabled}
+      onClick={() => onAction({ kind: "resolve", result: 3 })}>Mark void</button>}
+  </details>;
 }
 
 function OrderBook({ orders }: { orders: ExchangeOrder[] }) {
@@ -409,11 +443,16 @@ function Review({ quote, disabled, headingRef, close, submit }: {
   if (action?.kind === "remove" && plan?.outcomes) details = <div><dt>Minimum received</dt>
     <dd>{count(plan.outcomes.yes)} Yes · {count(plan.outcomes.no)} No</dd></div>;
   if (action?.kind === "collect" && plan?.outcomeUnits) details = <div><dt>Units to collect</dt><dd>{count(plan.outcomeUnits)}</dd></div>;
-  if (action?.kind === "resolve") details = <div><dt>Result</dt><dd>{["", "Yes", "No", "Void"][action.result]}</dd></div>;
+  if (action?.kind === "resolve") details = <div><dt>{plan?.resolution === "voting" ? "Your vote" : "Result"}</dt>
+    <dd>{exchangeResultLabels[action.result]}</dd></div>;
   return <section className="community-review exchange-review" aria-label="Review transaction">
-    <h2 ref={headingRef} tabIndex={-1}>{action ? actionTitles[action.kind] : "Review market"}</h2>
+    <h2 ref={headingRef} tabIndex={-1}>{action?.kind === "resolve" && plan?.resolution === "voting" ? "Review resolution vote"
+      : action ? actionTitles[action.kind] : "Review market"}</h2>
     <p>{quote.heading}</p>
-    {quote.creation && <><p>{quote.creation.rule}</p><p className="fine">Closes {clock(quote.creation.closes * 1_000)} · Resolver <code>{quote.creation.resolver}</code></p></>}
+    {quote.creation && <><p>{quote.creation.rule}</p><p className="fine">Closes {clock(quote.creation.closes * 1_000)}</p>
+      <ul className="exchange-votes" aria-label="Resolver wallets">{quote.creation.resolvers.map(wallet => <li key={wallet}><code>{wallet}</code></li>)}</ul></>}
+    {plan?.resolution === "voting" && <p className="fine">This vote is final. If it matches a recorded vote, Solana settles the market.</p>}
+    {plan?.resolution === "void" && <p className="fine">Either outcome becomes redeemable for {sol(exchangePar / 2n)} per unit.</p>}
     {action?.kind === "claim" && plan?.receives === 0n && <p className="fine">This wallet holds losing outcomes. Redeeming clears them without a payout.</p>}
     <dl className="community-market-facts">
       {details}

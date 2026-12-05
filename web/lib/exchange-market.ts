@@ -13,20 +13,24 @@ export const exchangeCapacity = 12;
 const orderSize = 67;
 const ordersOffset = 129;
 const textOffset = ordersOffset + exchangeCapacity * orderSize;
+const resolverSuffix = 67;
 const u64Max = (1n << 64n) - 1n;
 export const exchangeHoldingSize = 96;
 
 const configured = process.env.NEXT_PUBLIC_ODDS_DEVNET_EXCHANGE_PROGRAM;
 export const exchangeProgram = configured && configured !== system && isAddress(configured) ? configured : null;
 
+export type ExchangeResult = 0 | 1 | 2 | 3;
+export const exchangeResultLabels = ["Pending", "Yes", "No", "Void"] as const;
+export type ExchangeResolvers = [Address, Address, Address];
 export type ExchangeDraft = {
-  question: string; rule: string; source: string; resolver: Address; closes: number;
+  question: string; rule: string; source: string; resolvers: ExchangeResolvers; closes: number;
 };
 export type ExchangeOrder = {
   id: string; owner: Address; yes: boolean; limit: number; remaining: string; filled: string; cash: string;
 };
 export type ExchangeMarket = ExchangeDraft & {
-  address: Address; creator: Address; nonce: string; result: 0 | 1 | 2 | 3; nextOrder: string; locked: string;
+  address: Address; creator: Address; nonce: string; result: ExchangeResult; votes: [ExchangeResult, ExchangeResult, ExchangeResult]; nextOrder: string; locked: string;
   poolYes: string; poolNo: string; lpSupply: string; orders: ExchangeOrder[];
 };
 export type ExchangeHolding = { yes: string; no: string; lp: string };
@@ -38,7 +42,7 @@ export type ExchangeAction =
   | { kind: "remove"; shares: string; minYes: string; minNo: string }
   | { kind: "buy"; yes: boolean; sets: string; minUnits: string }
   | { kind: "sell"; yes: boolean; sets: string; maxUnits: string }
-  | { kind: "resolve"; result: 1 | 2 | 3 }
+  | { kind: "resolve"; result: Exclude<ExchangeResult, 0> }
   | { kind: "claim" }
   | { kind: "merge"; units: string };
 export type ExchangeTradeDraft = Pick<ExchangeBookOrder, "yes" | "limit" | "units"> & { market: Address };
@@ -116,6 +120,16 @@ const writable = (address: Address) => ({ address, role: AccountRole.WRITABLE })
 const readonly = (address: Address) => ({ address, role: AccountRole.READONLY });
 const signer = (address: Address) => ({ address, role: AccountRole.WRITABLE_SIGNER });
 
+function validResolvers(values: ExchangeResolvers, creator: Address) {
+  return Array.isArray(values) && values.length === 3 && new Set(values).size === 3 &&
+    values.every(wallet => typeof wallet === "string" && isAddress(wallet) && wallet !== creator && wallet !== system);
+}
+
+export function exchangeResolutionPhase(market: ExchangeMarket, now: number) {
+  if (market.result !== 0 || now < market.closes) return "unavailable";
+  return now < market.closes + resolutionWindow ? "voting" : "void";
+}
+
 export async function createExchangeInstruction(program: Address, actor: Address, draft: ExchangeDraft, now: number, nonce: bigint) {
   const valid = (value: string, min: number, max: number) => {
     const size = encoder.encode(value).byteLength;
@@ -123,15 +137,15 @@ export async function createExchangeInstruction(program: Address, actor: Address
   };
   if (!valid(draft.question, 8, 120) || !valid(draft.rule, 16, 280)) throw new Error("Enter a market question and a clear Yes rule.");
   if (!valid(draft.source, 9, 160) || !communitySource(draft.source)) throw new Error("Enter a valid HTTPS resolution source.");
-  if (!isAddress(draft.resolver) || draft.resolver === actor || draft.resolver === system) throw new Error("Choose a separate Solana resolver wallet.");
+  if (!validResolvers(draft.resolvers, actor)) throw new Error("Enter three distinct Solana resolver wallets separate from your wallet.");
   if (!Number.isSafeInteger(draft.closes) || draft.closes <= now || draft.closes > now + 90 * 86_400) {
     throw new Error("Choose a close time within the next 90 days.");
   }
   const market = await exchangeMarketAddress(program, actor, nonce);
   const fields = join(...[draft.question, draft.rule, draft.source].map(sizedText));
   const instruction: Instruction = { programAddress: program, data: join(Uint8Array.of(0), fixed([nonce, BigInt(draft.closes)]), fields),
-    accounts: [writable(market), signer(actor), readonly(draft.resolver), readonly(system)] };
-  return { market, instruction, rentSize: textOffset + fields.length };
+    accounts: [writable(market), signer(actor), ...draft.resolvers.map(readonly), readonly(system)] };
+  return { market, instruction, rentSize: textOffset + fields.length + resolverSuffix };
 }
 
 const positive = (value: string) => {
@@ -143,15 +157,19 @@ const positive = (value: string) => {
 export async function exchangeMarketInstruction(program: Address, market: ExchangeMarket, actor: Address, action: ExchangeAction, now: number): Promise<Instruction> {
   const accounts = [writable(market.address), signer(actor)];
   if (action.kind === "resolve") {
-    if (market.result !== 0 || now < market.closes ||
-        (now < market.closes + resolutionWindow ? actor !== market.resolver : action.result !== 3)) {
-      throw new Error("This result cannot be recorded by this wallet now.");
+    const phase = exchangeResolutionPhase(market, now);
+    if (phase === "unavailable") throw new Error("Resolution is unavailable now.");
+    if (phase === "void" && action.result !== 3) throw new Error("The voting window ended. This market can only be marked void.");
+    if (phase === "voting") {
+      const member = market.resolvers.indexOf(actor);
+      if (member === -1) throw new Error("Only a designated resolver can vote.");
+      if (market.votes[member] !== 0) throw new Error("This wallet has already voted.");
     }
     return { programAddress: program, accounts, data: Uint8Array.of(7, action.result) };
   }
   if (["order", "add", "buy", "sell"].includes(action.kind)) {
     if (market.result !== 0 || now >= market.closes) throw new Error("Trading is closed for this market.");
-    if (actor === market.resolver && action.kind !== "sell") throw new Error("The resolver wallet cannot take a position.");
+    if (market.resolvers.includes(actor)) throw new Error("Resolver wallets cannot trade or add liquidity.");
   }
   const holding = await exchangeHoldingAddress(program, market.address, actor);
   let data: Uint8Array;
@@ -244,13 +262,14 @@ export function exchangePoolQuote(market: ExchangeMarket, action: "buy" | "sell"
 
 export async function decodeExchangeMarket(program: Address, market: Address, bytes: Uint8Array): Promise<ExchangeMarket | null> {
   try {
-    if (bytes.length < textOffset + 12 || bytes.length > textOffset + 12 + 560 || decoder.decode(bytes.subarray(0, 8)) !== "ODDSEX01") return null;
+    if (bytes.length < textOffset + 12 + resolverSuffix || bytes.length > textOffset + 12 + 560 + resolverSuffix ||
+        decoder.decode(bytes.subarray(0, 8)) !== "ODDSEX01") return null;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const u64 = (offset: number) => view.getBigUint64(offset, true);
     const key = getAddressDecoder();
     const resolver = key.decode(bytes.subarray(8, 40)), creator = key.decode(bytes.subarray(40, 72));
     const closes = Number(view.getBigInt64(72, true)), nonce = u64(80), result = bytes[88], nextOrder = u64(89);
-    if (resolver === creator || !Number.isSafeInteger(closes) || closes < 1 || result > 3 || nextOrder < 1n ||
+    if (!Number.isSafeInteger(closes) || closes < 1 || result > 3 || nextOrder < 1n ||
         market !== await exchangeMarketAddress(program, creator, nonce)) return null;
     const orders: ExchangeOrder[] = [];
     for (let index = 0; index < exchangeCapacity; index++) {
@@ -264,17 +283,22 @@ export async function decodeExchangeMarket(program: Address, market: Address, by
       orders.push({ id: id.toString(), owner: key.decode(bytes.subarray(start, start + 32)), yes: side === 1,
         limit, remaining: remaining.toString(), filled: filled.toString(), cash: cash.toString() });
     }
+    const suffixOffset = bytes.length - resolverSuffix;
     let offset = textOffset;
     const fields = [120, 280, 160].map(max => {
       const size = view.getUint32(offset, true);
       offset += 4;
-      if (size > max || offset + size > bytes.length) throw new Error("Invalid market text.");
+      if (size > max || offset + size > suffixOffset) throw new Error("Invalid market text.");
       const text = decoder.decode(bytes.subarray(offset, offset + size));
       offset += size;
       return text;
     });
-    if (offset !== bytes.length || !communitySource(fields[2])) return null;
-    return { address: market, resolver, creator, closes, nonce: nonce.toString(), result: result as ExchangeMarket["result"],
+    if (offset !== suffixOffset || !communitySource(fields[2])) return null;
+    const resolvers: ExchangeResolvers = [resolver, key.decode(bytes.subarray(offset, offset + 32)),
+      key.decode(bytes.subarray(offset + 32, offset + 64))];
+    if (!validResolvers(resolvers, creator) || bytes.subarray(offset + 64).some(vote => vote > 3)) return null;
+    const votes = [bytes[offset + 64], bytes[offset + 65], bytes[offset + 66]] as ExchangeMarket["votes"];
+    return { address: market, resolvers, votes, creator, closes, nonce: nonce.toString(), result: result as ExchangeResult,
       nextOrder: nextOrder.toString(), locked: u64(97).toString(), poolYes: u64(105).toString(),
       poolNo: u64(113).toString(), lpSupply: u64(121).toString(), orders, question: fields[0], rule: fields[1], source: fields[2] };
   } catch {

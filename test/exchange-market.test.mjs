@@ -9,17 +9,19 @@ const program = addr(1);
 process.env.NEXT_PUBLIC_ODDS_DEVNET_EXCHANGE_PROGRAM = program;
 const {
   decodeExchangeMarket, exchangeMarketAddress, exchangeOrderFill, exchangePoolQuote, exchangeMarketInstruction,
-  exchangeReviewLink, readExchangeReview, exchangeBookDraft,
+  exchangeReviewLink, readExchangeReview, exchangeBookDraft, createExchangeInstruction,
 } = await import("../web/lib/exchange-market.ts");
 
 const creator = addr(2);
 const trader = addr(3);
 const resolver = addr(9);
+const resolvers = [resolver, addr(10), addr(11)];
+const voteWindow = 7 * 86_400;
 const row = (id, owner, yes, limit, remaining, filled = "0") => ({
   id: String(id), owner, yes, limit, remaining: String(remaining), filled, cash: String(BigInt(limit) * BigInt(remaining)),
 });
 const sample = {
-  address: addr(4), creator, resolver, closes: 1_800_000_000, nonce: "43", result: 0,
+  address: addr(4), creator, resolvers, votes: [0, 0, 0], closes: 1_800_000_000, nonce: "43", result: 0,
   poolYes: "100", poolNo: "100", lpSupply: "100", locked: "1000000", nextOrder: "18",
   question: "Will the event occur?", rule: "The source must confirm the event.", source: "https://example.com/event",
   orders: [row(4, addr(5), false, 5700, 5), row(3, addr(6), false, 5700, 3),
@@ -67,7 +69,8 @@ async function encodedMarket() {
     return Buffer.concat([len, text]);
   });
   const marketAddress = await exchangeMarketAddress(program, creator, 43n);
-  const bytes = Buffer.concat([Buffer.alloc(933), ...strings]);
+  const addresses = resolvers.slice(1).map(key => Buffer.from(kit.getAddressEncoder().encode(key)));
+  const bytes = Buffer.concat([Buffer.alloc(933), ...strings, ...addresses, Buffer.from([1, 0, 2])]);
   bytes.write("ODDSEX01");
   Buffer.from(kit.getAddressEncoder().encode(resolver)).copy(bytes, 8);
   Buffer.from(kit.getAddressEncoder().encode(creator)).copy(bytes, 40);
@@ -91,10 +94,43 @@ test("decoding a market binds the account to its program, creator and nonce", as
   const market = await decodeExchangeMarket(program, marketAddress, bytes);
   assert.deepEqual(market.orders, [sample.orders[0]]);
   assert.equal(market.question, sample.question);
+  assert.deepEqual(market.resolvers, resolvers);
+  assert.deepEqual(market.votes, [1, 0, 2]);
+  assert.equal(await decodeExchangeMarket(program, marketAddress, bytes.subarray(0, -67)), null);
   assert.equal(await decodeExchangeMarket(program, sample.address, bytes), null);
 
   bytes.writeBigUInt64LE(28501n, 188);
   assert.equal(await decodeExchangeMarket(program, marketAddress, bytes), null);
+});
+
+test("creation requires three distinct non-creator wallets and includes all three as read-only accounts", async () => {
+  const { instruction, rentSize } = await createExchangeInstruction(program, creator, sample, sample.closes - 1, 43n);
+  assert.deepEqual(instruction.accounts.map(item => item.address), [
+    await exchangeMarketAddress(program, creator, 43n), creator, ...resolvers, addr(0),
+  ]);
+  assert.deepEqual(instruction.accounts.slice(2, 5).map(item => item.role), Array(3).fill(kit.AccountRole.READONLY));
+  assert.equal(rentSize, (await encodedMarket()).bytes.length);
+  for (const bad of [[resolver, resolver, resolvers[2]], [resolver, creator, resolvers[2]], [resolver, addr(0), resolvers[2]]]) {
+    await assert.rejects(createExchangeInstruction(program, creator, { ...sample, resolvers: bad }, sample.closes - 1, 43n), /three distinct/i);
+  }
+});
+
+test("only an appointed wallet can vote once before the deadline and any wallet can void afterwards", async () => {
+  const market = { ...sample, votes: [1, 0, 2] };
+  const yes = { kind: "resolve", result: 1 };
+  const voided = { kind: "resolve", result: 3 };
+  const instruction = await exchangeMarketInstruction(program, market, resolvers[1], yes, market.closes);
+  assert.deepEqual([...instruction.data], [7, 1]);
+  await assert.rejects(exchangeMarketInstruction(program, market, resolvers[0], yes, market.closes), /already voted/i);
+  await assert.rejects(exchangeMarketInstruction(program, market, trader, yes, market.closes), /resolver/i);
+  await assert.rejects(exchangeMarketInstruction(program, market, resolvers[1], yes, market.closes - 1), /unavailable/i);
+  await assert.rejects(exchangeMarketInstruction(program, market, resolvers[1], yes, market.closes + voteWindow), /only be marked void/i);
+  assert.deepEqual([...(await exchangeMarketInstruction(program, market, trader, voided, market.closes + voteWindow)).data], [7, 3]);
+  for (const resolver of resolvers) {
+    await assert.rejects(exchangeMarketInstruction(program, market, resolver,
+      { kind: "sell", yes: true, sets: "1", maxUnits: "3" }, market.closes - 1), /resolver wallets cannot trade/i);
+  }
+  await assert.rejects(exchangeMarketInstruction(program, { ...market, result: 1 }, trader, voided, market.closes + voteWindow), /unavailable/i);
 });
 
 test("an explicitly sized Agent request checks verified book liquidity and returns a draft only", async t => {
