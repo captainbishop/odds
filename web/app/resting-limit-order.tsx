@@ -58,7 +58,7 @@ export function RestingLimitReview({ detail, side, contracts, limit, onChange }:
         <div><dt>Order expires</dt><dd><time dateTime={new Date(active.terms.expires * 1_000).toISOString()}>
           {new Date(active.terms.expires * 1_000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
         </time></dd></div>
-        <div><dt>Auto-settlement</dt><dd>{active.terms.positionTerm / 60} min after fill</dd></div>
+        <div><dt>Position settlement</dt><dd>{active.terms.positionTerm === 0 ? "Venue resolution" : active.terms.positionTerm / 60 + " min after fill"}</dd></div>
         <div><dt>Max margin + close fee</dt><dd>{testSol(margin)}</dd></div>
         <div><dt>Account rent + network fee</dt><dd>{testSol(rent + fee)}</dd></div>
         <div className="perp-total"><dt>From your wallet now</dt><dd>{testSol(margin + rent + fee)}</dd></div>

@@ -14,8 +14,8 @@ export const protectionFacts: Fact[] = [
   { id: "margin", text: "At settlement, an adverse price move uses the trader’s margin first, after the closing fee." },
   { id: "coverage", text: "The funded protection deposit pays the remaining price loss up to the amount locked in the position vault." },
   { id: "payout", text: "The trader can lose their full margin and receive a zero payout. Unused protection goes back to its provider." },
-  { id: "scope", text: "This describes Odds’ fixed-term test position. Your position receipt shows whether protection was actually funded." },
-  { id: "liquidation", text: "These vaults have no price-triggered liquidation. The reserve is applied to losses when the position closes." },
+  { id: "scope", text: "The position review and receipt identify any funded reserve and whether the position settles at venue resolution or follows an older signed term." },
+  { id: "liquidation", text: "For a leveraged event position, the vault counts the reserve toward the margin required to stay open. A fresh mark can liquidate it only when combined marked equity drops below 5% of its original maximum directional price loss. Fully trader-funded 1× positions have no price liquidation." },
 ];
 
 export function connectionFacts(story: Story, market: MarketMatch): Fact[] {

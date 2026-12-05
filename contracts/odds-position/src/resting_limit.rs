@@ -1,4 +1,7 @@
-use super::{cash, fresh, require, save, transfer, Position, MAX_TERM, POSITION_LEN, SCALE, SEED};
+use super::{
+    cash, fresh, require, save, transfer, Position, MAX_TERM, PERP_EXPIRY, POSITION_LEN,
+    POSITION_OPEN, SCALE, SEED,
+};
 use borsh::{BorshDeserialize, BorshSerialize};
 use solana_program::{
     account_info::{next_account_info, AccountInfo},
@@ -61,14 +64,20 @@ impl LimitTerms {
 impl RestingLimit {
     fn position(&self, fill: LimitFill, now: i64) -> Result<Position, ProgramError> {
         let terms = &self.terms;
+        let valid_position_expiry = if terms.position_term == 0 {
+            fill.position_expires == PERP_EXPIRY
+        } else {
+            fill.position_expires != PERP_EXPIRY
+                && (now.saturating_add(MIN_POSITION_TERM)
+                    ..=now.saturating_add(i64::from(terms.position_term)))
+                    .contains(&fill.position_expires)
+        };
         require(
             now < terms.expires
                 && fill.observed > self.placed
                 && fresh(fill.observed, now)
                 && fill.quote_digest != [0; 32]
-                && (now.saturating_add(MIN_POSITION_TERM)
-                    ..=now.saturating_add(i64::from(terms.position_term)))
-                    .contains(&fill.position_expires)
+                && valid_position_expiry
                 && (1..SCALE).contains(&fill.entry)
                 && (1..SCALE).contains(&fill.worst_fill)
                 && if terms.short {
@@ -81,7 +90,7 @@ impl RestingLimit {
         let [trader, maker, protector, oracle] = self.parties;
         let [trader_margin, maker_margin, protected_margin] = terms.collateral(fill.entry)?;
         Ok(Position {
-            status: 1,
+            status: POSITION_OPEN,
             trader,
             maker,
             protector,
@@ -138,7 +147,8 @@ pub(super) fn place(
             && (1..SCALE).contains(&terms.limit)
             && (1..=MAX_SIZE).contains(&terms.lamports_per_tick)
             && terms.close_fee == CLOSE_FEE
-            && (MIN_POSITION_TERM..=MAX_TERM).contains(&i64::from(terms.position_term))
+            && (terms.position_term == 0
+                || (MIN_POSITION_TERM..=MAX_TERM).contains(&i64::from(terms.position_term)))
             && now < terms.expires
             && terms.expires <= now.saturating_add(MAX_TERM),
         ProgramError::InvalidArgument,
@@ -324,4 +334,53 @@ fn drain(trader: &AccountInfo, limit: &AccountInfo) -> ProgramResult {
     limit.resize(0)?;
     limit.assign(&SYSTEM_ID);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fill_preserves_the_position_type_the_trader_signed() {
+        let mut order = RestingLimit {
+            parties: [[1; 32], [2; 32], [3; 32], [4; 32]],
+            terms: LimitTerms {
+                nonce: 1,
+                market: [5; 32],
+                short: false,
+                limit: 4_500,
+                lamports_per_tick: 2,
+                close_fee: CLOSE_FEE,
+                expires: 130,
+                position_term: 0,
+            },
+            placed: 99,
+        };
+        let fill = |position_expires, observed| LimitFill {
+            entry: 4_000,
+            worst_fill: 4_200,
+            observed,
+            quote_digest: [6; 32],
+            position_expires,
+        };
+
+        let position = order.position(fill(0, 100), 100).unwrap();
+        assert!(position.is_perp());
+        assert!(order.position(fill(145, 100), 100).is_err());
+        assert!(order.position(fill(0, 130), 130).is_err());
+
+        order.terms.position_term = 60;
+        assert!(order.position(fill(0, 100), 100).is_err());
+        assert!(order.position(fill(144, 100), 100).is_err());
+        for expires in [145, 160] {
+            let position = order.position(fill(expires, 100), 100).unwrap();
+            assert!(!position.is_perp());
+            assert_eq!(position.expires, expires);
+        }
+        assert!(order.position(fill(161, 100), 100).is_err());
+
+        order.placed = -51;
+        assert!(order.position(fill(0, -50), -50).is_err());
+        assert_eq!(order.position(fill(-1, -50), -50).unwrap().expires, -1);
+    }
 }

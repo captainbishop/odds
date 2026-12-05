@@ -3,7 +3,7 @@ import { getBase58Encoder, getBase64Encoder } from "@solana/kit";
 import { marketRef } from "./community.ts";
 import type { CopyFill, CopyReference } from "./copy-fill.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
-import { marketDigest, openingCollateral, POSITION_SIZE, positionAddress, SYSTEM } from "./position-protocol.ts";
+import { marketDigest, openingCollateral, PERP_POSITION, POSITION_SIZE, positionAddress, positionPhase, SYSTEM } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import { PositionQuoteError } from "./position-server";
 import { verifyPositionVault } from "./position-vault.ts";
@@ -29,7 +29,7 @@ export async function readCopyFill(reference: CopyReference, config: NonNullable
   const data = getBase58Encoder().encode(instruction.data);
   const resting = data[0] === 10;
   if (resting ? data.length !== 53 || instruction.accounts.length !== 7 || instruction.accounts[6] !== SYSTEM
-    : data[0] !== 0 || data.length !== 84 || instruction.accounts.length !== 6 || instruction.accounts[5] !== SYSTEM) {
+    : (data[0] !== 0 && data[0] !== 13) || data.length !== 84 || instruction.accounts.length !== 6 || instruction.accounts[5] !== SYSTEM) {
     throw new PositionQuoteError("Only funded protection positions can be copied.");
   }
   if (!detail?.rules || detail.marketClosed || isScenarioMarket(detail.market) ||
@@ -59,7 +59,8 @@ export async function readCopyFill(reference: CopyReference, config: NonNullable
   const nonce = termsView.getBigUint64(resting ? 129 : 1, true).toString();
   if (direction > 1 || entry < 1 || entry >= 10_000 || worst < 1 || worst >= 10_000 ||
       (direction === 1 ? entry < worst : entry > worst) ||
-      contracts < 1 || contracts > 100_000 || !Number.isSafeInteger(expires) || !Number.isSafeInteger(observed) ||
+      contracts < 1 || contracts > 100_000 || !Number.isSafeInteger(expires) || expires < 0 || !Number.isSafeInteger(observed) ||
+      (!resting && ((data[0] === 13) !== (expires === PERP_POSITION))) ||
       (resting && !data.subarray(13, 45).some(Boolean))) throw new PositionQuoteError("The opening instruction couldn’t be verified.");
   const side = direction === 1 ? "down" : "up";
   const deposit = termsView.getBigUint64(resting ? 180 : 52, true);
@@ -76,7 +77,7 @@ export async function readCopyFill(reference: CopyReference, config: NonNullable
   }
   const verified = account && await verifyPositionVault(terms, account).catch(() => null);
   const clock = await rpc.getBlockTime(context.slot).send(rpcOptions());
-  if (verified?.state !== "open" || clock === null || Number(clock) >= expires) {
+  if (verified?.state !== "open" || positionPhase(expires, clock === null ? null : Number(clock)) !== "active") {
     throw new PositionQuoteError("The original position is no longer open for copying.");
   }
 

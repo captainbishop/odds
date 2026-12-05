@@ -35,11 +35,13 @@ The Rust program derives a vault from the trader and nonce. A protected position
 | Resting limit order | The trader signs a one-use entry and funds its escrow | The worker checks current rules and venue depth. The program checks price, expiry and the maker, protector and oracle signatures before opening the vault. |
 | Thesis alert | The trader saves the condition they want monitored | The watch worker checks new reporting against the thesis and market rules. Alerts include the quoted report and venue rule. |
 | Delegated thesis exit | The trader signs a revocable approval tied to a vault and thesis | The settlement worker matches the evidence and current approval. The program checks the original oracle, commitment and a fresh mark. |
-| TP/SL or timed settlement | The trader signs the trigger, or the protected term reaches maturity | The worker checks the trigger revision or maturity window and submits a fresh venue mark. |
+| TP/SL | The trader signs the trigger | The program checks the trigger revision and price crossing against a fresh venue mark. |
+| Event-position liquidation | The eligible venue mark breaches maintenance after funded reserve | The program recalculates equity using the signed deposits and mark. |
+| Event-position settlement | The venue publishes a finalized payout | The worker verifies the market, original rules and outcome. The program pays the attested final mark. |
 | Window outcome settlement | Both underlying results are final | The oracle reports the earlier NO and later YES results. Solana checks authority and calculates the bounded payout. |
-| Refund | The settlement window expires | The program returns the original deposits and retains the receipt. |
+| Timed position or refund | The original signed term or settlement window expires | A legacy vault settles at a fresh maturity mark or returns its original deposits after the settlement window. |
 
-The local SQLite registry lets the workers resume checks after restarting. Model responses are used for interpretation and evidence. Signing authority stays with the browser wallet and the configured Localnet signers. The oracle is trusted to report real venue marks and final results. [Watch worker](../scripts/watch-local-theses.mjs) · [Settlement worker](../scripts/settle-local-positions.mjs) · [Approval checks](../contracts/odds-position/src/thesis_exit.rs)
+The SQLite registry lets the workers resume checks after restarting. Model responses are used for interpretation and evidence. Signing authority stays with the browser wallet and the configured program signers. The oracle is trusted to report real venue marks and final results. [Watch worker](../scripts/watch-local-theses.mjs) · [Settlement worker](../scripts/settle-local-positions.mjs) · [Approval checks](../contracts/odds-position/src/thesis_exit.rs)
 
 ## From payout to receipt
 

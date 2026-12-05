@@ -54,6 +54,14 @@ test("resting orders wait for post-deposit, fresh, two-sided depth and unchanged
   }
 });
 
+test("an expiring resting order can create a position that stays open until resolution", () => {
+  const perp = { ...terms, positionTerm: 0 };
+  const quote = eligibleLimitQuote(perp, 970, market(), 1000, wall);
+  assert.equal(quote.positionExpires, 0);
+  assert.equal(quote.worstFill, 5200);
+  assert.equal(eligibleLimitQuote(perp, 970, market(), 1300, wall), null);
+});
+
 test("resting orders retain the signed job across restart and claim a single execution attempt", () => {
   const directory = mkdtempSync(join(tmpdir(), "odds-limits-"));
   const path = join(directory, "orders.sqlite");

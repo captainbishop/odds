@@ -17,6 +17,7 @@ export const TRIGGER_SIZE = 21n;
 export const THESIS_EXIT_SIZE = 73n;
 export const TRIGGER_OFF = SCALE + 1;
 export const QUOTE_WINDOW = 30;
+export const PERP_POSITION = 0;
 
 export const leverageOptions = [1, 2, 3] as const;
 export type PositionLeverage = typeof leverageOptions[number];
@@ -89,6 +90,26 @@ export function positionProtection(terms: PriceTerms) {
   return { priceMargin, reserve: protection, firstCoveredMark, adverseMark };
 }
 
+export function positionLiquidation(terms: PriceTerms) {
+  const { entry, side, contracts } = terms;
+  const { priceMargin, reserve } = positionProtection(terms);
+  if (!reserve) return null;
+  const collateral = priceMargin + reserve;
+  const maintenance = (collateral + 19n) / 20n;
+  const firstBreach = (equity: bigint) => {
+    if (equity < maintenance) return entry;
+    const ticks = Number((equity - maintenance) / BigInt(contracts)) + 1;
+    return side === "up" ? entry - ticks : entry + ticks;
+  };
+  return { maintenance, unprotectedMark: firstBreach(priceMargin), liquidationMark: firstBreach(collateral) };
+}
+
+export function crossesLiquidation(terms: PriceTerms, mark: number) {
+  const risk = positionLiquidation(terms);
+  return Number.isInteger(mark) && mark >= 0 && mark <= SCALE && !!risk &&
+    (terms.side === "up" ? mark <= risk.liquidationMark : mark >= risk.liquidationMark);
+}
+
 export function positionPriceResult(terms: PriceTerms, mark: number) {
   const { entry, side, contracts } = terms;
   const { priceMargin } = positionProtection(terms);
@@ -104,7 +125,7 @@ export function positionCloseAmounts(terms: PriceTerms, mark: number) {
 
 export function positionPhase(expires: number, chainTime: number | null) {
   if (chainTime === null) return "unknown";
-  if (chainTime < expires) return "active";
+  if (expires === PERP_POSITION || chainTime < expires) return "active";
   return chainTime < expires + REFUND_DELAY ? "settling" : "refundable";
 }
 
@@ -235,7 +256,22 @@ export function oracleScenarioResolution(terms: PositionTerms, vault: Address, r
 }
 
 export function oracleCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number) {
+  if (terms.expires === PERP_POSITION) throw new Error("This position has no timed close.");
   return closeInstruction(terms, vault, mark, observed, "maturity");
+}
+
+export type PerpExit = "liquidation" | "resolution" | "void";
+
+export function oraclePerpExit(terms: PositionTerms, vault: Address, reason: PerpExit, mark: number, observed: number) {
+  if (terms.expires !== PERP_POSITION || isScenarioMarket(terms) || !Number.isSafeInteger(observed) || observed < 1 ||
+      !Number.isInteger(mark) || mark < 0 || mark > SCALE || (reason === "liquidation" && !crossesLiquidation(terms, mark)) ||
+      (reason === "void" && mark !== terms.entry)) throw new Error("Invalid event position close.");
+  const data = new Uint8Array(reason === "void" ? 9 : 11);
+  data[0] = reason === "liquidation" ? 14 : reason === "resolution" ? 15 : 16;
+  const view = new DataView(data.buffer);
+  if (reason !== "void") view.setUint16(1, mark, true);
+  view.setBigInt64(reason === "void" ? 1 : 3, BigInt(observed), true);
+  return resolutionInstruction(terms, vault, data, "maturity");
 }
 
 export function oracleTriggerCloseInstruction(terms: PositionTerms, vault: Address, mark: number, observed: number, revision: string) {
@@ -254,6 +290,7 @@ export async function openingTransaction(terms: PositionTerms, commitment?: stri
   const data = new Uint8Array(84);
   const view = new DataView(data.buffer);
   if (isScenarioMarket(terms)) data[0] = 7;
+  else if (terms.expires === PERP_POSITION) data[0] = 13;
   view.setBigUint64(1, positionNonce(terms.nonce), true);
   data.set(await marketDigest(terms), 9);
   view.setUint8(41, Number(terms.side === "down"));

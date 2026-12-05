@@ -23,5 +23,6 @@ export function localPositionConfig() {
   const settlementDb = process.env.ODDS_LOCAL_SETTLEMENT_DB;
   return program && signers ? { program, signers, settlementDb, triggers: positionTriggersEnabled,
     thesisExits: positionThesisExitsEnabled, scenarios: positionScenariosEnabled,
+    eventPerps: process.env.ODDS_EVENT_PERPS === "1",
     legacyProgram: legacyProgram && isAddress(legacyProgram) ? legacyProgram : null } : null;
 }

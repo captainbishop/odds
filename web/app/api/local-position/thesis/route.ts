@@ -1,6 +1,6 @@
 import { forwardPositionRequest, positionAccess } from "../../../../lib/position-access";
 import { localCloseRequest, localPositionConfig } from "../../../../lib/position-server";
-import { positionAddress } from "../../../../lib/position-protocol";
+import { positionAddress, positionPhase } from "../../../../lib/position-protocol";
 import { verifyPositionVault } from "../../../../lib/position-vault";
 import { thesisLimit } from "../../../../lib/position-thesis";
 import { gtaScenario, scenarioThesis } from "../../../../lib/scenario";
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       }
       const { value, context } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
       const chainTime = await rpc.getBlockTime(context.slot).send(rpcOptions());
-      if (chainTime === null || terms.expires <= Number(chainTime) || !value ||
+      if (positionPhase(terms.expires, chainTime === null ? null : Number(chainTime)) !== "active" || !value ||
           (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
         return reply("The position must be open and before maturity to watch it.", 409);
       }

@@ -443,9 +443,13 @@ dialog::backdrop { background: #0008; }
 }
 .perp-ticket { --side-ink: var(--up); --side-fill: var(--up-soft); display: grid; gap: 10px; padding: 15px; }
 .perp-ticket[data-direction="down"] { --side-ink: var(--down); --side-fill: var(--down-soft); }
-.perp-leverage { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; color: var(--muted); font-size: 13px; }
-.perp-leverage label { display: flex; align-items: center; gap: 8px; }
-.perp-leverage select { min-height: 38px; padding: 5px 8px; border: 1px solid var(--outline); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-weight: 700; }
+.perp-leverage { display: grid; color: var(--muted); font-size: 13px; }
+.perp-leverage-label, .perp-leverage-ticks { display: flex; align-items: center; justify-content: space-between; }
+.perp-leverage-label { min-height: 27px; }
+.perp-leverage-label strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.perp-leverage input { width: 100%; height: 36px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.perp-leverage input:focus-visible { outline-offset: 2px; }
+.perp-leverage-ticks { margin-top: -1px; padding-inline: 2px; font-size: 11px; }
 .perp-heading, .perp-protection-head { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .perp-heading h2 { font-size: 18px; letter-spacing: -.3px; }
 .perp-heading > span, .perp-protection-head > span { color: var(--muted); font-size: 11px; text-align: right; }

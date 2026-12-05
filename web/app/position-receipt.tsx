@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
 import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
-import { positionCollateral, positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
+import { PERP_POSITION, positionCollateral, positionLiquidation, positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol, walletScope } from "../lib/wallet-chain";
 import { copyToken } from "../lib/copy-fill";
@@ -109,7 +109,7 @@ const markStatus = {
 };
 const closeReasons = {
   manual: "Closed manually", term: "Term ended", trigger: "Price trigger",
-  thesis: "Thesis exit", resolution: "Window resolved", refund: "Refund claimed",
+  thesis: "Thesis exit", resolution: "Venue resolved", refund: "Refund claimed", liquidation: "Liquidated", void: "Market voided",
 };
 
 export function PositionReceipt({ position, reference, checkedAt, market, onChange, onPostTrade, children }: {
@@ -133,14 +133,16 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     return () => { alive = false; };
   }, [hasSettlement, receipt?.signature, signature]);
   const scenario = isScenarioMarket(terms);
+  const eventPerp = !scenario && terms.expires === PERP_POSITION;
+  const liquidation = eventPerp ? positionLiquidation(terms) : null;
   const openingMargin = positionCollateral(terms).trader;
   const venuePair = scenario ? scenarioIdentity(terms.id) : null;
   const risk = positionProtection(terms);
   const phase = positionPhase(terms.expires, checkedAt ?? null);
   const exitKind = position.close ? "close" : position.refund ? "refund" : phase === "active" ? "close" : phase === "refundable" ? "refund" : null;
-  const confirmedReason = state === "refunded" ? closeReasons.refund
+  const confirmedReason = settlement?.reason ? closeReasons[settlement.reason] : state === "refunded" ? closeReasons.refund
     : settlement?.trigger ? settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"
-      : settlement?.thesisExit ? closeReasons.thesis : settlement?.scenarioResult ? closeReasons.resolution
+      : settlement?.thesisExit ? closeReasons.thesis : settlement?.scenarioResult ? "Window resolved"
         : costs ? closeReasons[costs.reason] : undefined;
   const status = state !== "open" ? confirmedReason ?? positionStatusLabels[state] : position.close ? "Close pending" : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
     : phase === "settling" ? "Awaiting settlement" : phase === "active" ? "Open" : "Open · last known";
@@ -148,7 +150,11 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const pnl = isLive ? positionPriceResult(terms, Math.round(reference.price * 10_000)).pnl : null;
   const resolved = reference?.kind === "resolved" ? reference : null;
   const referenceStatus = reference && reference.kind !== "live" && reference.kind !== "resolved" ? markStatus[reference.kind] : "Unavailable";
-  const remaining = checkedAt == null ? null : Math.max(0, terms.expires - checkedAt);
+  const remaining = checkedAt == null || eventPerp ? null : Math.max(0, terms.expires - checkedAt);
+  const mark = isLive ? Math.round(reference.price * 10_000) : null;
+  const protecting = liquidation && mark !== null && (terms.side === "up"
+    ? mark <= liquidation.unprotectedMark && mark > liquidation.liquidationMark
+    : mark >= liquidation.unprotectedMark && mark < liquidation.liquidationMark);
 
   function tradeShare(): TradeShare {
     return { fill: copyToken({ network: walletScope, venue: terms.venue, id: terms.id, signature: position.signature }),
@@ -177,7 +183,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       {state === "open" && <>
         <div><dt>{resolved ? "Venue result" : "Reference mark"}</dt>
           {resolved ? <dd aria-label={`${terms.venue} result, ${cents(resolved.price)}`}>
-            {terms.venue === "Kalshi" && (resolved.price ? "Yes · " : "No · ")}{cents(resolved.price)}
+            {terms.venue === "Kalshi" && (resolved.price === 1 ? "Yes · " : resolved.price === 0 ? "No · " : "")}{cents(resolved.price)}
           </dd> : isLive ? <>
             <dd>{cents(reference.price)}</dd>
             <small className="position-mark-time"><time dateTime={reference.at} title={reference.at}>{clock(reference.at)}</time></small>
@@ -189,8 +195,9 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
             : <dd data-pnl={pnl < 0n ? -1 : pnl > 0n ? 1 : 0}>{pnl < 0n ? "−" : pnl > 0n ? "+" : ""}
               {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>}
         </div>
+        {eventPerp && <div><dt>Liquidation price</dt><dd>{liquidation ? cents(liquidation.liquidationMark / 10_000) : "None"}</dd></div>}
       </>}
-      {state === "settled" && settlement && <div><dt>{settlement.scenarioResult ? "Final payout mark"
+      {state === "settled" && settlement && <div><dt>{settlement.scenarioResult || settlement.reason === "resolution" ? "Final payout mark"
         : scenario || settlement.trigger || settlement.thesisExit || (costs && costs.reason !== "term") ? "Closing mark" : "Settlement mark"}</dt>
         <dd>{cents(settlement.mark / 10_000)}</dd></div>}
       {settlement && <div><dt>{state === "refunded" ? "Deposit returned" : "Payout"}</dt>
@@ -223,6 +230,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         <a className="outbound" href={"/?view=markets&venue=Polymarket&market=" + venuePair.lateId}>Later YES {cents(settlement.scenarioResult[1])}</a>
       </span>}
       {settlement?.trigger && <span>{settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"} hit <strong>{cents(settlement.trigger.mark / 10_000)}</strong></span>}
+      {state === "open" && eventPerp && <span>{resolved ? "Awaiting venue settlement" : "Settles at venue resolution"}</span>}
       {state === "open" && remaining !== null && <span>{remaining === 0 ? "Term ended" : <>
         Term left <strong>{remaining >= 86_400 ? Math.ceil(remaining / 86_400) + " days" : remaining >= 60 ? Math.ceil(remaining / 60) + " min" : remaining + " sec"}</strong>
       </>}</span>}
@@ -240,11 +248,11 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     </PositionThesisControl>}
     {state === "open" && !scenario && risk.reserve > 0n && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
-        <small>{checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
+        <small>{protecting ? "Reserve holding position open" : checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
       </div>
       <dl className="position-risk-levels">
-        <div><dt>Reserve kicks in at</dt><dd>{terms.side === "up" ? "≤" : "≥"} {cents(risk.firstCoveredMark / 10_000)}</dd></div>
-        <div><dt>Price liquidation</dt><dd>None</dd></div>
+        <div><dt>Reserve covers losses from</dt><dd>{terms.side === "up" ? "≤" : "≥"} {cents(risk.firstCoveredMark / 10_000)}</dd></div>
+        {liquidation && <div><dt>Liquidation without reserve</dt><dd>{cents(liquidation.unprotectedMark / 10_000)}</dd></div>}
       </dl>
       <div className="perp-split" aria-hidden="true"><span style={{ width: `${Number(risk.priceMargin) / Number(risk.priceMargin + risk.reserve) * 100}%` }}/></div>
       <dl className="perp-deposits">

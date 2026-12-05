@@ -85,6 +85,7 @@ export type MarketDetail = {
   history: Point[];
   marketClosed?: boolean;
   venueResult?: 0 | 1;
+  venueSettlementMark?: number;
   scenarioResult?: ScenarioResult;
   scenario?: ScenarioWindow;
 };

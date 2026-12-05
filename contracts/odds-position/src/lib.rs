@@ -15,12 +15,21 @@ use solana_system_interface::{instruction as system, program::ID as SYSTEM_ID};
 mod resting_limit;
 mod thesis_exit;
 
+#[cfg(test)]
+mod lifecycle_tests;
+
 const SCALE: u16 = 10_000;
 const MAX_MARK_AGE: i64 = 30;
 const MAX_TERM: i64 = 7 * 86_400;
 const MAX_SCENARIO_TERM: i64 = 370 * 86_400;
+const PERP_EXPIRY: i64 = 0;
+const POSITION_OPEN: u8 = 1;
 const SCENARIO_OPEN: u8 = 4;
 const SCENARIO_RESOLVED_BASE: u8 = 5;
+const PERP_VOIDED: u8 = 9;
+const PERP_LIQUIDATED: u8 = 10;
+const PERP_RESOLVED: u8 = 11;
+const MAINTENANCE_DIVISOR: u64 = 20;
 const REFUND_DELAY: i64 = 60;
 const POSITION_LEN: usize = 246;
 const SEED: &[u8] = b"position";
@@ -67,6 +76,18 @@ enum Order {
     FillLimit(resting_limit::LimitFill),
     CancelLimit,
     RefundExpiredLimit,
+    OpenPerp(OpenPosition),
+    Liquidate {
+        mark: u16,
+        observed: i64,
+    },
+    ResolvePerp {
+        mark: u16,
+        observed: i64,
+    },
+    VoidPerp {
+        observed: i64,
+    },
 }
 
 #[derive(BorshDeserialize)]
@@ -155,6 +176,45 @@ fn fresh(observed: i64, now: i64) -> bool {
 }
 
 impl Position {
+    fn is_perp(&self) -> bool {
+        self.status == POSITION_OPEN && self.expires == PERP_EXPIRY
+    }
+
+    fn allows_early_exit(&self, now: i64) -> bool {
+        self.is_perp() || now < self.expires
+    }
+
+    fn validate_perp_event(&self, oracle_signer: bool, observed: i64, now: i64) -> ProgramResult {
+        require(oracle_signer, ProgramError::MissingRequiredSignature)?;
+        require(
+            self.is_perp() && fresh(observed, now),
+            ProgramError::InvalidArgument,
+        )
+    }
+
+    fn deposits(&self) -> [u64; 3] {
+        [self.trader_margin, self.maker_margin, self.protected_margin]
+    }
+
+    fn below_maintenance(&self, mark: u16) -> Result<bool, ProgramError> {
+        require(mark <= SCALE, ProgramError::InvalidArgument)?;
+        if self.protected_margin == 0 {
+            return Ok(false);
+        }
+        let collateral = self
+            .trader_margin
+            .checked_sub(self.close_fee)
+            .and_then(|margin| margin.checked_add(self.protected_margin))
+            .ok_or(ProgramError::ArithmeticOverflow)?;
+        let adverse_ticks = if self.short {
+            mark.saturating_sub(self.entry)
+        } else {
+            self.entry.saturating_sub(mark)
+        };
+        let adverse_move = cash(adverse_ticks, self.lamports_per_tick)?;
+        Ok(collateral.saturating_sub(adverse_move) < collateral.div_ceil(MAINTENANCE_DIVISOR))
+    }
+
     fn settle(&self, mark: u16) -> Result<[u64; 3], ProgramError> {
         require(mark <= SCALE, ProgramError::InvalidArgument)?;
         let gain = if self.short {
@@ -236,7 +296,8 @@ pub fn process_instruction(
     )?;
 
     let scenario = matches!(order, Order::OpenScenario(_));
-    if let Order::Open(opening) | Order::OpenScenario(opening) = order {
+    let perp = matches!(order, Order::OpenPerp(_));
+    if let Order::Open(opening) | Order::OpenScenario(opening) | Order::OpenPerp(opening) = order {
         let OpenPosition {
             nonce,
             market,
@@ -269,13 +330,18 @@ pub fn process_instruction(
         )?;
         require(
             fresh(observed, now)
-                && expires > now
-                && expires
-                    <= now.saturating_add(if scenario {
-                        MAX_SCENARIO_TERM
-                    } else {
-                        MAX_TERM
-                    }),
+                && if perp {
+                    expires == PERP_EXPIRY
+                } else {
+                    (scenario || expires != PERP_EXPIRY)
+                        && expires > now
+                        && expires
+                            <= now.saturating_add(if scenario {
+                                MAX_SCENARIO_TERM
+                            } else {
+                                MAX_TERM
+                            })
+                },
             ProgramError::InvalidArgument,
         )?;
         let nonce_bytes = nonce.to_le_bytes();
@@ -329,7 +395,11 @@ pub fn process_instruction(
         transfer(protector, vault, system_program, protected_margin)?;
 
         let position = Position {
-            status: if scenario { SCENARIO_OPEN } else { 1 },
+            status: if scenario {
+                SCENARIO_OPEN
+            } else {
+                POSITION_OPEN
+            },
             trader: trader.key.to_bytes(),
             maker: maker.key.to_bytes(),
             protector: protector.key.to_bytes(),
@@ -370,7 +440,9 @@ pub fn process_instruction(
         Order::Close { mark, observed } => {
             require(
                 oracle.is_signer
-                    && if position.status == SCENARIO_OPEN {
+                    && if position.is_perp() {
+                        trader.is_signer
+                    } else if position.status == SCENARIO_OPEN {
                         trader.is_signer && now < position.expires
                     } else {
                         trader.is_signer || now >= position.expires
@@ -378,7 +450,7 @@ pub fn process_instruction(
                 ProgramError::MissingRequiredSignature,
             )?;
             require(
-                now < refund_at && fresh(observed, now),
+                (position.is_perp() || now < refund_at) && fresh(observed, now),
                 ProgramError::InvalidArgument,
             )?;
             (2, mark, position.settle(mark)?)
@@ -401,16 +473,27 @@ pub fn process_instruction(
             (status, mark, position.settle(mark)?)
         }
         Order::Refund => {
-            require(now >= refund_at, ProgramError::InvalidArgument)?;
-            (
-                3,
-                position.entry,
-                [
-                    position.trader_margin,
-                    position.maker_margin,
-                    position.protected_margin,
-                ],
-            )
+            require(
+                !position.is_perp() && now >= refund_at,
+                ProgramError::InvalidArgument,
+            )?;
+            (3, position.entry, position.deposits())
+        }
+        Order::Liquidate { mark, observed } => {
+            position.validate_perp_event(oracle.is_signer, observed, now)?;
+            require(
+                position.below_maintenance(mark)?,
+                ProgramError::InvalidArgument,
+            )?;
+            (PERP_LIQUIDATED, mark, position.settle(mark)?)
+        }
+        Order::ResolvePerp { mark, observed } => {
+            position.validate_perp_event(oracle.is_signer, observed, now)?;
+            (PERP_RESOLVED, mark, position.settle(mark)?)
+        }
+        Order::VoidPerp { observed } => {
+            position.validate_perp_event(oracle.is_signer, observed, now)?;
+            (PERP_VOIDED, position.entry, position.deposits())
         }
         Order::TriggerClose {
             revision,
@@ -428,7 +511,7 @@ pub fn process_instruction(
             require(
                 triggers.revision == revision
                     && triggers.fired == 0
-                    && now < position.expires
+                    && position.allows_early_exit(now)
                     && observed > triggers.armed
                     && fresh(observed, now),
                 ProgramError::InvalidArgument,
@@ -448,19 +531,13 @@ pub fn process_instruction(
             require(oracle.is_signer, ProgramError::MissingRequiredSignature)?;
             let approval = next_account_info(&mut accounts)?;
             thesis_exit::record_close(
-                program_id,
-                vault,
-                approval,
-                position.expires,
-                now,
-                observed,
-                commitment,
-                evidence,
+                program_id, vault, approval, &position, now, observed, commitment, evidence,
             )?;
             (2, mark, position.settle(mark)?)
         }
         Order::Open(_)
         | Order::OpenScenario(_)
+        | Order::OpenPerp(_)
         | Order::SetTriggers { .. }
         | Order::SetThesisExit { .. }
         | Order::PlaceLimit(_)
@@ -507,7 +584,7 @@ fn open_vault(
     let position = Position::try_from_slice(&vault.try_borrow_data()?)
         .map_err(|_| ProgramError::InvalidAccountData)?;
     require(
-        (position.status == 1 || position.status == SCENARIO_OPEN)
+        (position.status == POSITION_OPEN || position.status == SCENARIO_OPEN)
             && position.trader == trader.to_bytes(),
         ProgramError::InvalidAccountData,
     )?;
@@ -564,7 +641,7 @@ fn set_triggers(
     let (address, bump) = trigger_address(program_id, vault.key);
     require(trigger.key == &address, ProgramError::InvalidSeeds)?;
     require(
-        now < position.expires
+        position.allows_early_exit(now)
             && take_profit <= OFF
             && stop_loss <= OFF
             && (take_profit == OFF
@@ -644,7 +721,7 @@ fn save(vault: &AccountInfo, position: &Position) -> ProgramResult {
 mod tests {
     use super::*;
 
-    fn example(short: bool) -> Position {
+    pub(super) fn example(short: bool) -> Position {
         Position {
             status: 1,
             trader: [1; 32],

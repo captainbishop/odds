@@ -1,4 +1,4 @@
-use super::{fresh, open_vault, require, transfer};
+use super::{fresh, open_vault, require, transfer, Position};
 use borsh::{BorshDeserialize, BorshSerialize};
 use solana_program::{
     account_info::{next_account_info, AccountInfo},
@@ -64,7 +64,10 @@ pub(super) fn update(
     let position = open_vault(program, vault, trader.key)?;
     let (address, bump) = Pubkey::find_program_address(&[SEED, vault.key.as_ref()], program);
     require(approval.key == &address, ProgramError::InvalidSeeds)?;
-    require(now < position.expires, ProgramError::InvalidArgument)?;
+    require(
+        position.allows_early_exit(now),
+        ProgramError::InvalidArgument,
+    )?;
 
     if commitment == EMPTY {
         let mut prior = load(program, approval)?;
@@ -106,7 +109,7 @@ pub(super) fn record_close(
     program: &Pubkey,
     vault: &AccountInfo,
     approval: &AccountInfo,
-    expires: i64,
+    position: &Position,
     now: i64,
     observed: i64,
     commitment: [u8; 32],
@@ -118,7 +121,7 @@ pub(super) fn record_close(
         ProgramError::InvalidSeeds,
     )?;
     let mut grant = load(program, approval)?;
-    check(&grant, expires, now, observed, commitment, evidence)?;
+    check(&grant, position, now, observed, commitment, evidence)?;
     grant.state = FIRED;
     grant.evidence = evidence;
     save(approval, &grant)
@@ -126,7 +129,7 @@ pub(super) fn record_close(
 
 fn check(
     grant: &Approval,
-    expires: i64,
+    position: &Position,
     now: i64,
     observed: i64,
     commitment: [u8; 32],
@@ -136,7 +139,7 @@ fn check(
         grant.state == ARMED
             && grant.commitment == commitment
             && evidence != EMPTY
-            && now < expires
+            && position.allows_early_exit(now)
             && observed > grant.armed
             && fresh(observed, now),
         ProgramError::InvalidArgument,
@@ -146,6 +149,7 @@ fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::example;
 
     #[test]
     fn settlement_requires_the_reviewed_thesis_and_a_new_mark_before_maturity() {
@@ -155,14 +159,20 @@ mod tests {
             commitment: [1; 32],
             evidence: EMPTY,
         };
+        let mut position = Position {
+            expires: 180,
+            ..example(false)
+        };
         assert_eq!(borsh::to_vec(&grant).unwrap().len(), LEN);
-        assert!(check(&grant, 180, 120, 119, [1; 32], [2; 32]).is_ok());
-        assert!(check(&grant, 180, 120, 100, [1; 32], [2; 32]).is_err());
-        assert!(check(&grant, 180, 150, 110, [1; 32], [2; 32]).is_err());
-        assert!(check(&grant, 180, 180, 179, [1; 32], [2; 32]).is_err());
-        assert!(check(&grant, 180, 120, 119, [3; 32], [2; 32]).is_err());
-        assert!(check(&grant, 180, 120, 119, [1; 32], EMPTY).is_err());
+        assert!(check(&grant, &position, 120, 119, [1; 32], [2; 32]).is_ok());
+        assert!(check(&grant, &position, 120, 100, [1; 32], [2; 32]).is_err());
+        assert!(check(&grant, &position, 150, 110, [1; 32], [2; 32]).is_err());
+        assert!(check(&grant, &position, 180, 179, [1; 32], [2; 32]).is_err());
+        assert!(check(&grant, &position, 120, 119, [3; 32], [2; 32]).is_err());
+        assert!(check(&grant, &position, 120, 119, [1; 32], EMPTY).is_err());
+        position.expires = crate::PERP_EXPIRY;
+        assert!(check(&grant, &position, 180, 179, [1; 32], [2; 32]).is_ok());
         grant.state = REVOKED;
-        assert!(check(&grant, 180, 120, 119, [1; 32], [2; 32]).is_err());
+        assert!(check(&grant, &position, 180, 179, [1; 32], [2; 32]).is_err());
     }
 }

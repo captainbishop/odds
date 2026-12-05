@@ -55,6 +55,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const scenario = isScenarioMarket(detail.market);
   const funded = localPositionsEnabled && (!scenario || localScenariosEnabled);
   const sizeId = useId();
+  const leverageId = useId();
   const [entryWatch, setEntryWatch] = useState<EntryWatchReference>();
   const [side, setSide] = useState(scenario ? "up" : draft ? draft.side : initialSide ?? "up");
   const [size, setSize] = useState((draft?.contracts ?? initialContracts)?.toString() ?? "");
@@ -115,13 +116,19 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
         <strong><ArrowDownRight size={17}/> Short</strong>
       </button>
     </div>}
-    {!scenario && <div className="perp-leverage">
-      <span>Isolated</span>
-      {funded && !rests ? <label>Leverage <select value={leverage} onChange={(event) => {
-        const value = Number(event.currentTarget.value);
-        if (validLeverage(value)) setPreferredLeverage(value);
-      }}>{leverageOptions.map(value => <option value={value} key={value}>{value}×</option>)}</select></label>
-        : <span>{leverage}× leverage</span>}
+    {!scenario && <div className="perp-leverage" data-leverage={leverage}>
+      <div className="perp-leverage-label">
+        {funded && !rests ? <label htmlFor={leverageId}>Isolated leverage</label> : <span>Isolated leverage</span>}
+        <strong>{leverage}×</strong>
+      </div>
+      {funded && !rests && <>
+        <input id={leverageId} type="range" min={leverageOptions[0]} max={leverageOptions.at(-1)} step={1}
+          value={leverage} aria-valuetext={leverage + "×"} onChange={(event) => {
+            const value = event.currentTarget.valueAsNumber;
+            if (validLeverage(value)) setPreferredLeverage(value);
+          }}/>
+        <div className="perp-leverage-ticks" aria-hidden="true">{leverageOptions.map(value => <span key={value}>{value}×</span>)}</div>
+      </>}
     </div>}
 
     {orderType === "Limit" && <label className="perp-input trade-limit">

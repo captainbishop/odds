@@ -24,7 +24,7 @@ function conversation(value: unknown): AgentConversationTurn[] {
 
 const capabilities = [
   "Odds Agent can find active contracts across Kalshi and Polymarket, explain their rules, reference prices and order books, and compare verified publisher reports with markets.",
-  "Odds offers fixed-term test positions on Solana Devnet, with Market and resting Limit orders, signed optional exits and funded protection for eligible positions. Standard positions can settle after 15 minutes even if the position is healthy. Venue orders use the connected venue account.",
+  "Odds uses test SOL on Solana Devnet. New event positions, where enabled, stay open through ordinary moves and settle at the finalized venue result unless closed earlier. The order review shows the exact settlement rule and liquidation threshold when applicable. Previously signed timed positions follow their original terms. Venue orders use the connected venue account.",
   "The Agent can prepare an order or a verified-fill copy review. The wallet holder reviews and signs any new trade separately.",
   "If a question requires live facts, a source, or an exact market and those facts have not been retrieved, ask for that context.",
 ];

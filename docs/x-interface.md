@@ -32,15 +32,15 @@ For an attached market, Qwen reads the question and recent private turns before 
 
 **Odds → Review order** shows the funded position and estimated wallet debit in test SOL. **Limit** can hold a signed order until there is enough live reference depth at its price. Choose the venue in the ticket to use a connected account.
 
-**Review order** shows the quoted entry, deposits, fees and auto-settlement time. **Confirm open** submits the approved test transaction after the maker, protection provider and price signer have signed the same terms. Track it below the ticket or in **Portfolio → Positions**. At the end of the term, the settlement worker uses a fresh two-sided mark to close without another wallet prompt. **Closed** shows the verified close reason, closing mark and any protection paid.
+**Review order** shows the quoted entry, deposits, fees, settlement rule and liquidation price. **Confirm open** asks your wallet to sign. Track the position below the ticket or in **Portfolio → Positions**. Event positions settle at the venue’s finalized result if they are still open. **Closed** shows the verified close reason, closing mark and protection paid.
 
-Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. With the worker running, the next fresh verified mark that reaches a level before maturity closes the full position. The closed receipt shows the trigger, the actual closing mark and protection paid.
+Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. The worker checks fresh marks while the position is open. The closed receipt shows the trigger, actual closing mark and protection paid.
 
-In the opening review, **Let Odds close if my thesis changes** is optional. Review the saved thesis and the quoted rent, then sign the opening order to grant permission for that exact position. Before maturity, Odds can close at a fresh venue mark when a cited report contradicts the thesis. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
+In the opening review, **Let Odds close if my thesis changes** is optional. Review the saved thesis and the quoted rent, then sign the opening order to grant permission for that exact position. Odds can close an open position at a fresh venue mark when a cited report contradicts the approved thesis. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
 
 Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The Localnet thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. **Review exit** requests a current closing quote for you to sign. Use **Edit thesis** to change the condition or stop the watch.
 
-Use **Close position** before maturity to review a fresh closing mark, payout, protection used and network fee. Sign to close the full position. **Funded protection** shows the first adverse price tick where the reserve pays. The position can reach a zero payout and has no price-triggered liquidation. If the 60-second settlement window expires without a close, select **Claim refund**, review the deposit and fee, then sign. **Closed** shows the confirmed result.
+Use **Close position** to review a fresh mark, payout, reserve used and network fee, then sign to close the full position. **Funded protection** shows how the reserve moves the liquidation price for a leveraged position. Liquidation can occur if its marked equity falls below maintenance even with the reserve. A previously signed timed position can use **Claim refund** if its own settlement window expires.
 
 Open **Portfolio → Closed** or **Position history** on the market to see price P&L, any protection paid, the Odds close fee and the verified Solana network fees. **Wallet change incl. rent** includes SOL left in the vault and any approval or TP/SL accounts. Funds held as rent can make the wallet balance fall more than the trading loss.
 
@@ -77,7 +77,7 @@ The trade journey was checked against venue response fixtures. Funded live-accou
 
 ### Copy a verified Odds fill
 
-Use **Share verified fill** on an open Odds position. Open the link in another browser or ask the Agent in your own words to follow the shared position. Qwen reads the margin budget and price tolerance you specify. Odds verifies the opening transaction, rules and vault, then sizes the copy against live venue depth. The source size and remaining term cap the copy. Review your entry, protection threshold and total wallet cost before signing.
+Use **Share verified fill** on an open Odds position. Open the link in another browser or ask the Agent in your own words to follow the shared position. Qwen reads the margin budget and price tolerance you specify. Odds verifies the opening transaction, rules and vault, then sizes the copy against live venue depth up to the source size. A copy of a timed position also inherits its time bound. Review your entry, liquidation price and total wallet cost before signing.
 
 Use **Post trade** to share the fill in the timeline with an optional caption. It keeps the receipt attached when you edit the caption. Other readers can open the conversation or use **Copy trade** to check the original fill and review their own order. Like and reply counts update on trader posts and publisher headlines.
 

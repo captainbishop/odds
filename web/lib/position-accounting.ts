@@ -19,7 +19,7 @@ const parsedTransaction = (signature: Signature) => rpc.getTransaction(signature
   encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed",
 }).send(rpcOptions());
 
-const exitReasons = { 2: "refund", 4: "trigger", 6: "thesis", 8: "resolution" } as const;
+const exitReasons = { 2: "refund", 4: "trigger", 6: "thesis", 8: "resolution", 14: "liquidation", 15: "resolution", 16: "void" } as const;
 type ExitReason = "manual" | "term" | typeof exitReasons[keyof typeof exitReasons];
 
 function readPositionTransaction(tx: Awaited<ReturnType<typeof parsedTransaction>>, position: LocalPosition) {
@@ -30,7 +30,7 @@ function readPositionTransaction(tx: Awaited<ReturnType<typeof parsedTransaction
   const opcodes = instructions.map(instruction => "data" in instruction && instruction.programId === position.terms.program &&
     instruction.accounts.includes(position.vault) ? encoder.encode(instruction.data)[0] : -1);
   const [opcode, second] = opcodes;
-  if (opcode < 0 || (second !== undefined && !((opcode === 0 || opcode === 7) && second === 5))) return null;
+  if (opcode < 0 || (second !== undefined && !([0, 7, 13].includes(opcode) && second === 5))) return null;
   const instruction = instructions[0];
   const limitAccounts = (opcode === 9 || opcode === 10) && "data" in instruction ? instruction.accounts : null;
   return { opcode, ok: tx.meta.err === null,
@@ -59,7 +59,7 @@ export async function readPositionCosts(position: LocalPosition) {
         !matches(placement.limitAccounts) || !matches(opening.limitAccounts)) return null;
     change += placement.change;
     openingFees += placement.fee;
-  } else if (opening.opcode !== 0 && opening.opcode !== 7) return null;
+  } else if (![0, 7, 13].includes(opening.opcode)) return null;
   const vaultRent = -change - openingFees - realized.deposit;
   if (vaultRent < 0n) return null;
   let setupFees = 0n, exitFees = 0n, controlRent = 0n;
@@ -78,9 +78,9 @@ export async function readPositionCosts(position: LocalPosition) {
           if (rent < 0n) return null;
           controlRent += rent;
         }
-      } else if ([1, 2, 4, 6, 8].includes(row.opcode)) {
+      } else if ([1, 2, 4, 6, 8, 14, 15, 16].includes(row.opcode)) {
         exitFees += row.fee;
-        if (row.ok && (row.opcode === 2) === (position.state === "refunded") &&
+        if (row.ok && (row.opcode === 2 || row.opcode === 16) === (position.state === "refunded") &&
             row.change + row.fee === position.settlement.traderPayout) {
           const reason = row.opcode === 1 ? row.traderSigned ? "manual" : "term" : exitReasons[row.opcode as keyof typeof exitReasons];
           closed = { exit: signature, reason };

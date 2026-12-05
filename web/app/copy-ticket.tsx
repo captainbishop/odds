@@ -6,7 +6,7 @@ import type { FormEvent } from "react";
 import { copyEntryLimit, copyPriceAllowed, parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft, CopyFill } from "../lib/copy-fill";
 import { localPositionsEnabled, localTrader, signLocalPosition } from "../lib/position-chain";
-import { openingCollateral, positionProtection } from "../lib/position-protocol";
+import { openingCollateral, PERP_POSITION, positionLiquidation, positionProtection } from "../lib/position-protocol";
 import type { PositionQuote } from "../lib/position-protocol";
 import { broadcastTransfer, parseSol, walletNetwork } from "../lib/wallet-chain";
 import { reserveLocalPosition } from "../lib/wallet-store";
@@ -29,7 +29,8 @@ async function copyRequest(input: Record<string, unknown>) {
 function inputsMatch(fill: CopyFill, quote: PositionQuote, owner: string, budget: bigint, drift: number) {
   const { terms, worstFill } = quote;
   return terms.trader === owner && terms.venue === fill.market.venue && terms.id === fill.market.id && terms.outcome === fill.market.outcome
-    && terms.side === fill.side && (terms.leverage ?? 2) === 2 && terms.contracts <= fill.contracts && terms.expires <= fill.expires && !quote.thesisExit
+    && terms.side === fill.side && (terms.leverage ?? 2) === 2 && terms.contracts <= fill.contracts && !quote.thesisExit
+    && (fill.expires === PERP_POSITION ? terms.expires === PERP_POSITION : terms.expires > 0 && terms.expires <= fill.expires)
     && worstFill !== undefined && copyPriceAllowed(fill.side, worstFill, fill.entry, drift)
     && openingCollateral(terms.entry, terms.side, terms.contracts).trader <= budget;
 }
@@ -106,6 +107,7 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
 
   const costs = review && openingCollateral(review.terms.entry, review.terms.side, review.terms.contracts);
   const protection = review && positionProtection(review.terms);
+  const liquidation = review?.terms.expires === PERP_POSITION ? positionLiquidation(review.terms) : null;
   const sourceMargin = fill && openingCollateral(fill.entry, fill.side, fill.contracts, false, fill.leverage).trader;
   return <dialog ref={dialog} className="position-review-dialog copy-ticket" aria-labelledby={title} onClose={onClose}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
@@ -137,8 +139,9 @@ export function CopyTicket({ draft, onClose, onPortfolio }: { draft: CopyDraft; 
           </form> : costs && protection && <>
             <dl className="ticket perp-breakdown">
               <div><dt>Your average entry</dt><dd>{cents(review.terms.entry / 10_000)}</dd></div>
-              <div><dt>Auto-settlement</dt><dd>{clock(review.terms.expires * 1_000)}</dd></div>
+              <div><dt>Settlement</dt><dd>{review.terms.expires === PERP_POSITION ? "Venue resolution" : clock(review.terms.expires * 1_000)}</dd></div>
               <div><dt>Your isolated leverage</dt><dd>2×</dd></div>
+              {liquidation && <div><dt>Liquidation price</dt><dd>{cents(liquidation.liquidationMark / 10_000)}</dd></div>}
               <div><dt>Worst reference fill</dt><dd>{cents(review.worstFill! / 10_000)}</dd></div>
               <div><dt>Protection starts at</dt><dd>{review.terms.side === "up" ? "≤ " : "≥ "}{cents(protection.firstCoveredMark / 10_000)}</dd></div>
               <div><dt>Margin and close fee</dt><dd>{testSol(costs.trader)}</dd></div>

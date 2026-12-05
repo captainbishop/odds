@@ -4,7 +4,7 @@ import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { selectClosingMark } from "../web/lib/position-settlement.ts";
+import { selectClosingMark, selectPerpExit } from "../web/lib/position-settlement.ts";
 import { thesisEvidenceDigest, thesisExitCommitment, thesisTokenId } from "../web/lib/position-thesis.ts";
 import { thesisRegistry } from "../web/lib/thesis-registry.ts";
 import { settlementRegistry } from "../web/lib/settlement-registry.ts";
@@ -32,6 +32,42 @@ test("changed rules, final outcomes, and stale or one-sided books do not produce
   assert.equal(selectClosingMark(terms, { ...signaled, book: { ...signaled.book, bids: [] } }, 150, wall), null);
   assert.equal(selectClosingMark(terms, { ...signaled, book: { ...signaled.book, bids: [{ price: .12, size: 100 }] } }, 150, wall), null);
   assert.equal(selectClosingMark(terms, { ...signaled, book: { ...signaled.book, fetchedAt: new Date(wall + 5_100).toISOString() } }, 150, wall), null);
+});
+
+test("event positions survive the old term and a protected drawdown, then exit on the first maintenance breach or the final venue result", () => {
+  const perp = { ...terms, expires: 0, entry: 6000, side: "up", contracts: 10, leverage: 3 };
+  const mark = (price) => ({ ...signaled, book: { ...signaled.book,
+    bids: [{ price: price - .0001, size: 100 }], asks: [{ price: price + .0001, size: 100 }] } });
+  assert.equal(selectClosingMark(perp, mark(.1), 20_000, wall), null);
+  assert.equal(selectPerpExit(perp, mark(.1), 20_000, wall), null);
+  assert.equal(selectPerpExit(perp, mark(.03), 20_000, wall), null);
+  const crossing = mark(.0299);
+  assert.deepEqual(selectPerpExit(perp, crossing, 20_000, wall),
+    { reason: "liquidation", sample: { mark: 299, observed: 19_996, sourceTime: wall - 4_000 } });
+  assert.equal(selectPerpExit(perp, crossing, 20_030, wall + 30_000), null);
+  const final = { ...crossing, book: null, marketClosed: true, venueSettlementMark: 5000 };
+  assert.deepEqual(selectPerpExit(perp, final, 25_000, wall),
+    { reason: "resolution", sample: { mark: 5000, observed: 25_000, sourceTime: wall } });
+  assert.equal(selectPerpExit(perp, { ...final, rules: "Amended" }, 25_000, wall), null);
+});
+
+test("an event position stays on the watch list and never appears in timed settlement", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "odds-event-position-"));
+  const path = join(dir, "settlements.sqlite");
+  const registry = settlementRegistry(path);
+  const vault = "11111111111111111111111111111111";
+  try {
+    registry.add({ vault, genesis: "local", terms: { ...terms, expires: 0 } });
+    assert.deepEqual(registry.due("local", 20_000), []);
+    assert.equal(registry.watch("local", 20_000, false)[0].vault, vault);
+    assert.equal(registry.reserve(vault, { mark: 0, observed: 20_001, sourceTime: wall, perpExit: "resolution",
+      signature: "settlement", wire: "signed", lastValidBlockHeight: "300" }), true);
+    assert.equal(registry.watch("local", 20_002)[0].attempt.perpExit, "resolution");
+  } finally {
+    registry.close();
+    await unlink(path);
+    await rmdir(dir);
+  }
 });
 
 test("a pre-maturity sample and one signed attempt survive restarts and competing workers", async () => {

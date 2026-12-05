@@ -7,7 +7,7 @@ import type { Address } from "@solana/kit";
 import type { ReadOddsWallet } from "./odds-wallet";
 import { positionProgram } from "./position-network";
 import { localTrader } from "./position-chain";
-import { POSITION_SIZE } from "./position-protocol";
+import { PERP_POSITION, POSITION_SIZE } from "./position-protocol";
 import type { PositionRequest } from "./position-protocol";
 import {
   LIMIT_DURATION, LIMIT_POSITION_TERM, RESTING_LIMIT_SIZE, limitPlacement, maxLimitMargin, releaseLimitInstruction, verifyRestingLimit,
@@ -37,7 +37,7 @@ export async function reviewRestingLimit(request: PositionRequest & { entryLimit
   const review = await limitRequest<LimitReview>({ action: "prepare", ...request });
   const { terms } = review;
   if (!positionProgram || terms?.program !== positionProgram || intentFields.some((field) => terms[field] !== request[field]) ||
-      terms.limit !== request.entryLimit || terms.positionTerm !== LIMIT_POSITION_TERM ||
+      terms.limit !== request.entryLimit || (terms.positionTerm !== LIMIT_POSITION_TERM && terms.positionTerm !== PERP_POSITION) ||
       ![terms.trader, terms.maker, terms.protector, terms.oracle].every(isAddress) ||
       new Set([terms.trader, terms.maker, terms.protector, terms.oracle]).size !== 4 ||
       !/^\d{1,20}$/.test(terms.nonce) || BigInt(terms.nonce) > 0xffff_ffff_ffff_ffffn ||

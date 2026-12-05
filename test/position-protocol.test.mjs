@@ -70,6 +70,20 @@ test("only the chain clock can advance an open vault through settlement and refu
   assert.equal(positionProtocol.positionPhase(expires, expires + 60), "refundable");
 });
 
+test("the funded reserve extends 3× maintenance headroom in both directions", () => {
+  const { positionLiquidation, crossesLiquidation, positionPhase } = positionProtocol;
+  const long = { entry: 6000, side: "up", contracts: 10, leverage: 3 };
+  const short = { entry: 4000, side: "down", contracts: 10, leverage: 3 };
+  assert.deepEqual(positionLiquidation(long), { maintenance: 3000n, unprotectedMark: 4299, liquidationMark: 299 });
+  assert.deepEqual(positionLiquidation(short), { maintenance: 3000n, unprotectedMark: 5701, liquidationMark: 9701 });
+  assert.equal(crossesLiquidation(long, 300), false);
+  assert.equal(crossesLiquidation(long, 299), true);
+  assert.equal(crossesLiquidation(short, 9700), false);
+  assert.equal(crossesLiquidation(short, 9701), true);
+  assert.equal(positionLiquidation({ ...long, leverage: 1 }), null);
+  assert.equal(positionPhase(0, 1796231766 + 7 * 86400), "active");
+});
+
 test("a refund uses the opening vault and pays the original participants", async () => {
   const terms = {
     venue: "Kalshi", id: "KXTEST", outcome: "Yes", rulesVersion: "v1",
@@ -86,6 +100,13 @@ test("a refund uses the opening vault and pays the original participants", async
   const { getCompiledTransactionMessageDecoder } = createRequire(new URL("../web/package.json", import.meta.url))("@solana/kit");
   const data = Uint8Array.from(getCompiledTransactionMessageDecoder().decode(transaction.messageBytes).instructions[0].data);
   assert.equal(new DataView(data.buffer).getBigUint64(52, true), 6667n);
+  const perp = { ...terms, expires: 0 };
+  const eventOrder = await positionProtocol.openingTransaction(perp);
+  const eventData = getCompiledTransactionMessageDecoder().decode(eventOrder.transaction.messageBytes).instructions[0].data;
+  assert.equal(eventData[0], 13);
+  const settled = await positionProtocol.oraclePerpExit(perp, vault, "resolution", 5000, terms.observed);
+  assert.deepEqual([...settled.data].slice(0, 3), [15, 136, 19]);
+  assert.throws(() => positionProtocol.oracleCloseInstruction(perp, vault, 5000, terms.observed), /no timed close/);
   const instruction = await positionProtocol.refundInstruction(terms, vault);
   assert.equal(instruction.programAddress, terms.program);
   assert.deepEqual([...instruction.data], [2]);

@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { isAbsolute } from "node:path";
 import type { Address, Base64EncodedWireTransaction, Signature } from "@solana/kit";
-import type { PositionTerms } from "./position-protocol.ts";
+import { PERP_POSITION } from "./position-protocol.ts";
+import type { PerpExit, PositionTerms } from "./position-protocol.ts";
 
 export type ClosingMark = { mark: number; observed: number; sourceTime: number };
 export type SettlementAttempt = ClosingMark & {
@@ -11,6 +12,7 @@ export type SettlementAttempt = ClosingMark & {
   triggerRevision?: string;
   thesisEvidence?: string;
   scenarioResolution?: boolean;
+  perpExit?: PerpExit;
 };
 export type RegisteredPosition = { vault: Address; genesis: string; terms: PositionTerms };
 type DuePosition = RegisteredPosition & { sample: ClosingMark | null; attempt: SettlementAttempt | null };
@@ -49,13 +51,13 @@ export function settlementRegistry(path: string) {
         .run(vault, genesis, terms.expires, JSON.stringify(terms));
     },
     due(genesis: string, before: number) {
-      return positions(db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires <= ? ORDER BY expires LIMIT ?")
-        .all(genesis, before, pageSize) as StoredPosition[]);
+      return positions(db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires > ? AND expires <= ? ORDER BY expires LIMIT ?")
+        .all(genesis, PERP_POSITION, before, pageSize) as StoredPosition[]);
     },
-    watch(genesis: string, after: number) {
-      const query = db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND expires > ? AND vault > ? ORDER BY vault LIMIT ?");
-      let rows = query.all(genesis, after, watchAfter, pageSize) as StoredPosition[];
-      if (!rows.length && watchAfter) rows = query.all(genesis, after, "", pageSize) as StoredPosition[];
+    watch(genesis: string, after: number, includeLegacy = true) {
+      const query = db.prepare("SELECT vault, genesis, terms, sample, attempt FROM positions WHERE genesis = ? AND (expires = ? OR (? AND expires > ?)) AND vault > ? ORDER BY vault LIMIT ?");
+      let rows = query.all(genesis, PERP_POSITION, Number(includeLegacy), after, watchAfter, pageSize) as StoredPosition[];
+      if (!rows.length && watchAfter) rows = query.all(genesis, PERP_POSITION, Number(includeLegacy), after, "", pageSize) as StoredPosition[];
       watchAfter = rows.length === pageSize ? rows.at(-1)!.vault : "";
       return positions(rows);
     },
@@ -68,7 +70,7 @@ export function settlementRegistry(path: string) {
         .run(vault, sample.sourceTime);
     },
     reserve(vault: Address, attempt: SettlementAttempt) {
-      if (attempt.triggerRevision !== undefined || attempt.thesisEvidence !== undefined || attempt.scenarioResolution) {
+      if (attempt.triggerRevision !== undefined || attempt.thesisEvidence !== undefined || attempt.scenarioResolution || attempt.perpExit) {
         return db.prepare("UPDATE positions SET attempt = ? WHERE vault = ? AND attempt IS NULL")
           .run(JSON.stringify(attempt), vault).changes === 1;
       }

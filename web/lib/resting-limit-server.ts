@@ -5,7 +5,7 @@ import type { Address, Base64EncodedWireTransaction } from "@solana/kit";
 import type { localPositionConfig } from "./local-position-config";
 import { readPositionSigners } from "./local-position-config";
 import { localPositionRequest, PositionQuoteError } from "./position-server";
-import { POSITION_SIZE } from "./position-protocol";
+import { PERP_POSITION, POSITION_SIZE } from "./position-protocol";
 import type { PositionRequest } from "./position-protocol";
 import { LIMIT_DURATION, LIMIT_POSITION_TERM, RESTING_LIMIT_SIZE, limitPlacement, maxLimitMargin } from "./resting-limit";
 import type { LimitReview, LimitTerms } from "./resting-limit";
@@ -46,7 +46,8 @@ function readTerms(value: unknown): LimitTerms | null {
   const { program, maker, protector, oracle, nonce, limit, expires, positionTerm, blockhash, lastValidBlockHeight } = value as Partial<LimitTerms>;
   if (!address(program) || !address(maker) || !address(protector) || !address(oracle) ||
       new Set([draft.trader, maker, protector, oracle]).size !== 4 || !validUint64(nonce) || !validLimit(limit) ||
-      typeof expires !== "number" || !Number.isSafeInteger(expires) || expires <= 0 || positionTerm !== LIMIT_POSITION_TERM ||
+      typeof expires !== "number" || !Number.isSafeInteger(expires) || expires <= 0 ||
+      (positionTerm !== LIMIT_POSITION_TERM && positionTerm !== PERP_POSITION) ||
       typeof blockhash !== "string" || !isBlockhash(blockhash) || !validUint64(lastValidBlockHeight)) return null;
   return { ...draft, program, maker, protector, oracle, nonce, limit, expires, positionTerm, blockhash, lastValidBlockHeight };
 }
@@ -94,7 +95,8 @@ export async function prepareRestingLimit(body: Record<string, unknown>, config:
   if (!Number.isSafeInteger(remaining) || remaining < 90) throw new PositionQuoteError("The market is too close to its trading deadline.");
   const terms: LimitTerms = { ...draft, program: config.program, maker: maker.address, protector: protector.address, oracle: oracle.address,
     nonce: randomBytes(8).readBigUInt64LE().toString(), limit: body.entryLimit, expires: Number(blockTime) + Math.min(LIMIT_DURATION, remaining),
-    positionTerm: LIMIT_POSITION_TERM, blockhash: latest.value.blockhash, lastValidBlockHeight: latest.value.lastValidBlockHeight.toString() };
+    positionTerm: config.eventPerps ? PERP_POSITION : LIMIT_POSITION_TERM,
+    blockhash: latest.value.blockhash, lastValidBlockHeight: latest.value.lastValidBlockHeight.toString() };
   const { order, vault, transaction } = await limitPlacement(terms);
   const message = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
   const { value: networkFee } = await rpc.getFeeForMessage(message, { commitment }).send(rpcOptions());

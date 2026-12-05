@@ -22,6 +22,7 @@ type KalshiMarket = {
   event_ticker: string;
   status: string;
   result?: string;
+  settlement_value_dollars?: string | null;
   yes_sub_title?: string;
   last_price_dollars?: string;
   volume_24h_fp?: string;
@@ -496,6 +497,9 @@ export async function kalshiDetail(id: string): Promise<MarketDetail | null> {
     jsonSource<{ series: { settlement_sources?: Sources } }>(kalshi + "/series/" + seriesId, 600_000)
       .then(({ value }) => normalizeSources(value.series.settlement_sources ?? [])),
   ]);
+  const result = raw.status === "finalized" ? raw.result === "yes" ? 1 : raw.result === "no" ? 0 : undefined : undefined;
+  const settlement = raw.status === "finalized" && raw.result === "scalar" && typeof raw.settlement_value_dollars === "string" && raw.settlement_value_dollars.trim()
+    ? probability(raw.settlement_value_dollars) : null;
   return {
     market,
     rules: [raw.rules_primary, raw.rules_secondary].filter(Boolean).join("\n\n"),
@@ -503,7 +507,8 @@ export async function kalshiDetail(id: string): Promise<MarketDetail | null> {
     book: valueOr(book, null),
     history: valueOr(history, []),
     marketClosed: !active(market) || ["closed", "determined", "finalized", "settled"].includes(raw.status),
-    venueResult: raw.status === "finalized" && raw.result === "yes" ? 1 : raw.status === "finalized" && raw.result === "no" ? 0 : undefined,
+    venueResult: result,
+    venueSettlementMark: result !== undefined ? result * 10_000 : settlement === null ? undefined : Math.round(settlement * 10_000),
   };
 }
 
@@ -555,6 +560,8 @@ export async function polyDetail(id: string, requestedOutcome?: "Yes" | "No"): P
     return /^\d{1,80}$/.test(token) ? { token, ...(/^\d{1,80}$/.test(position) && { position }) } : null;
   };
   const yes = outcomeAsset("Yes"), no = outcomeAsset("No");
+  const settled = raw.closed && raw.umaResolutionStatus === "resolved" && primary !== null && complement !== null &&
+    primary !== undefined && complement !== undefined && Math.abs(primary + complement - 1) < 1e-8 ? primary : undefined;
   return {
     market: requestedOutcome ? { ...market, outcome: requestedOutcome, price: primary } : market,
     rules: raw.description ?? "",
@@ -564,8 +571,8 @@ export async function polyDetail(id: string, requestedOutcome?: "Yes" | "No"): P
     venueOutcomes: raw.active && !raw.closed && raw.acceptingOrders && active(market) && outcomes.length === 2 && yes && no && yes.token !== no.token
       ? { yes, no } : undefined,
     marketClosed: raw.closed || !active(market),
-    venueResult: raw.closed && raw.umaResolutionStatus === "resolved" && (primary === 0 || primary === 1) && complement === 1 - primary
-      ? primary : undefined,
+    venueResult: settled === 0 || settled === 1 ? settled : undefined,
+    venueSettlementMark: settled === undefined ? undefined : Math.round(settled * 10_000),
   };
 }
 

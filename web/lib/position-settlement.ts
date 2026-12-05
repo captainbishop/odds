@@ -6,7 +6,8 @@ import {
 import type { Address, KeyPairSigner } from "@solana/kit";
 import { readPositionMarket } from "./scenario-market.ts";
 import { isScenarioMarket } from "./scenario.ts";
-import { crossedTrigger, oracleCloseInstruction, oracleScenarioResolution, oracleThesisExitInstruction, oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, thesisExitAddress, QUOTE_WINDOW } from "./position-protocol.ts";
+import { crossedTrigger, crossesLiquidation, oracleCloseInstruction, oraclePerpExit, oracleScenarioResolution, oracleThesisExitInstruction,
+  oracleTriggerCloseInstruction, positionPhase, positionTriggerAddress, thesisExitAddress, PERP_POSITION, QUOTE_WINDOW } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault.ts";
@@ -21,12 +22,14 @@ const sampleWindow = 15;
 const maxMarkAge = QUOTE_WINDOW - 6;
 const commitment = "confirmed" as const;
 
+function withRulesHash(detail: MarketDetail) {
+  return { ...detail, rulesVersion: detail.rules && createHash("sha256").update(detail.rules).digest("hex") };
+}
+
 export function observePositionMark(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number): ClosingMark | "changed" | null {
-  if (!detail) return null;
-  const rulesVersion = detail.rules && createHash("sha256").update(detail.rules).digest("hex");
-  const reference = positionReference(terms, { ...detail, rulesVersion }, wallTime);
+  const reference = positionReference(terms, detail && withRulesHash(detail), wallTime);
   if (reference.kind === "changed") return "changed";
-  if (reference.kind !== "live" || !detail.book) return null;
+  if (reference.kind !== "live" || !detail?.book) return null;
   const sourceTime = Math.min(Date.parse(reference.at), Date.parse(detail.book.fetchedAt));
   const observed = chainTime - Math.max(0, Math.ceil((wallTime - sourceTime) / 1000));
   if (sourceTime > wallTime) return null;
@@ -34,13 +37,27 @@ export function observePositionMark(terms: PositionTerms, detail: MarketDetail |
 }
 
 function withinMaturityWindow(terms: PositionTerms, sample: ClosingMark) {
-  return sample.observed >= terms.expires - sampleWindow && sample.observed <= terms.expires + sampleWindow;
+  return terms.expires !== PERP_POSITION && sample.observed >= terms.expires - sampleWindow && sample.observed <= terms.expires + sampleWindow;
 }
 
 export function selectClosingMark(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number) {
   const sample = observePositionMark(terms, detail, chainTime, wallTime);
   if (!sample || sample === "changed") return sample;
   return withinMaturityWindow(terms, sample) ? sample : null;
+}
+
+export function selectPerpExit(terms: PositionTerms, detail: MarketDetail | null, chainTime: number, wallTime: number) {
+  if (terms.expires !== PERP_POSITION || isScenarioMarket(terms) || !detail) return null;
+  const sample = observePositionMark(terms, detail, chainTime, wallTime);
+  if (sample === "changed") return null;
+  const final = detail.venueSettlementMark ?? (detail.venueResult === undefined ? undefined : detail.venueResult * 10_000);
+  if (detail.marketClosed && final !== undefined && Number.isInteger(final) && final >= 0 && final <= 10_000) {
+    return { reason: "resolution" as const, sample: { mark: final, observed: chainTime, sourceTime: wallTime } };
+  }
+  if (sample && wallTime - sample.sourceTime <= maxMarkAge * 1_000 && crossesLiquidation(terms, sample.mark)) {
+    return { reason: "liquidation" as const, sample };
+  }
+  return null;
 }
 function fresh(sample: ClosingMark, chainTime: number) {
   const chainAge = chainTime - sample.observed;
@@ -65,7 +82,7 @@ export async function settleLocalPositions(
   const { program, legacyProgram } = config;
   const before = now + sampleWindow;
   const due = registry.due(genesis, before);
-  const jobs = [...due, ...(config.triggers || theses || config.scenarios ? registry.watch(genesis, before) : [])];
+  const jobs = [...due, ...registry.watch(genesis, before, Boolean(config.triggers || theses || config.scenarios))];
   if (!jobs.length) return;
   const addresses = jobs.map(({ vault }) => vault);
   const triggerAddresses = await Promise.all(jobs.map(async ({ vault, terms }) =>
@@ -80,16 +97,18 @@ export async function settleLocalPositions(
     { commitment, encoding: "base64", minContextSlot: context.slot }).send(rpcOptions())).value : [];
   const observedAt = await chainClock(context.slot);
   let finalizedHeight: ReturnType<ReturnType<typeof rpc.getBlockHeight>["send"]> | undefined;
+  const marketReads = new Map<string, ReturnType<typeof readPositionMarket>>();
 
   await Promise.all(jobs.map(async (job, index) => {
     const { vault, terms, attempt } = job;
     const account = value[index];
     try {
       const scenario = config.scenarios && isScenarioMarket(terms);
+      const perp = terms.expires === PERP_POSITION && !isScenarioMarket(terms);
       const phase = positionPhase(terms.expires, observedAt);
       if (!account) {
-        if (observedAt >= terms.expires + 5) registry.finish(vault);
-        else if (scenario && await (finalizedHeight ??= rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions())) >
+        if (!perp && observedAt >= terms.expires + 5) registry.finish(vault);
+        else if ((scenario || perp) && await (finalizedHeight ??= rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions())) >
           BigInt(terms.lastValidBlockHeight)) {
           const { value: finalizedVault } = await rpc.getAccountInfo(vault, { commitment: "finalized",
             encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send(rpcOptions());
@@ -103,7 +122,11 @@ export async function settleLocalPositions(
       }
       const verified = await verifyPositionVault(terms, account);
       if (verified.state !== "open" || phase === "refundable") {
-        if (registry.finish(vault)) log({ vault, status: verified.state === "open" ? "refund-eligible" : verified.state });
+        if (perp) {
+          const finalized = (await rpc.getAccountInfo(vault, { commitment: "finalized", encoding: "base64" }).send(rpcOptions())).value;
+          if (!finalized || (await verifyPositionVault(terms, finalized)).state === "open") return;
+        }
+        if (registry.finish(vault)) log({ vault, status: verified.state === "open" ? "refund-eligible" : verified.settlement.reason ?? verified.state });
         return;
       }
       const sidecar = sidecars[index];
@@ -128,25 +151,29 @@ export async function settleLocalPositions(
             await rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions()) > BigInt(attempt.lastValidBlockHeight)) {
             registry.release(vault, attempt);
           }
-        } else if (!status && (attempt.scenarioResolution || phase === (triggered || thesisExit ? "active" : "settling"))) {
+        } else if (!status && !attempt.perpExit && (attempt.scenarioResolution || phase === (triggered || thesisExit ? "active" : "settling"))) {
           await broadcastTransfer(attempt.wire, attempt.signature);
         }
         return;
       }
 
-      const nearMaturity = observedAt >= terms.expires - sampleWindow;
+      const nearMaturity = !perp && observedAt >= terms.expires - sampleWindow;
       const armed = phase === "active" && triggers && !triggers.fired &&
         (triggers.takeProfit !== null || triggers.stopLoss !== null) ? triggers : null;
-      if (!nearMaturity && !armed && !evidence && !scenario) return;
-      const detail = await readPositionMarket(terms.venue, terms.id).catch(() => null);
+      if (!nearMaturity && !armed && !evidence && !scenario && !perp) return;
+      const key = JSON.stringify([terms.venue, terms.id]);
+      if (!marketReads.has(key)) marketReads.set(key, readPositionMarket(terms.venue, terms.id).catch(() => null));
+      const detail = await marketReads.get(key)!;
       const current = await chainClock();
-      const sample = observePositionMark(terms, detail, current, Date.now());
+      const wallTime = Date.now();
+      const sample = observePositionMark(terms, detail, current, wallTime);
       if (sample === "changed") {
         registry.discardMark(vault, job.sample);
         return;
       }
       const final = scenario && detail?.scenarioResult && detail.venueResult !== undefined
         ? { legs: detail.scenarioResult, outcome: detail.venueResult } : undefined;
+      const perpExit = perp ? selectPerpExit(terms, detail, current, wallTime) : null;
       let mark = job.sample;
       const useBeforeMaturity = mark && fresh(mark, current) && mark.observed <= terms.expires;
       if (sample && withinMaturityWindow(terms, sample) &&
@@ -156,18 +183,20 @@ export async function settleLocalPositions(
       }
 
       const currentPhase = positionPhase(terms.expires, current);
-      const triggerRevision = armed && sample && currentPhase === "active" && sample.observed > armed.armed &&
+      const triggerRevision = !perpExit && armed && sample && currentPhase === "active" && sample.observed > armed.armed &&
         crossedTrigger(terms.side, armed, sample.mark) ? armed.revision : undefined;
-      const thesisEvidence = triggerRevision === undefined && approval && evidence && sample && currentPhase === "active" &&
+      const thesisEvidence = !perpExit && triggerRevision === undefined && approval && evidence && sample && currentPhase === "active" &&
         sample.observed > approval.armed ? evidence : undefined;
       if (triggerRevision !== undefined || thesisEvidence) mark = sample;
-      if (final) mark = { mark: final.outcome * 10_000, observed: current, sourceTime: Date.now() };
-      else if (scenario && triggerRevision === undefined && !thesisEvidence) return;
-      const requiredPhase = final !== undefined ? currentPhase : triggerRevision !== undefined || thesisEvidence ? "active" : "settling";
+      if (perpExit) mark = perpExit.sample;
+      else if (final) mark = { mark: final.outcome * 10_000, observed: current, sourceTime: wallTime };
+      else if ((scenario || perp) && triggerRevision === undefined && !thesisEvidence) return;
+      const requiredPhase = final !== undefined ? currentPhase : perpExit || triggerRevision !== undefined || thesisEvidence ? "active" : "settling";
       if (requiredPhase === "refundable" || !mark || !fresh(mark, current) || currentPhase !== requiredPhase) return;
 
       const [instruction, latest] = await Promise.all([
-        final ? oracleScenarioResolution(terms, vault, final.legs, mark.observed)
+        perpExit ? oraclePerpExit(terms, vault, perpExit.reason, mark.mark, mark.observed)
+          : final ? oracleScenarioResolution(terms, vault, final.legs, mark.observed)
           : triggerRevision !== undefined ? oracleTriggerCloseInstruction(terms, vault, mark.mark, mark.observed, triggerRevision)
           : thesisEvidence && approval ? oracleThesisExitInstruction(terms, vault, mark.mark, mark.observed, approval.commitment, thesisEvidence)
             : oracleCloseInstruction(terms, vault, mark.mark, mark.observed),
@@ -177,7 +206,8 @@ export async function settleLocalPositions(
         setTransactionMessageFeePayerSigner(oracle, createTransactionMessage({ version: 0 }))));
       const signed = await signTransactionMessageWithSigners(message);
       const reserved = { ...mark, signature: getSignatureFromTransaction(signed), wire: getBase64EncodedWireTransaction(signed),
-        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision, thesisEvidence, scenarioResolution: final !== undefined || undefined };
+        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision, thesisEvidence,
+        scenarioResolution: final !== undefined || undefined, perpExit: perpExit?.reason };
       const sendAt = await chainClock();
       if (positionPhase(terms.expires, sendAt) !== requiredPhase || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;
       if (final === undefined && thesisEvidence && approval && await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== thesisEvidence) {

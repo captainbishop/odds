@@ -1,7 +1,7 @@
 import { isScenarioMarket, scenarioOutcome } from "./scenario.ts";
 import type { ScenarioResult } from "./types.ts";
 import { getAddressEncoder, getBase64Encoder } from "@solana/kit";
-import { marketDigest, positionCollateral, positionPriceResult, validTriggerLevels, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
+import { crossesLiquidation, marketDigest, positionCollateral, positionPriceResult, validTriggerLevels, PERP_POSITION, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
 import type { PositionTerms, PositionTriggers, ThesisExitApproval } from "./position-protocol.ts";
 import type { PositionSettlement } from "./wallet-store.ts";
 
@@ -58,6 +58,7 @@ export async function verifyPositionVault(terms: PositionTerms, value: VaultAcco
   const view = new DataView(Uint8Array.from(data).buffer);
   const accounts = [terms.trader, terms.maker, terms.protector, terms.oracle];
   const scenario = isScenarioMarket(terms);
+  const perp = terms.expires === PERP_POSITION && !scenario;
   const proposed = positionCollateral(terms);
   if (!accounts.every((address, index) => equalBytes(data.slice(1 + index * 32, 33 + index * 32), getAddressEncoder().encode(address))) ||
       view.getBigUint64(129, true) !== BigInt(terms.nonce) || !equalBytes(data.slice(137, 169), await marketDigest(terms)) ||
@@ -72,21 +73,25 @@ export async function verifyPositionVault(terms: PositionTerms, value: VaultAcco
   if (state === (scenario ? 4 : 1) && value.lamports >= total) return { state: "open" };
   const scenarioResult: ScenarioResult | undefined = scenario && state >= 6 && state <= 8
     ? [state >= 7 ? 1 : 0, state === 7 ? 0 : 1] : undefined;
-  if (state === 2 || state === 3 || scenarioResult) {
+  const reason = perp ? state === 9 ? "void" : state === 10 ? "liquidation" : state === 11 ? "resolution" : undefined : undefined;
+  if (state === 2 || (state === 3 && !perp) || scenarioResult || reason) {
     const mark = view.getUint16(220, true);
     const traderPayout = view.getBigUint64(222, true);
     const makerPayout = view.getBigUint64(230, true);
     const protectionReturned = view.getBigUint64(238, true);
     if (mark > 10_000 || traderPayout + makerPayout + protectionReturned !== total ||
-        (scenarioResult && mark !== Number(scenarioOutcome(...scenarioResult)) * 10_000)) {
+        (scenarioResult && mark !== Number(scenarioOutcome(...scenarioResult)) * 10_000) ||
+        (reason === "liquidation" && !crossesLiquidation(terms, mark))) {
       throw new Error("The settlement amounts could not be verified.");
     }
     const { pnl, reserveUsed } = positionPriceResult(terms, mark);
-    const valid = state !== 3
+    const refunded = state === 3 || reason === "void";
+    const valid = !refunded
       ? traderPayout === proposed.trader - proposed.closeFee + pnl + reserveUsed && protectionReturned === proposed.protection - reserveUsed
       : mark === terms.entry && traderPayout === proposed.trader && protectionReturned === proposed.protection;
     if (!valid) throw new Error("The settlement does not match the funded terms.");
-    return { state: state === 3 ? "refunded" : "settled", settlement: { mark, traderPayout, protectionReturned, ...(scenarioResult && { scenarioResult }) } };
+    return { state: refunded ? "refunded" : "settled", settlement: { mark, traderPayout, protectionReturned,
+      ...(scenarioResult && { scenarioResult }), ...(reason && { reason }) } };
   }
   throw new Error("The position state could not be verified.");
 }

@@ -4,9 +4,9 @@ import type { Address } from "@solana/kit";
 import { readPositionMarket } from "./scenario-market";
 import { entryPrice, entryRegistry } from "./scenario-entry";
 import { gtaScenario, isScenarioMarket, scenarioFallback, scenarioThesis } from "./scenario";
-import { openingTransaction, positionAddress, positionCollateral, traderCloseTransaction, validLeverage, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
+import { crossesLiquidation, openingTransaction, positionAddress, positionCollateral, traderCloseTransaction, validLeverage, PERP_POSITION, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
-import { reviewDepth, satisfiesEntryLimit } from "./review";
+import { referenceMark, reviewDepth, satisfiesEntryLimit } from "./review";
 import { rpcOptions, walletNetwork } from "./wallet-chain";
 import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain";
 import { localPositionConfig, readPositionSigners } from "./local-position-config";
@@ -47,7 +47,8 @@ export function localCloseRequest(value: unknown): CloseRequest | null {
       !terms || !localPositionRequest(terms)) return null;
   if (![terms.program, terms.maker, terms.protector, terms.oracle].every(address => typeof address === "string" && isAddress(address)) ||
       typeof terms.nonce !== "string" || !/^\d{1,20}$/.test(terms.nonce) || BigInt(terms.nonce) > 0xffff_ffff_ffff_ffffn ||
-      !Number.isInteger(terms.entry) || terms.entry < 1 || terms.entry >= 10_000 || !Number.isSafeInteger(terms.expires)) return null;
+      !Number.isInteger(terms.entry) || terms.entry < 1 || terms.entry >= 10_000 || !Number.isSafeInteger(terms.expires) || terms.expires < 0 ||
+      (terms.expires === PERP_POSITION && isScenarioMarket(terms))) return null;
   return { vault, genesis, terms };
 }
 
@@ -70,7 +71,8 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
   const wall = Date.now();
   const sample = observePositionMark(terms, detail, now, wall);
   if (!sample || sample === "changed") throw new PositionQuoteError("Closing requires a fresh two-sided mark for the original market.");
-  const reviewUntil = Math.min(sample.sourceTime + (QUOTE_WINDOW - 3) * 1000, wall + (terms.expires - now - 2) * 1000);
+  const reviewUntil = Math.min(sample.sourceTime + (QUOTE_WINDOW - 3) * 1000,
+    terms.expires === PERP_POSITION ? Infinity : wall + (terms.expires - now - 2) * 1000);
   if (reviewUntil - wall < 4_000) throw new PositionQuoteError("The mark is too old or the position is approaching maturity.");
   const quote = { vault, genesis, mark: sample.mark, observed: sample.observed, reviewUntil,
     blockhash: lifetime.blockhash, lastValidBlockHeight: lifetime.lastValidBlockHeight.toString() };
@@ -101,6 +103,10 @@ export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...re
   config: NonNullable<ReturnType<typeof localPositionConfig>>, copy?: CopyLimits): Promise<PositionQuote> {
   const { program, signers, settlementDb } = config;
   const scenario = isScenarioMarket(request);
+  const eventPerp = config.eventPerps && !scenario && (!copy || copy.expires === PERP_POSITION);
+  if ((eventPerp && !settlementDb) || (copy?.expires === PERP_POSITION && !eventPerp)) {
+    throw new PositionQuoteError("The event position service is unavailable.");
+  }
   if (scenario && (!config.scenarios || !settlementDb || request.side !== "up")) {
     throw new PositionQuoteError("The funded scenario is available as a long on the configured test network.");
   }
@@ -142,9 +148,9 @@ export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...re
   // Localnet may resume a ledger whose clock is behind the live reference venue.
   const observed = now - age;
   const remaining = detail.market.closeAt ? Math.floor((Date.parse(detail.market.closeAt) - wallTime) / 1000) : Infinity;
-  const termSeconds = scenario && remaining >= 45 ? remaining + scenarioFallback
+  const termSeconds = eventPerp ? PERP_POSITION : scenario && remaining >= 45 ? remaining + scenarioFallback
     : Math.min(15 * 60, remaining, copy ? copy.expires - now : Infinity);
-  const expires = now + termSeconds;
+  const expires = eventPerp ? PERP_POSITION : now + termSeconds;
   let reviewUntil = bookTime + (QUOTE_WINDOW - 2) * 1000;
   if (entryWatch && settlementDb) {
     const registry = entryRegistry(settlementDb);
@@ -159,7 +165,7 @@ export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...re
       reviewUntil = Math.min(reviewUntil, watch.until);
     } finally { registry.close(); }
   }
-  if (age > QUOTE_WINDOW - 8 || termSeconds < 45 || (scenario && (remaining < 45 || termSeconds > 370 * 86_400))) {
+  if (age > QUOTE_WINDOW - 8 || remaining < 45 || (!eventPerp && termSeconds < 45) || (scenario && termSeconds > 370 * 86_400)) {
     throw new PositionQuoteError("The quote is too old or the market is about to close. Try another quote or market.");
   }
   if (new Set([request.trader, maker.address, protector.address, oracle.address]).size !== 4) {
@@ -169,6 +175,12 @@ export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...re
     nonce: randomBytes(8).readBigUInt64LE().toString(), entry: Math.round(depth.average * 10_000), observed, expires,
     blockhash: latest.value.blockhash, lastValidBlockHeight: latest.value.lastValidBlockHeight.toString() };
   if (terms.entry <= 0 || terms.entry >= 10_000) throw new PositionQuoteError("The position needs an entry between 0¢ and 100¢.");
+  if (eventPerp) {
+    const mark = referenceMark(detail.book, wallTime);
+    if (mark === null || crossesLiquidation(terms, Math.round(mark * 10_000))) {
+      throw new PositionQuoteError("The current book cannot quote a position inside its maintenance margin.");
+    }
+  }
   const thesisExit = thesis ? { thesis, token: randomBytes(32).toString("hex"), revision: randomUUID(), rent: exitRent.toString() } : undefined;
   const commitment = thesisExit && await thesisExitCommitment(await thesisTokenId(thesisExit.token), thesisExit.revision, thesisExit.thesis);
   const { vault, transaction } = await openingTransaction(terms, commitment);

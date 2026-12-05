@@ -81,6 +81,7 @@ export function releaseTransfer(scope: string, signature: Signature) {
 
 export type PositionState = "pending" | "open" | "settled" | "refunded" | "expired" | "failed" | "old-network";
 export type PositionSettlement = { mark: number; traderPayout: bigint; protectionReturned: bigint;
+  reason?: "liquidation" | "resolution" | "void";
   scenarioResult?: ScenarioResult;
   thesisExit?: { evidence: string; address: Address };
   trigger?: { kind: TriggerKind; mark: number; address: Address } };

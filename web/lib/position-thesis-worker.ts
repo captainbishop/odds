@@ -4,6 +4,7 @@ import { checkScenarioDate, gtaScenario, scenarioThesis } from "./scenario.ts";
 import { scenarioReleaseEvidence } from "./scenario-evidence.ts";
 import { readNews, readScenarioNews } from "./news.ts";
 import { assessPositionThesis } from "./position-thesis-agent.ts";
+import { positionPhase } from "./position-protocol.ts";
 import { verifyPositionVault } from "./position-vault.ts";
 import type { ThesisRegistry } from "./thesis-registry.ts";
 import { rpcOptions } from "./wallet-chain.ts";
@@ -35,7 +36,7 @@ export async function checkPositionTheses(registry: ThesisRegistry) {
         registry.record(watch, now, null);
         return;
       }
-      if (terms.expires <= Number(chainTime) || !account || (await verifyPositionVault(terms, account)).state !== "open") {
+      if (positionPhase(terms.expires, Number(chainTime)) !== "active" || !account || (await verifyPositionVault(terms, account)).state !== "open") {
         registry.record(watch, now, ended);
         return;
       }

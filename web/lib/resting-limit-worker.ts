@@ -3,7 +3,7 @@ import { appendTransactionMessageInstruction, assertIsFullySignedTransaction, co
   getBase64EncodedWireTransaction, getSignatureFromTransaction, partiallySignTransaction, setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash } from "@solana/kit";
 import type { Address, Base64EncodedWireTransaction, KeyPairSigner, Signature } from "@solana/kit";
-import { QUOTE_WINDOW } from "./position-protocol.ts";
+import { crossesLiquidation, PERP_POSITION, QUOTE_WINDOW } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import { verifyPositionVault } from "./position-vault.ts";
 import { fillLimitInstruction, releaseLimitInstruction, verifyRestingLimit } from "./resting-limit.ts";
@@ -22,8 +22,9 @@ const referenceAge = QUOTE_WINDOW - 8;
 
 export function eligibleLimitQuote(terms: LimitTerms, placed: number, detail: MarketDetail | null, chainTime: number, wallTime: number) {
   if (!detail?.book || detail.marketClosed || detail.market.id !== terms.id || detail.market.venue !== terms.venue ||
-      detail.market.outcome !== terms.outcome || digest(detail.rules) !== terms.rulesVersion || chainTime >= terms.expires ||
-      referenceMark(detail.book, wallTime) === null) return null;
+      detail.market.outcome !== terms.outcome || digest(detail.rules) !== terms.rulesVersion || chainTime >= terms.expires) return null;
+  const mark = referenceMark(detail.book, wallTime);
+  if (mark === null) return null;
   const { book } = detail;
   const sourceTime = Math.min(Date.parse(book.fetchedAt), Date.parse(book.publishedAt ?? book.fetchedAt));
   const sourceAge = Math.ceil((wallTime - sourceTime) / 1000);
@@ -36,10 +37,12 @@ export function eligibleLimitQuote(terms: LimitTerms, placed: number, detail: Ma
   const worstFill = terms.side === "up" ? Math.ceil(worstTicks) : Math.floor(worstTicks);
   const entry = Math.round(depth.average * 10_000);
   if (!satisfiesEntryLimit(terms.side, worstFill, terms.limit) || !satisfiesEntryLimit(terms.side, entry, terms.limit)) return null;
-  const remaining = detail.market.closeAt ? Math.floor((Date.parse(detail.market.closeAt) - wallTime) / 1000) : terms.positionTerm;
+  const perp = terms.positionTerm === PERP_POSITION;
+  if (perp && crossesLiquidation({ ...terms, entry, leverage: 2 }, Math.round(mark * 10_000))) return null;
+  const remaining = detail.market.closeAt ? Math.floor((Date.parse(detail.market.closeAt) - wallTime) / 1000) : Infinity;
   const term = Math.min(terms.positionTerm, remaining);
-  if (!Number.isSafeInteger(term) || term < 55) return null;
-  const positionExpires = chainTime + term;
+  if (remaining < 55 || !Number.isSafeInteger(term) || (!perp && term < 55)) return null;
+  const positionExpires = perp ? PERP_POSITION : chainTime + term;
   const quoteDigest = digest(JSON.stringify(["odds-limit-book-v1", terms.venue, terms.id, terms.outcome, terms.rulesVersion, terms.side,
     terms.contracts, book.fetchedAt, book.publishedAt, book.bids.map(({ price, size }) => [price, size]),
     book.asks.map(({ price, size }) => [price, size]), entry, worstFill, observed, positionExpires]));
@@ -143,13 +146,14 @@ export async function runRestingLimits(registry: RestingLimitRegistry, settlemen
         } else if (!attemptStatus && attempt.kind === "refund") {
           await broadcast(attempt.wire, attempt.signature);
         } else if (!attemptStatus && attempt.kind === "fill" && now <= attempt.fill.terms.observed + referenceAge &&
-            now < terms.expires && attempt.fill.terms.expires - now >= 55) {
+            now < terms.expires && (attempt.fill.terms.expires === PERP_POSITION || attempt.fill.terms.expires - now >= 55)) {
           const detail = await marketFor(terms);
           const current = await rpc.getSlot({ commitment }).send(rpcOptions()).then(chainTime);
           const quote = eligibleLimitQuote(terms, record.placed, detail, current, Date.now());
           if (quote?.entry === attempt.fill.terms.entry && quote.worstFill === attempt.fill.worstFill &&
               current <= attempt.fill.terms.observed + referenceAge &&
-              attempt.fill.terms.expires <= quote.positionExpires && attempt.fill.terms.expires - current >= 55) {
+              (quote.positionExpires === PERP_POSITION ? attempt.fill.terms.expires === PERP_POSITION :
+                attempt.fill.terms.expires <= quote.positionExpires && attempt.fill.terms.expires - current >= 55)) {
             await broadcast(attempt.wire, attempt.signature);
           }
         }

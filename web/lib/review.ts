@@ -29,7 +29,7 @@ export function referenceMark(book: MarketDetail["book"], now: number) {
 
 export type PositionReference =
   | { kind: "live"; price: number; at: string; url: string }
-  | { kind: "resolved"; price: 0 | 1; url: string }
+  | { kind: "resolved"; price: number; url: string }
   | { kind: "closed" | "unavailable" | "stale" | "one-sided" | "crossed" | "changed" };
 
 export function positionReference(
@@ -41,6 +41,9 @@ export function positionReference(
     return { kind: "changed" };
   }
   if (detail.venueResult !== undefined) return { kind: "resolved", price: detail.venueResult, url: market.url };
+  if (detail.marketClosed && detail.venueSettlementMark !== undefined) {
+    return { kind: "resolved", price: detail.venueSettlementMark / 10_000, url: market.url };
+  }
   if (detail.marketClosed) return { kind: "closed" };
   if (!book || !now) return { kind: "unavailable" };
   const quality = bookStatus(book, now);

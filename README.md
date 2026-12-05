@@ -48,7 +48,7 @@ A trader can ask **@Odds** which contract a headline affects, then ask what woul
 
 After opening, the trader can ask Odds to watch the reason they took the position. A thesis alert shows the source passage and rule that triggered it. If the trader granted permission when opening, Odds can close that specific position at a fresh mark when qualifying evidence contradicts the approved thesis. The trader can revoke that permission while the position is open. [Thesis controls](docs/x-interface.md#protected-positions-on-localnet)
 
-The funded reserve covers the part of a protected position’s adverse price move beyond the trader’s own price margin. It is deposited in the Solana vault at opening. A closed receipt shows how much protection was used and what the position returned after fees. A trader can still lose their own price margin and pay applicable fees.
+The funded reserve is locked in the Solana vault at opening. It counts toward maintenance margin and covers losses beyond the trader’s own price margin. A closed receipt shows how much protection was used and what the position returned after fees. A trader can still lose all their price margin and pay applicable fees.
 
 ## What you can do today
 
@@ -58,7 +58,7 @@ The funded reserve covers the part of a protected position’s adverse price mov
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |
 | Verified fill copying | Share an open Odds position. Ask the Agent to follow it in your own words. Odds sizes the copy against live venue depth using your margin and price limits. [Copy a fill](docs/x-interface.md#copy-a-verified-odds-fill) |
-| Protected positions | Open bounded long or short exposure to a market outcome on Localnet. Set TP/SL, close manually, track the funded reserve or claim a refund after a missed settlement window. |
+| Protected positions | Open long or short exposure to an outcome on Devnet. Track liquidation and funded reserve, set TP/SL, or confirm a manual close. Open event positions settle at the venue’s final payout. |
 | Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Watch a price limit, test event dates, and review one funded Localnet order. |
 | Thesis monitoring | Watch a position’s premise for new reporting. An opening signature can grant Odds permission to close that position on qualifying evidence. Revoke the grant while the position is open. |
 | Wallet and portfolio | Trade with the Solana wallet you connected to Odds, request test SOL, and see Odds receipts alongside connected venue positions, orders and fills. |
@@ -102,7 +102,7 @@ The vault records the closing mark and payouts. Odds reads the confirmed transac
 
 ## How the contract works
 
-For a protected position, the trader funds their maximum contribution to price loss and a fixed close fee. A maker funds the other side, and a protection provider escrows the balance needed to cover the adverse price boundary. The trader’s payout can reach zero. Normal positions have a finite term.
+The trader funds price margin and a fixed close fee. A maker funds the other side, and a protector locks the remainder of the trader’s maximum price loss. Leveraged event positions remain open while marked equity including this reserve meets maintenance. The review shows the position’s liquidation mark and the signed settlement rule. At 1× the full directional price loss is trader-funded.
 
 For a window trade, Odds verifies two cumulative markets with matching settlement rules. The earlier NO and later YES payouts sum to 2 when the event lands in the window, and to 1 when it lands earlier, later or never. The program subtracts 1 and pays the remaining amount from the trader and maker’s deposits. It requires consistent final results from both legs for outcome settlement. [Position program](contracts/odds-position/src/lib.rs)
 
@@ -146,7 +146,7 @@ The web suite covers order depth and freshness, window rule matching, agent grou
 
 ## Where Odds is going
 
-Public Odds settlement, shared social accounts and live event streams are future work. The current protected trade uses bounded, finite-term exposure. Perpetual funding and rollover are pending. Window discovery currently uses compatible deadlines within the same Polymarket event.
+Odds event positions use bounded exposure and settle when the venue finalizes the event. The preview has no periodic funding payments. Window discovery uses compatible deadlines within the same Polymarket event.
 
 ## Repo layout
 
