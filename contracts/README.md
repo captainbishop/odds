@@ -30,9 +30,32 @@ With Rust and the Anza CLI installed, run from the repository root.
 
 ```sh
 cargo test --locked --manifest-path contracts/odds-position/Cargo.toml
-cargo build-sbf --manifest-path contracts/odds-position/Cargo.toml
+cargo test --locked --manifest-path contracts/odds-community-market/Cargo.toml
 cargo test --locked --manifest-path contracts/odds-exchange/Cargo.toml
-cargo build-sbf --manifest-path contracts/odds-exchange/Cargo.toml
+cargo build-sbf --manifest-path contracts/odds-position/Cargo.toml -- --locked
+cargo build-sbf --manifest-path contracts/odds-community-market/Cargo.toml -- --locked
+cargo build-sbf --manifest-path contracts/odds-exchange/Cargo.toml -- --locked
 ```
 
 A local validator ran the compiled program through funded closes at 0 for a long and 10,000 for a short. In both cases, the stored receipt matched the recipients’ balance changes. The same run rejected stale opening marks, insufficient fee margin, and duplicate closes.
+
+## Match the Devnet binaries
+
+All three programs built from the public source with `cargo-build-sbf 4.5.0` and platform-tools `v1.57` match the bytes deployed on Devnet.
+
+| Program | SHA-256 of the executable |
+| --- | --- |
+| [Odds Position](https://explorer.solana.com/address/CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH?cluster=devnet) | `64be5db9732552eee0eebd1ada2debb341a0637e29810bc0461c99870dbaa3c0` |
+| [Odds Community Market](https://explorer.solana.com/address/BQUEvcyaXFCr6WHDW2k3rNtCwUnysTmg7npEHj42C8ka?cluster=devnet) | `2baf4a0b3ee57ac85cfe13887e4016260516416c8f9b7caeaa24fc75b52782a8` |
+| [Odds Exchange](https://explorer.solana.com/address/5ptMwPAqFkFdE8BDtHNFL1jJgrhmPBFVhDGaM6htMu4P?cluster=devnet) | `fb3511cf20a92922c471ed40c9332f2047045b10dbd11d2a9ec556782943f45f` |
+
+To compare Odds Exchange from the repository root, build into a temporary directory and download the finalized executable with the Solana CLI. The temporary CLI wallet needs no funds.
+
+```sh
+out="$(mktemp -d)"
+cargo build-sbf --manifest-path contracts/odds-exchange/Cargo.toml --tools-version v1.57 --sbf-out-dir "$out" -- --locked
+solana-keygen new --silent --no-bip39-passphrase --outfile "$out/reader.json"
+solana --url devnet --commitment finalized --keypair "$out/reader.json" program dump \
+  5ptMwPAqFkFdE8BDtHNFL1jJgrhmPBFVhDGaM6htMu4P "$out/deployed.so"
+cmp "$out/odds_exchange.so" "$out/deployed.so"
+```

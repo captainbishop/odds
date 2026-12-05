@@ -40,6 +40,12 @@ Browse markets and news on the [Odds preview](https://tryodds.vercel.app). **Log
 3. To try a window trade, review a long on a compatible later deadline. For example, try the June cutoff for US GPU compute futures. If the earlier market and paired depth qualify, **Open window ticket** carries your size across. Test a date in the new order review before signing. [Example source markets](https://polymarket.com/event/gpu-compute-futures-traded-in-the-us-by)
 4. Track the position on the market page or in **Portfolio → Positions**. Check estimated P&L and distance to liquidation, set take profit or stop loss, or watch your thesis. Open **Portfolio → Closed** after the position closes to see the payout, realized P&L and wallet costs. [Interface walkthrough](docs/x-interface.md)
 
+### Verify on Devnet
+
+- A 3× Odds position opened and closed against live Kalshi reference prices. The position program records the collateral and the payout. [Open transaction](https://explorer.solana.com/tx/TzUJbYTxxChWyh48v34U8Ez71hazfDAouwFZrnJNxDnEZC9Wm9LFHVRueyv6PFN5Jqwuifth7Lbhm3qTisjgrgN?cluster=devnet) · [Close transaction](https://explorer.solana.com/tx/HwRrFdZjxyk6DzkDXGhbhD9Z9mWf5tp91i4f3PgQPu5kZRmAWhgAVG87ZWvh6UYWmqmYeMHG6JpXcXfRXjLgdNi?cluster=devnet)
+- A trader asked Odds to prepare a community trade, reviewed the offer and signed. The trade settled after its published Solana block-height condition was met. [Match transaction](https://explorer.solana.com/tx/3DRZroFTUx129gVgUqp32tD8N5GWK54AZpZZ8qzYmPqAw2oUHQgtuDf111uT4pvPRhBaytDDn98UwPe4qfbyJnbV?cluster=devnet) · [Payout transaction](https://explorer.solana.com/tx/3Vum8vRdRuUAP2cmmrBeN2S9hJNcShTDwSDHCy4Pp3M3d3SuAzeMqi1hdPwuQSGgJVNmghteuNATfaBGWeR36xf2?cluster=devnet)
+- In the community exchange, the second and third resolver wallets recorded matching votes. The winning holder redeemed 0.00024 test SOL. [Market in Odds](https://tryodds.vercel.app/community-exchange?market=57Yd5H7shqHHt69wLH5ui9PdgosL6r22f96E4pBuZqx1) · [Second vote](https://explorer.solana.com/tx/5iPsUkt9krpNR7c4k9Dr7CZ94fHDXogeUFMAb3GgoZ77xCM1hWQQg7fngxNvjD2NrK5Rw1hTKSMUx1j1S9RGLdxV?cluster=devnet) · [Payout transaction](https://explorer.solana.com/tx/4fULGpzx13Qrjk9jmv9E71KFnPYoBF6hE4hVWrEfmK98ivnSc5iTJUJtVAN5QKznufbF7E4KHtugpLxYR2LH2AC4?cluster=devnet)
+
 ## Odds Agent and protected trading
 
 A trader can ask **@Odds** which contract a headline affects, then ask what would invalidate the trade. Odds brings the publisher’s evidence and the venue’s rule into the answer. In order review it uses the selected market and size to check an alternative window. For example, a deadline contract can count an event that happens in March, while a window trade can pay only for April through June. The trader reviews the window’s own price and terms before signing.
@@ -59,7 +65,7 @@ The funded reserve is locked in the Solana vault at opening. It counts toward ma
 | Verified fill copying | Share an open Odds position. Ask the Agent to follow it in your own words. Odds sizes the copy against live venue depth using your margin and price limits. [Copy a fill](docs/x-interface.md#copy-a-verified-odds-fill) |
 | Protected positions | Trade long or short on Devnet with isolated leverage, a funded reserve, a liquidation mark and optional take profit or stop loss. Market orders use fresh depth. Signed resting limits can fill once the whole size fits the price. |
 | Window trades | Trade an event within a date range where matching Polymarket rules and fresh depth support the pair. Compare payouts by event date, watch an entry price or review a funded order. |
-| Community markets | Publish an on-chain Yes/No market on Devnet, choose a resolver, and fund one side. A second wallet can fund the other side at the stated price. [Community market flow](docs/community-markets.md) |
+| Community markets | Publish a Yes/No market on Devnet, trade on its order book or pool, and settle with two matching votes from three specified resolver wallets. [Community market flow](docs/community-markets.md) |
 | Thesis monitoring | Watch a position’s premise for new reporting. An opening signature can grant Odds permission to close that position on qualifying evidence. Revoke the grant while the position is open. |
 | Wallet and portfolio | Use the Privy Solana wallet provisioned at email or Google sign-in, or connect an existing wallet such as Solflare. Request starter test SOL and see Odds receipts alongside connected venue positions, orders and fills. |
 | Venue orders | Connect a Polymarket signer or a Kalshi trading key. Review the outcome, size, limit and venue balance, then place an order or cancel its unfilled quantity. [Connection requirements](docs/x-interface.md#trading-with-a-venue-account) |
@@ -123,7 +129,7 @@ npm ci
 npm run dev
 ```
 
-Open the [local web app](http://localhost:3000). The default setup browses live data and uses a Devnet wallet. To use Qwen, set `GROQ_API_KEY` in `web/.env.local` or configure a local model endpoint. The [web setup](web/README.md#run-locally) lists the supported settings.
+Open the [local web app](http://localhost:3000). You can browse live market data without credentials. The hosted preview includes the Agent, sign-in and funded Devnet trading. To run those services locally, use the [Agent and account settings](web/README.md#run-locally) and the funded Localnet steps below.
 
 ### Run the funded Localnet flow
 
@@ -134,17 +140,16 @@ Open the [local web app](http://localhost:3000). The default setup browses live 
 
 ## Compile and test
 
-From the repository root:
+From a fresh checkout, run these from the repository root with Node.js 22.18 or newer. The web build and tests run without deployment credentials.
 
 ```sh
+npm ci --prefix web
 npm --prefix web test
 npm --prefix web run check:references
 npm --prefix web run build
-cargo test --locked --manifest-path contracts/odds-position/Cargo.toml
-cargo build-sbf --manifest-path contracts/odds-position/Cargo.toml
 ```
 
-The web suite covers order depth and freshness, window rule matching, agent grounding, wallet flows, and venue portfolio reads. The Rust suite covers escrow math, triggers and thesis exit constraints. [Test guide](test/)
+The web suite covers order depth and freshness, window rule matching, Agent grounding, wallet flows, and venue portfolio reads. The Rust tests cover escrow, settlement and trading rules across all three programs. You can also compare the binaries you build with the deployed executables from Devnet. [Test guide](test/) · [Rust build commands](contracts/README.md#verify-locally) · [Devnet binary verification](contracts/README.md#match-the-devnet-binaries)
 
 ## Preview scope
 
@@ -154,7 +159,7 @@ Odds event positions use bounded exposure and settle when the venue finalizes th
 
 | Path | Contents |
 | --- | --- |
-| [contracts/](contracts/) | Rust position program and local verification guide |
+| [contracts/](contracts/) | Rust position and community-market programs with local verification steps |
 | [web/app/](web/app/) | Interface, API routes and CSS |
 | [web/lib/](web/lib/) | Venue adapters, order logic, agent, wallet and settlement |
 | [scripts/](scripts/) | Settlement and watch workers, reference checks |
