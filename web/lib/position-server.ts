@@ -9,7 +9,7 @@ import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, 
 import { referenceMark, reviewDepth, satisfiesEntryLimit } from "./review";
 import { rpcOptions, walletNetwork } from "./wallet-chain";
 import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain";
-import { localPositionConfig, readPositionSigners } from "./local-position-config";
+import { localPositionConfig, readPositionOracles, readPositionSigners } from "./local-position-config";
 import { settlementRegistry } from "./settlement-registry";
 import { observePositionMark } from "./position-settlement";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
@@ -57,13 +57,15 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
     throw new PositionQuoteError("This position belongs to a different Solana deployment.");
   }
   const { value } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions());
-  if (!value || (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
+  const position = value && await verifyPositionVault(terms, value).catch(() => null);
+  if (position?.state !== "open") {
     throw new PositionQuoteError("This vault has no open position matching your trade.");
   }
-  const [detail, [oracle]] = await Promise.all([
-    readPositionMarket(terms.venue, terms.id), readPositionSigners(config.signers, ["oracle"]),
+  const [detail, oracles] = await Promise.all([
+    readPositionMarket(terms.venue, terms.id), readPositionOracles(config.signers),
   ]);
-  if (oracle.address !== terms.oracle) throw new PositionQuoteError("The position’s original oracle is unavailable.");
+  const oracle = oracles.find(({ address }) => address === position.oracle);
+  if (!oracle) throw new PositionQuoteError("The position’s active oracle is unavailable.");
   const { context, value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions());
   const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions());
   if (blockTime === null) throw new PositionQuoteError("Solana has not reported its clock yet.");
@@ -76,7 +78,7 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
   if (reviewUntil - wall < 4_000) throw new PositionQuoteError("The mark is too old or the position is approaching maturity.");
   const quote = { vault, genesis, mark: sample.mark, observed: sample.observed, reviewUntil,
     blockhash: lifetime.blockhash, lastValidBlockHeight: lifetime.lastValidBlockHeight.toString() };
-  const transaction = await traderCloseTransaction(terms, quote);
+  const transaction = await traderCloseTransaction({ ...terms, oracle: position.oracle }, quote);
   const message = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
   const { value: fee } = await rpc.getFeeForMessage(message, { commitment: "confirmed" }).send(rpcOptions());
   if (fee === null) throw new PositionQuoteError("The closing quote expired. Review a fresh mark.");
@@ -87,11 +89,12 @@ export async function quoteLocalClose({ vault, genesis, terms }: CloseRequest, c
 export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequest, config: NonNullable<ReturnType<typeof localPositionConfig>>) {
   if (!config.triggers || !config.settlementDb || terms.program !== config.program || await verifiedGenesis() !== genesis ||
       await positionAddress(terms) !== vault) throw new PositionQuoteError("TP/SL is unavailable for this position.");
-  const [{ value }, [oracle]] = await Promise.all([
+  const [{ value }, oracles] = await Promise.all([
     rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64" }).send(rpcOptions()),
-    readPositionSigners(config.signers, ["oracle"]),
+    readPositionOracles(config.signers),
   ]);
-  if (terms.oracle !== oracle.address || !value || (await verifyPositionVault(terms, value).catch(() => null))?.state !== "open") {
+  const position = value && await verifyPositionVault(terms, value).catch(() => null);
+  if (position?.state !== "open" || !oracles.some(({ address }) => address === position.oracle)) {
     throw new PositionQuoteError("This vault has no open position the worker can watch.");
   }
   const registry = settlementRegistry(config.settlementDb);

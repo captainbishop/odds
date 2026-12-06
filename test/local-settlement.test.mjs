@@ -4,7 +4,7 @@ import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { selectClosingMark, selectPerpExit } from "../web/lib/position-settlement.ts";
+import { canReplaySettlement, selectClosingMark, selectPerpExit } from "../web/lib/position-settlement.ts";
 import { thesisEvidenceDigest, thesisExitCommitment, thesisTokenId } from "../web/lib/position-thesis.ts";
 import { thesisRegistry } from "../web/lib/thesis-registry.ts";
 import { settlementRegistry } from "../web/lib/settlement-registry.ts";
@@ -68,6 +68,20 @@ test("an event position stays on the watch list and never appears in timed settl
     await unlink(path);
     await rmdir(dir);
   }
+});
+
+test("an uncertain event exit can replay its signed transaction only while its mark is fresh", () => {
+  const attempt = { mark: 299, observed: 200, sourceTime: wall,
+    signature: "settlement-signature", wire: "signed-wire", lastValidBlockHeight: "270" };
+  for (const perpExit of ["liquidation", "resolution"]) {
+    const exit = { ...attempt, perpExit };
+    assert.equal(canReplaySettlement(exit, "active", 202, wall + 2_000), true);
+    assert.equal(canReplaySettlement(exit, "active", 202, wall + 60_000), false);
+    assert.equal(canReplaySettlement(exit, "active", 260, wall + 2_000), false);
+    assert.equal(canReplaySettlement(exit, "refundable", 202, wall + 2_000), false);
+  }
+  assert.equal(canReplaySettlement(attempt, "active", 202, wall + 2_000), false);
+  assert.equal(canReplaySettlement(attempt, "settling", 202, wall + 2_000), true);
 });
 
 test("a pre-maturity sample and one signed attempt survive restarts and competing workers", async () => {
@@ -156,6 +170,16 @@ test("a thesis exit uses only new reporting for the approved position and thesis
     assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt + 1_000), await thesisEvidenceDigest(newest));
     assert.equal(await registry.closeEvidence(position.vault, "different-network", commitment, openedAt + 1_000), null);
     assert.equal(await registry.closeEvidence(position.vault, "local", "f".repeat(64), openedAt + 1_000), null);
+    registry.record(registry.due("local", openedAt + 30_000)[0], openedAt + 30_000, null);
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, openedAt + 62_000), null);
+    const correctedAt = openedAt + 63_000;
+    registry.record(registry.due("local", correctedAt - 1)[0], correctedAt - 1,
+      { state: "watching", fingerprint: "fresh-conflict", alert: newest });
+    assert.ok(await registry.closeEvidence(position.vault, "local", commitment, correctedAt - 1));
+    registry.record(registry.due("local", correctedAt)[0], correctedAt,
+      { state: "watching", fingerprint: "corrected", alert: null });
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, correctedAt), null);
+    assert.equal(registry.read(token)?.alert, null);
   } finally {
     registry.close();
     await unlink(path);

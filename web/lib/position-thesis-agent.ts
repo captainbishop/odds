@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { askQwen } from "./agent-model.ts";
+import { askAgentModel } from "./agent-model.ts";
 import { marketWords } from "./market-discovery.ts";
 import type { ThesisAlert, ThesisWatch } from "./position-thesis.ts";
 import type { MarketDetail, Story } from "./types.ts";
@@ -52,7 +52,7 @@ export async function assessPositionThesis(
   if (!reports.length) return result;
 
   const { title: question, outcome } = context.market;
-  const reply = await askQwen(instruction, { thesis: watch.thesis, market: { title: question, outcome }, rules, reports }, 10_000, 300);
+  const reply = await askAgentModel(instruction, { thesis: watch.thesis, market: { title: question, outcome }, rules, reports }, 10_000, 300);
   if (!reply || !Array.isArray(reply.content)) return unavailable;
   if (reply.content.length === 0) return result;
   const [id, rawQuote, rawRule, rawReason] = reply.content;

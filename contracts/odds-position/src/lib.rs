@@ -32,6 +32,8 @@ const PERP_RESOLVED: u8 = 11;
 const MAINTENANCE_DIVISOR: u64 = 20;
 const REFUND_DELAY: i64 = 60;
 const POSITION_LEN: usize = 246;
+const ROTATED_POSITION_LEN: usize = POSITION_LEN + 40;
+const ORACLE_ROTATION_WINDOW: i64 = 300;
 const SEED: &[u8] = b"position";
 const TRIGGER_SEED: &[u8] = b"triggers";
 const TRIGGER_LEN: usize = 21;
@@ -88,6 +90,11 @@ enum Order {
     VoidPerp {
         observed: i64,
     },
+    RotateOracle {
+        revision: u64,
+        valid_after: i64,
+        valid_until: i64,
+    },
 }
 
 #[derive(BorshDeserialize)]
@@ -122,6 +129,12 @@ struct Position {
     expires: i64,
     close_mark: u16,
     payouts: [u64; 3],
+}
+
+#[derive(BorshDeserialize, BorshSerialize)]
+struct OracleRotation {
+    oracle: [u8; 32],
+    revision: u64,
 }
 
 #[derive(BorshDeserialize, BorshSerialize)]
@@ -280,6 +293,9 @@ pub fn process_instruction(
                 matches!(order, Order::RefundExpiredLimit),
             );
         }
+        Order::RotateOracle { revision, valid_after, valid_until } => {
+            return rotate_oracle(program_id, accounts, now, revision, valid_after, valid_until);
+        }
         _ => {}
     }
     let mut accounts = accounts.iter();
@@ -421,6 +437,7 @@ pub fn process_instruction(
     }
 
     let mut position = open_vault(program_id, vault, trader.key)?;
+    let active_oracle = oracle_rotation(vault)?.map_or(position.oracle, |rotation| rotation.oracle);
     require(
         [
             trader.key.to_bytes(),
@@ -431,7 +448,7 @@ pub fn process_instruction(
             position.trader,
             position.maker,
             position.protector,
-            position.oracle,
+            active_oracle,
         ],
         ProgramError::InvalidArgument,
     )?;
@@ -543,7 +560,8 @@ pub fn process_instruction(
         | Order::PlaceLimit(_)
         | Order::FillLimit(_)
         | Order::CancelLimit
-        | Order::RefundExpiredLimit => return Err(ProgramError::InvalidInstructionData),
+        | Order::RefundExpiredLimit
+        | Order::RotateOracle { .. } => return Err(ProgramError::InvalidInstructionData),
     };
     let total = amounts
         .iter()
@@ -554,7 +572,7 @@ pub fn process_instruction(
         .checked_sub(total)
         .ok_or(ProgramError::InsufficientFunds)?;
     require(
-        remaining >= Rent::get()?.minimum_balance(POSITION_LEN),
+        remaining >= Rent::get()?.minimum_balance(vault.data_len()),
         ProgramError::InsufficientFunds,
     )?;
 
@@ -572,20 +590,85 @@ pub fn process_instruction(
     save(vault, &position)
 }
 
+fn oracle_rotation(vault: &AccountInfo) -> Result<Option<OracleRotation>, ProgramError> {
+    match vault.data_len() {
+        POSITION_LEN => Ok(None),
+        ROTATED_POSITION_LEN => {
+            let data = vault.try_borrow_data()?;
+            let rotation = OracleRotation::try_from_slice(&data[POSITION_LEN..])
+                .map_err(|_| ProgramError::InvalidAccountData)?;
+            require(rotation.revision != 0, ProgramError::InvalidAccountData)?;
+            Ok(Some(rotation))
+        }
+        _ => Err(ProgramError::InvalidAccountData),
+    }
+}
+
+fn rotate_oracle(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    now: i64,
+    revision: u64,
+    valid_after: i64,
+    valid_until: i64,
+) -> ProgramResult {
+    let accounts = &mut accounts.iter();
+    let trader = next_account_info(accounts)?;
+    let maker = next_account_info(accounts)?;
+    let protector = next_account_info(accounts)?;
+    let oracle = next_account_info(accounts)?;
+    let vault = next_account_info(accounts)?;
+    let system = next_account_info(accounts)?;
+    require([trader, maker, protector, oracle].iter().all(|account| account.is_signer), ProgramError::MissingRequiredSignature)?;
+    require(trader.is_writable && vault.is_writable && system.key == &SYSTEM_ID, ProgramError::InvalidArgument)?;
+    let position = open_vault(program_id, vault, trader.key)?;
+    let parties = [position.trader, position.maker, position.protector];
+    require(
+        position.is_perp() && maker.key.to_bytes() == position.maker && protector.key.to_bytes() == position.protector
+            && !parties.contains(&oracle.key.to_bytes()) && oracle.key != vault.key && oracle.key != &SYSTEM_ID
+            && valid_after > 0 && valid_until > valid_after && valid_until - valid_after <= ORACLE_ROTATION_WINDOW
+            && (valid_after..=valid_until).contains(&now),
+        ProgramError::InvalidArgument,
+    )?;
+    let current = oracle_rotation(vault)?;
+    require(
+        revision == current.as_ref().map_or(0, |rotation| rotation.revision)
+            && oracle.key.to_bytes() != current.as_ref().map_or(position.oracle, |rotation| rotation.oracle),
+        ProgramError::InvalidArgument,
+    )?;
+    let next = revision.checked_add(1).ok_or(ProgramError::ArithmeticOverflow)?;
+    if current.is_none() {
+        let collateral = position.deposits().into_iter().try_fold(0u64, u64::checked_add)
+            .ok_or(ProgramError::ArithmeticOverflow)?;
+        let rent = Rent::get()?;
+        let required = rent.minimum_balance(ROTATED_POSITION_LEN).checked_add(collateral)
+            .ok_or(ProgramError::ArithmeticOverflow)?;
+        let top_up = required.saturating_sub(vault.lamports());
+        require(top_up <= rent.minimum_balance(ROTATED_POSITION_LEN) - rent.minimum_balance(POSITION_LEN),
+            ProgramError::InsufficientFunds)?;
+        transfer(trader, vault, system, top_up)?;
+        vault.resize(ROTATED_POSITION_LEN)?;
+    }
+    OracleRotation { oracle: oracle.key.to_bytes(), revision: next }
+        .serialize(&mut &mut vault.try_borrow_mut_data()?[POSITION_LEN..])
+        .map_err(|_| ProgramError::InvalidAccountData)
+}
+
 fn open_vault(
     program_id: &Pubkey,
     vault: &AccountInfo,
     trader: &Pubkey,
 ) -> Result<Position, ProgramError> {
     require(
-        vault.owner == program_id && vault.data_len() == POSITION_LEN,
+        vault.owner == program_id && matches!(vault.data_len(), POSITION_LEN | ROTATED_POSITION_LEN),
         ProgramError::IllegalOwner,
     )?;
-    let position = Position::try_from_slice(&vault.try_borrow_data()?)
+    let position = Position::try_from_slice(&vault.try_borrow_data()?[..POSITION_LEN])
         .map_err(|_| ProgramError::InvalidAccountData)?;
     require(
         (position.status == POSITION_OPEN || position.status == SCENARIO_OPEN)
-            && position.trader == trader.to_bytes(),
+            && position.trader == trader.to_bytes()
+            && (vault.data_len() == POSITION_LEN || position.is_perp()),
         ProgramError::InvalidAccountData,
     )?;
     let (expected, _) = Pubkey::find_program_address(
@@ -713,7 +796,7 @@ fn transfer<'a>(
 
 fn save(vault: &AccountInfo, position: &Position) -> ProgramResult {
     position
-        .serialize(&mut &mut vault.try_borrow_mut_data()?[..])
+        .serialize(&mut &mut vault.try_borrow_mut_data()?[..POSITION_LEN])
         .map_err(|_| ProgramError::InvalidAccountData)
 }
 

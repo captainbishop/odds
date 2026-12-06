@@ -4,6 +4,7 @@ import {
   getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, isAddress,
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
+import type { Address } from "@solana/kit";
 import type { ReadOddsWallet } from "./odds-wallet";
 import { crossedTrigger, openingTransaction, positionCloseAmounts, positionCollateral, positionPhase, positionTriggerAddress,
   refundInstruction, setThesisExitInstruction, setTriggersInstruction, thesisExitAddress, traderCloseTransaction,
@@ -134,7 +135,7 @@ async function verifyPositionExit(position: LocalPosition, kind: PositionExit, r
   if (status.state !== "open" || status.chainTime == null || phase !== (kind === "refund" ? "refundable" : "active")) {
     throw new Error(kind === "refund" ? "The vault is no longer ready for a refund." : "This position can no longer be closed early.");
   }
-  return { signer, chainTime: status.chainTime };
+  return { signer, chainTime: status.chainTime, oracle: status.oracle ?? position.terms.oracle };
 }
 
 export async function preparePositionRefund(position: LocalPosition, read: ReadOddsWallet) {
@@ -175,7 +176,7 @@ export async function submitPositionRefund(position: LocalPosition, review: Posi
   return broadcastTransfer(attempt.wire, attempt.signature);
 }
 
-async function verifiedClose(position: LocalPosition, quote: CloseQuote) {
+async function verifiedClose(position: LocalPosition, quote: CloseQuote, oracle: Address) {
   if (quote.vault !== position.vault || quote.genesis !== position.genesis ||
       !Number.isSafeInteger(quote.observed) || !Number.isSafeInteger(quote.reviewUntil) ||
       quote.reviewUntil <= Date.now() || quote.reviewUntil > Date.now() + QUOTE_WINDOW * 1000 ||
@@ -183,21 +184,21 @@ async function verifiedClose(position: LocalPosition, quote: CloseQuote) {
       typeof quote.lastValidBlockHeight !== "string" || !/^\d{1,20}$/.test(quote.lastValidBlockHeight)) {
     throw new Error("The close quote expired or doesn’t match your position. Review again.");
   }
-  const expected = await traderCloseTransaction(position.terms, quote);
+  const expected = await traderCloseTransaction({ ...position.terms, oracle }, quote);
   const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(quote.wire));
   if (!equal(expected.messageBytes, transaction.messageBytes) || transaction.signatures[position.terms.trader] ||
-      !transaction.signatures[position.terms.oracle]) throw new Error("The signed close doesn’t match the reviewed position.");
+      !transaction.signatures[oracle]) throw new Error("The signed close doesn’t match the reviewed position.");
   return transaction;
 }
 
 export async function preparePositionClose(position: LocalPosition, read: ReadOddsWallet) {
-  const { signer } = await verifyPositionExit(position, "close", read);
+  const { signer, oracle } = await verifyPositionExit(position, "close", read);
   const response = await fetch("/api/local-position/close", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ vault: position.vault, genesis: position.genesis, terms: position.terms }), signal: AbortSignal.timeout(16_000) });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) throw new Error(payload?.error ?? "Couldn’t get a closing quote.");
   const quote = payload as CloseQuote;
-  await verifiedClose(position, quote);
+  await verifiedClose(position, quote, oracle);
   const { value: balance } = await rpc.getBalance(signer.address, { commitment: "confirmed" }).send(rpcOptions());
   const fee = BigInt(quote.networkFee);
   return { quote, fee, canPayFee: balance >= fee, ...positionCloseAmounts(position.terms, quote.mark) };
@@ -207,10 +208,11 @@ export type PositionCloseReview = Awaited<ReturnType<typeof preparePositionClose
 
 export async function submitPositionClose(position: LocalPosition, review: PositionCloseReview, read: ReadOddsWallet) {
   const { quote } = review;
-  const [{ signer, chainTime }, transaction, height, { value: balance }] = await Promise.all([
-    verifyPositionExit(position, "close", read), verifiedClose(position, quote), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
+  const [{ signer, chainTime, oracle }, height, { value: balance }] = await Promise.all([
+    verifyPositionExit(position, "close", read), rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(position.terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
   ]);
+  const transaction = await verifiedClose(position, quote, oracle);
   if (Date.now() >= quote.reviewUntil || height >= BigInt(quote.lastValidBlockHeight) || quote.observed > chainTime || chainTime - quote.observed >= QUOTE_WINDOW - 2) {
     throw new Error("The close quote expired. Review a fresh price.");
   }
@@ -348,7 +350,7 @@ export async function refreshLocalPosition(position: LocalPosition) {
   return chainTime;
 }
 
-type LocalChainStatus = PositionStatus & { chainTime?: number | null; triggerLamports: bigint };
+type LocalChainStatus = PositionStatus & { chainTime?: number | null; oracle?: Address; triggerLamports: bigint };
 
 async function readLocalPositionStatus(position: LocalPosition): Promise<LocalChainStatus> {
   const { terms } = position;
@@ -372,7 +374,7 @@ async function readLocalPositionStatus(position: LocalPosition): Promise<LocalCh
   const triggerLamports = triggerAddress ? triggerAccount?.lamports ?? 0n : 0n;
   if (positionState.state === "open") {
     const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions()).catch(() => null);
-    return { state: "open", chainTime: blockTime === null ? null : Number(blockTime), triggers, thesisExit, triggerLamports };
+    return { state: "open", oracle: positionState.oracle, chainTime: blockTime === null ? null : Number(blockTime), triggers, thesisExit, triggerLamports };
   }
   if (triggers?.fired) {
     if (positionState.state !== "settled" || crossedTrigger(terms.side, triggers, positionState.settlement.mark) !== triggers.fired) {
@@ -389,7 +391,7 @@ async function readLocalPositionStatus(position: LocalPosition): Promise<LocalCh
   return { ...positionState, triggers: null, thesisExit: null, triggerLamports };
 }
 
-export async function localPositionStatus(position: LocalPosition): Promise<PositionStatus & { chainTime?: number | null }> {
+export async function localPositionStatus(position: LocalPosition): Promise<Omit<LocalChainStatus, "triggerLamports">> {
   const { triggerLamports: _, ...status } = await readLocalPositionStatus(position);
   return status;
 }

@@ -9,6 +9,7 @@ export type SettlementAttempt = ClosingMark & {
   signature: Signature;
   wire: Base64EncodedWireTransaction;
   lastValidBlockHeight: string;
+  oracleRevision?: string;
   triggerRevision?: string;
   thesisEvidence?: string;
   scenarioResolution?: boolean;

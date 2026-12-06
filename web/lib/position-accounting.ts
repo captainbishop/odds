@@ -1,6 +1,6 @@
 import { getBase58Encoder } from "@solana/kit";
 import type { Signature } from "@solana/kit";
-import { positionCollateral, positionPriceResult, SYSTEM } from "./position-protocol.ts";
+import { ORACLE_ROTATION_OPCODE, positionCollateral, positionPriceResult, SYSTEM } from "./position-protocol.ts";
 import { limitAddress } from "./resting-limit.ts";
 import { rpcOptions, verifiedGenesis, walletRpc as rpc } from "./wallet-chain.ts";
 import type { LocalPosition } from "./wallet-store.ts";
@@ -71,7 +71,7 @@ export async function readPositionCosts(position: LocalPosition) {
       if (!tx?.meta) return null;
       const row = readPositionTransaction(tx, position);
       if (!row) continue;
-      if (row.opcode === 3 || row.opcode === 5) {
+      if (row.opcode === 3 || row.opcode === 5 || row.opcode === ORACLE_ROTATION_OPCODE) {
         setupFees += row.fee;
         if (row.ok) {
           const rent = -row.change - row.fee;

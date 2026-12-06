@@ -62,7 +62,7 @@ export async function checkPositionTheses(registry: ThesisRegistry) {
           ...evidence, rule: detail.rules.split("\n\n")[0],
           reason: "The announced public release is outside April through June 2027.",
         } : null;
-        registry.record(watch, now, { state: "watching", fingerprint: null, alert, clearAlert: !alert });
+        registry.record(watch, now, { state: "watching", fingerprint: null, alert });
         return;
       }
       registry.record(watch, now, await assessPositionThesis(watch, detail, sources));

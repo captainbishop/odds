@@ -12,7 +12,7 @@ import type { PositionTerms } from "./position-protocol.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
 import { verifyPositionTriggers, verifyPositionVault, verifyThesisExitApproval } from "./position-vault.ts";
 import { positionReference } from "./review.ts";
-import type { ClosingMark, SettlementRegistry } from "./settlement-registry.ts";
+import type { ClosingMark, SettlementAttempt, SettlementRegistry } from "./settlement-registry.ts";
 import type { ThesisRegistry } from "./thesis-registry.ts";
 import type { MarketDetail } from "./types.ts";
 import { rpcOptions } from "./wallet-chain.ts";
@@ -59,10 +59,17 @@ export function selectPerpExit(terms: PositionTerms, detail: MarketDetail | null
   }
   return null;
 }
-function fresh(sample: ClosingMark, chainTime: number) {
+function fresh(sample: ClosingMark, chainTime: number, wallTime = Date.now()) {
   const chainAge = chainTime - sample.observed;
-  const wallAge = Date.now() - sample.sourceTime;
+  const wallAge = wallTime - sample.sourceTime;
   return chainAge >= 0 && chainAge <= maxMarkAge && wallAge >= 0 && wallAge <= maxMarkAge * 1_000;
+}
+
+export function canReplaySettlement(attempt: SettlementAttempt, phase: ReturnType<typeof positionPhase>, chainTime: number, wallTime = Date.now()) {
+  if (phase === "refundable" || !fresh(attempt, chainTime, wallTime)) return false;
+  if (attempt.scenarioResolution) return true;
+  const activeExit = attempt.perpExit !== undefined || attempt.triggerRevision !== undefined || attempt.thesisEvidence !== undefined;
+  return phase === (activeExit ? "active" : "settling");
 }
 
 async function chainClock(slot?: bigint) {
@@ -76,7 +83,7 @@ type SettlementLog = (entry: { status: string; vault: Address; signature?: strin
 
 export async function settleLocalPositions(
   registry: SettlementRegistry, config: Pick<NonNullable<ReturnType<typeof localPositionConfig>>, "program" | "legacyProgram" | "triggers" | "thesisExits" | "scenarios">,
-  oracle: KeyPairSigner, log: SettlementLog, theses?: ThesisRegistry,
+  oracles: readonly KeyPairSigner[], log: SettlementLog, theses?: ThesisRegistry,
 ) {
   const [genesis, now] = await Promise.all([verifiedGenesis(), chainClock()]);
   const { program, legacyProgram } = config;
@@ -116,7 +123,7 @@ export async function settleLocalPositions(
         }
         return;
       }
-      if ((terms.program !== program && terms.program !== legacyProgram) || terms.oracle !== oracle.address) {
+      if (terms.program !== program && terms.program !== legacyProgram) {
         if (phase === "refundable") registry.finish(vault);
         return;
       }
@@ -129,6 +136,14 @@ export async function settleLocalPositions(
         if (registry.finish(vault)) log({ vault, status: verified.state === "open" ? "refund-eligible" : verified.settlement.reason ?? verified.state });
         return;
       }
+      const oracleRevision = verified.oracleRevision.toString();
+      if (attempt && (attempt.oracleRevision ?? "0") !== oracleRevision) {
+        registry.release(vault, attempt);
+        return;
+      }
+      const oracle = oracles.find(({ address }) => address === verified.oracle);
+      if (!oracle) return;
+      const exitTerms = verified.oracle === terms.oracle ? terms : { ...terms, oracle: verified.oracle };
       const sidecar = sidecars[index];
       const triggers = sidecar === null ? null : verifyPositionTriggers(program, value[sidecar], terms.side);
       const approvalIndex = approvalIndices[index];
@@ -146,13 +161,17 @@ export async function settleLocalPositions(
         const [status] = await readServerSignatureStatuses([attempt.signature]);
         if (status?.err && status.confirmationStatus !== "processed") {
           registry.release(vault, attempt);
-        } else if (!status && !fresh(attempt, observedAt)) {
-          if (observedAt > attempt.observed + QUOTE_WINDOW ||
+        } else if (!status) {
+          if (canReplaySettlement(attempt, phase, observedAt)) {
+            if (thesisExit && (!approval || await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== attempt.thesisEvidence)) {
+              registry.release(vault, attempt);
+            } else {
+              await broadcastTransfer(attempt.wire, attempt.signature);
+            }
+          } else if (observedAt > attempt.observed + QUOTE_WINDOW ||
             await rpc.getBlockHeight({ commitment: "finalized" }).send(rpcOptions()) > BigInt(attempt.lastValidBlockHeight)) {
             registry.release(vault, attempt);
           }
-        } else if (!status && !attempt.perpExit && (attempt.scenarioResolution || phase === (triggered || thesisExit ? "active" : "settling"))) {
-          await broadcastTransfer(attempt.wire, attempt.signature);
         }
         return;
       }
@@ -195,18 +214,18 @@ export async function settleLocalPositions(
       if (requiredPhase === "refundable" || !mark || !fresh(mark, current) || currentPhase !== requiredPhase) return;
 
       const [instruction, latest] = await Promise.all([
-        perpExit ? oraclePerpExit(terms, vault, perpExit.reason, mark.mark, mark.observed)
-          : final ? oracleScenarioResolution(terms, vault, final.legs, mark.observed)
-          : triggerRevision !== undefined ? oracleTriggerCloseInstruction(terms, vault, mark.mark, mark.observed, triggerRevision)
-          : thesisEvidence && approval ? oracleThesisExitInstruction(terms, vault, mark.mark, mark.observed, approval.commitment, thesisEvidence)
-            : oracleCloseInstruction(terms, vault, mark.mark, mark.observed),
+        perpExit ? oraclePerpExit(exitTerms, vault, perpExit.reason, mark.mark, mark.observed)
+          : final ? oracleScenarioResolution(exitTerms, vault, final.legs, mark.observed)
+          : triggerRevision !== undefined ? oracleTriggerCloseInstruction(exitTerms, vault, mark.mark, mark.observed, triggerRevision)
+          : thesisEvidence && approval ? oracleThesisExitInstruction(exitTerms, vault, mark.mark, mark.observed, approval.commitment, thesisEvidence)
+            : oracleCloseInstruction(exitTerms, vault, mark.mark, mark.observed),
         rpc.getLatestBlockhash({ commitment }).send(rpcOptions()),
       ]);
       const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
         setTransactionMessageFeePayerSigner(oracle, createTransactionMessage({ version: 0 }))));
       const signed = await signTransactionMessageWithSigners(message);
       const reserved = { ...mark, signature: getSignatureFromTransaction(signed), wire: getBase64EncodedWireTransaction(signed),
-        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), triggerRevision, thesisEvidence,
+        lastValidBlockHeight: latest.value.lastValidBlockHeight.toString(), oracleRevision, triggerRevision, thesisEvidence,
         scenarioResolution: final !== undefined || undefined, perpExit: perpExit?.reason };
       const sendAt = await chainClock();
       if (positionPhase(terms.expires, sendAt) !== requiredPhase || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;

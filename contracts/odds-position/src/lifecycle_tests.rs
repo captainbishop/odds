@@ -31,6 +31,18 @@ struct Vault {
     data: Vec<u8>,
 }
 
+#[repr(C)]
+struct RuntimeVaultKey {
+    original_len: u32,
+    key: Pubkey,
+}
+
+#[repr(C)]
+struct RuntimeVaultData {
+    len: u64,
+    bytes: [u8; ROTATED_POSITION_LEN],
+}
+
 impl Vault {
     fn new(position: Position) -> Self {
         static STUBS: Once = Once::new();
@@ -77,6 +89,11 @@ impl Vault {
         signers: [bool; 4],
         auxiliary: Option<(&Pubkey, &mut [u8])>,
     ) -> ProgramResult {
+        // AccountInfo::resize expects Solana's length prefixes and room for data growth.
+        let len = self.data.len();
+        let vault_key = RuntimeVaultKey { original_len: len as u32, key: self.keys[4] };
+        let mut vault_data = RuntimeVaultData { len: len as u64, bytes: [0; ROTATED_POSITION_LEN] };
+        vault_data.bytes[..len].copy_from_slice(&self.data);
         let mut party_data = [[], [], [], []];
         let [trader, maker, protector, oracle, vault] = &mut self.balances;
         let [trader_data, maker_data, protector_data, oracle_data] = &mut party_data;
@@ -145,18 +162,22 @@ impl Vault {
                 0,
             ),
             AccountInfo::new(
-                &self.keys[4],
+                &vault_key.key,
                 false,
                 true,
                 vault,
-                &mut self.data,
+                &mut vault_data.bytes[..len],
                 &self.program,
                 false,
                 0,
             ),
             auxiliary_account,
         ];
-        process_instruction(&self.program, &accounts, instruction)
+        let result = process_instruction(&self.program, &accounts, instruction);
+        let size = accounts[4].data_len();
+        drop(accounts);
+        self.data = vault_data.bytes[..size].to_vec();
+        result
     }
 
     fn assert_receipt(&self, status: u8, mark: u16, amounts: [u64; 3]) {
@@ -188,6 +209,68 @@ fn marked_order(opcode: u8, mark: u16, observed: i64) -> Vec<u8> {
     data.extend(mark.to_le_bytes());
     data.extend(observed.to_le_bytes());
     data
+}
+
+fn oracle_rotation(revision: u64, valid_after: i64, valid_until: i64) -> Vec<u8> {
+    let mut data = vec![17];
+    data.extend(revision.to_le_bytes());
+    data.extend(valid_after.to_le_bytes());
+    data.extend(valid_until.to_le_bytes());
+    data
+}
+
+#[test]
+fn oracle_recovery_requires_every_consent_and_a_current_window() {
+    let mut vault = Vault::new(perp(false));
+    vault.keys[3] = Pubkey::new_unique();
+    let unchanged = (vault.data.clone(), vault.balances);
+    for index in 0..4 {
+        let mut signers = [true; 4];
+        signers[index] = false;
+        assert_eq!(
+            vault.execute(&oracle_rotation(0, NOW - 1, NOW + 1), signers),
+            Err(ProgramError::MissingRequiredSignature)
+        );
+    }
+    for (start, end) in [(NOW + 1, NOW + 2), (NOW - 2, NOW - 1)] {
+        assert_eq!(
+            vault.execute(&oracle_rotation(0, start, end), [true; 4]),
+            Err(ProgramError::InvalidArgument)
+        );
+    }
+    assert_eq!((vault.data, vault.balances), unchanged);
+}
+
+#[test]
+fn oracle_recovery_preserves_v1_terms_and_replaces_the_only_exit_signer() {
+    let mut vault = Vault::new(perp(false));
+    let original = vault.keys[3];
+    let first = Pubkey::new_unique();
+    let second = Pubkey::new_unique();
+    let opening = vault.data.clone();
+    // Prefund the rental increase in this host harness. The runtime handles CPI transfers.
+    let rent = Rent::default();
+    vault.balances[4] += rent.minimum_balance(ROTATED_POSITION_LEN) - rent.minimum_balance(POSITION_LEN);
+    let balances = vault.balances;
+    vault.keys[3] = first;
+    vault.execute(&oracle_rotation(0, NOW - 1, NOW + 1), [true; 4]).unwrap();
+    assert_eq!(&vault.data[..POSITION_LEN], opening.as_slice());
+    assert_eq!(vault.balances, balances);
+    vault.keys[3] = second;
+    assert_eq!(vault.execute(&oracle_rotation(0, NOW - 1, NOW + 1), [true; 4]), Err(ProgramError::InvalidArgument));
+    vault.execute(&oracle_rotation(1, NOW - 1, NOW + 1), [true; 4]).unwrap();
+
+    let close = marked_order(15, 10_000, NOW);
+    for former in [original, first] {
+        vault.keys[3] = former;
+        assert_eq!(vault.execute(&close, ORACLE), Err(ProgramError::InvalidArgument));
+    }
+    vault.keys[3] = second;
+    vault.execute(&close, ORACLE).unwrap();
+    assert_eq!(vault.balances, [14_000, 1_000, 6_000, 0, rent.minimum_balance(ROTATED_POSITION_LEN)]);
+    assert_eq!(vault.data[0], PERP_RESOLVED);
+    assert_eq!(&vault.data[1..220], &opening[1..220]);
+    assert!(vault.execute(&oracle_rotation(2, NOW - 1, NOW + 1), [true; 4]).is_err());
 }
 
 #[test]

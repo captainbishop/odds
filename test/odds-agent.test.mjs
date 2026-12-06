@@ -592,3 +592,34 @@ test("a position thesis alert cites the exact current report and venue rule", as
   assert.equal(invented.state, "unavailable");
   assert.equal(invented.alert, null);
 });
+
+test("the thesis watcher uses Gemini after a Qwen quota failure and still checks its quotes", async (t) => {
+  const { assessPositionThesis } = await import("../web/lib/position-thesis-agent.ts");
+  for (const name of ["GROQ_API_KEY", "GEMINI_API_KEY"]) {
+    const previous = process.env[name];
+    process.env[name] = "test-key";
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  }
+  const startedAt = Date.now() - 60_000;
+  const title = "The studio moved the Dune premiere to January.";
+  const rules = "Only the December opening weekend counts.";
+  const context = { market: { title: "Will Dune open in December?", outcome: "Yes" }, rules };
+  const watch = { thesis: "Dune opens in December.", startedAt, fingerprint: null };
+  const url = "https://variety.com/dune-premiere";
+  const sources = [{ state: "current", items: [{ title, source: "Variety", url, publishedAt: new Date(startedAt + 1_000).toISOString() }] }];
+  const hosts = [];
+  let quote = title;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const host = new URL(input).hostname;
+    hosts.push(host);
+    if (host === "api.groq.com") return new Response(null, { status: 429 });
+    assert.equal(host, "generativelanguage.googleapis.com");
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{
+      text: JSON.stringify([0, quote, rules, "The reported move puts the opening outside December."]),
+    }] } }] });
+  });
+  assert.equal((await assessPositionThesis(watch, context, sources)).alert?.url, url);
+  assert.deepEqual(hosts, ["api.groq.com", "generativelanguage.googleapis.com"]);
+  quote = "The studio reported a second fictional date.";
+  assert.equal((await assessPositionThesis(watch, context, sources)).state, "unavailable");
+});

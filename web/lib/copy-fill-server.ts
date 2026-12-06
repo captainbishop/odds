@@ -3,7 +3,7 @@ import { getBase58Encoder, getBase64Encoder } from "@solana/kit";
 import { marketRef } from "./community.ts";
 import type { CopyFill, CopyReference } from "./copy-fill.ts";
 import type { localPositionConfig } from "./local-position-config.ts";
-import { marketDigest, openingCollateral, PERP_POSITION, POSITION_SIZE, positionAddress, positionPhase, SYSTEM } from "./position-protocol.ts";
+import { marketDigest, openingCollateral, ORACLE_ROTATION_SIZE, PERP_POSITION, POSITION_SIZE, positionAddress, positionPhase, SYSTEM } from "./position-protocol.ts";
 import type { PositionTerms } from "./position-protocol.ts";
 import { PositionQuoteError } from "./position-server";
 import { verifyPositionVault } from "./position-vault.ts";
@@ -46,7 +46,9 @@ export async function readCopyFill(reference: CopyReference, config: NonNullable
   }
   const { context, value: account } = await rpc.getAccountInfo(vault, { commitment: "confirmed", encoding: "base64", minContextSlot: transaction.slot }).send(rpcOptions());
   const stored = resting && account?.owner === config.program ? getBase64Encoder().encode(account.data[0]) : null;
-  if (resting && stored?.length !== Number(POSITION_SIZE)) throw new PositionQuoteError("The filled vault couldn’t be verified.");
+  if (resting && stored?.length !== Number(POSITION_SIZE) && stored?.length !== Number(POSITION_SIZE + ORACLE_ROTATION_SIZE)) {
+    throw new PositionQuoteError("The filled vault couldn’t be verified.");
+  }
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const termsBytes = stored ?? data;
   const termsView = new DataView(termsBytes.buffer, termsBytes.byteOffset, termsBytes.byteLength);

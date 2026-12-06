@@ -9,7 +9,7 @@ import type { ThesisState, ThesisWatch } from "./position-thesis.ts";
 
 type Record = ThesisWatch & { id: string; position: RegisteredPosition; fingerprint: string | null };
 type Row = Omit<Record, "position" | "alert"> & { position: string; alert: string | null };
-type Scan = Pick<Record, "state" | "alert" | "fingerprint"> & { clearAlert?: boolean };
+type Scan = Pick<Record, "state" | "alert" | "fingerprint">;
 const key = (token: string) => createHash("sha256").update(token).digest("hex");
 
 function deserialize({ position, alert, ...row }: Row): Record {
@@ -31,11 +31,21 @@ export function thesisRegistry(path: string) {
       CREATE TABLE IF NOT EXISTS thesis_watches (
         id TEXT PRIMARY KEY, revision TEXT NOT NULL, genesis TEXT NOT NULL, vault TEXT NOT NULL,
         position TEXT NOT NULL, thesis TEXT NOT NULL, startedAt INTEGER NOT NULL,
-        checkedAt INTEGER, fingerprint TEXT, alert TEXT, state TEXT NOT NULL
+        checkedAt INTEGER, fingerprint TEXT, alert TEXT, evidenceAt INTEGER, state TEXT NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS thesis_watches_due ON thesis_watches(genesis, state, checkedAt);
       CREATE INDEX IF NOT EXISTS thesis_watches_vault ON thesis_watches(vault, genesis);
     `);
+    const hasEvidenceTime = () => db.prepare("PRAGMA table_info(thesis_watches)").all().some(({ name }) => name === "evidenceAt");
+    if (!hasEvidenceTime()) {
+      db.exec("BEGIN IMMEDIATE");
+      if (!hasEvidenceTime()) {
+        db.exec("ALTER TABLE thesis_watches ADD COLUMN evidenceAt INTEGER");
+        // Old alerts could have survived a clearing assessment. Require a new assessment after migration.
+        db.exec("UPDATE thesis_watches SET fingerprint = NULL WHERE state = 'watching'");
+      }
+      db.exec("COMMIT");
+    }
   } catch (error) {
     db.close();
     throw error;
@@ -51,7 +61,7 @@ export function thesisRegistry(path: string) {
         ? db.prepare("INSERT INTO thesis_watches (id, revision, genesis, vault, position, thesis, startedAt, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
           .run(id, revision, position.genesis, position.vault, payload, thesis, startedAt, openingRevision ? "awaiting-open" : "waiting").changes
         : db.prepare(`UPDATE thesis_watches SET revision = ?, thesis = ?, startedAt = ?, checkedAt = NULL,
-            fingerprint = NULL, alert = NULL, state = 'waiting' WHERE id = ? AND revision = ? AND genesis = ? AND vault = ?`)
+            fingerprint = NULL, alert = NULL, evidenceAt = NULL, state = 'waiting' WHERE id = ? AND revision = ? AND genesis = ? AND vault = ?`)
           .run(revision, thesis, startedAt, id, expected, position.genesis, position.vault).changes;
       return changed ? publicWatch(get(id)) : null;
     },
@@ -64,7 +74,7 @@ export function thesisRegistry(path: string) {
     },
     async closeEvidence(vault: Address, genesis: string, commitment: string, now: number) {
       const rows = db.prepare(`SELECT * FROM thesis_watches WHERE vault = ? AND genesis = ?
-        AND state = 'watching' AND checkedAt >= ? AND alert IS NOT NULL`).all(vault, genesis, now - 60_000) as Row[];
+        AND state = 'watching' AND evidenceAt BETWEEN ? AND ? AND alert IS NOT NULL`).all(vault, genesis, now - 60_000, now) as Row[];
       for (const row of rows) {
         const watch = deserialize(row);
         if (!watch.alert || await thesisExitCommitment(watch.id, watch.revision, watch.thesis) !== commitment) continue;
@@ -81,9 +91,13 @@ export function thesisRegistry(path: string) {
     record(watch: Record, checkedAt: number, scan: Scan | null) {
       const state: ThesisState = scan?.state ?? watch.state;
       const fingerprint = scan ? scan.fingerprint : watch.fingerprint;
-      db.prepare(`UPDATE thesis_watches SET checkedAt = ?, state = ?, fingerprint = ?, alert = CASE WHEN ? THEN NULL ELSE COALESCE(?, alert) END
+      db.prepare(`UPDATE thesis_watches SET checkedAt = ?, state = ?, fingerprint = ?,
+        alert = CASE WHEN ? THEN ? ELSE alert END,
+        evidenceAt = CASE WHEN ? THEN ? ELSE evidenceAt END
         WHERE id = ? AND revision = ? AND (checkedAt IS NULL OR checkedAt <= ?)`).run(
-        checkedAt, state, fingerprint, scan?.clearAlert ? 1 : 0, scan?.alert ? JSON.stringify(scan.alert) : null, watch.id, watch.revision, watch.checkedAt ?? 0,
+        checkedAt, state, fingerprint, Number(scan?.state === "watching"), scan?.alert ? JSON.stringify(scan.alert) : null,
+        Number(scan !== null), scan?.state === "watching" && scan.alert ? checkedAt : null,
+        watch.id, watch.revision, watch.checkedAt ?? 0,
       );
     },
     prune(before: number) {

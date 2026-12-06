@@ -1,8 +1,9 @@
 import { isScenarioMarket, scenarioOutcome } from "./scenario.ts";
 import type { ScenarioResult } from "./types.ts";
-import { getAddressEncoder, getBase64Encoder } from "@solana/kit";
-import { crossesLiquidation, marketDigest, positionCollateral, positionPriceResult, validTriggerLevels, PERP_POSITION, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
-import type { PositionTerms, PositionTriggers, ThesisExitApproval } from "./position-protocol.ts";
+import { getAddressDecoder, getAddressEncoder, getBase64Encoder } from "@solana/kit";
+import type { Address } from "@solana/kit";
+import { crossesLiquidation, marketDigest, positionAddress, positionCollateral, positionPriceResult, validTriggerLevels, ORACLE_ROTATION_SIZE, PERP_POSITION, POSITION_SIZE, SYSTEM, TRIGGER_OFF, TRIGGER_SIZE, THESIS_EXIT_SIZE } from "./position-protocol.ts";
+import type { OracleRotationTerms, PositionTerms, PositionTriggers, ThesisExitApproval } from "./position-protocol.ts";
 import type { PositionSettlement } from "./wallet-store.ts";
 
 type VaultAccount = {
@@ -10,7 +11,8 @@ type VaultAccount = {
   data: readonly [string, string];
   lamports: bigint;
 };
-type VerifiedPosition = { state: "open" } | { state: "settled" | "refunded"; settlement: PositionSettlement };
+type OracleAuthority = { oracle: Address; oracleRevision: bigint };
+type VerifiedPosition = OracleAuthority & ({ state: "open" } | { state: "settled" | "refunded"; settlement: PositionSettlement });
 
 export function verifyPositionTriggers(program: string, account: VaultAccount | null, side: PositionTerms["side"]): PositionTriggers | null {
   if (!account) return null;
@@ -52,10 +54,37 @@ function equalBytes(left: Uint8Array, right: ArrayLike<number>) {
   return left.length === right.length && left.every((byte, index) => byte === right[index]);
 }
 
+function positionData(program: Address, value: VaultAccount) {
+  const data = Uint8Array.from(getBase64Encoder().encode(value.data[0]));
+  if (value.owner !== program || (data.length !== Number(POSITION_SIZE) && data.length !== Number(POSITION_SIZE + ORACLE_ROTATION_SIZE))) {
+    throw new Error("The vault account could not be verified.");
+  }
+  return { data, view: new DataView(data.buffer) };
+}
+
+function oracleAuthority(data: Uint8Array, view: DataView, parties: readonly Address[], originalOracle: Address, perp: boolean): OracleAuthority {
+  const offset = Number(POSITION_SIZE);
+  if (data.length === offset) return { oracle: originalOracle, oracleRevision: 0n };
+  const oracle = getAddressDecoder().decode(data.subarray(offset, offset + 32));
+  const oracleRevision = view.getBigUint64(offset + 32, true);
+  if (!perp || oracleRevision === 0n || oracle === SYSTEM || parties.includes(oracle)) throw new Error("Invalid vault oracle rotation.");
+  return { oracle, oracleRevision };
+}
+
+export async function readOracleRotationVault(program: Address, vault: Address, value: VaultAccount) {
+  const { data, view } = positionData(program, value);
+  if (data[0] !== 1 || view.getBigInt64(212, true) !== BigInt(PERP_POSITION)) throw new Error("Oracle rotation requires an open event position.");
+  const decode = (offset: number) => getAddressDecoder().decode(data.subarray(offset, offset + 32));
+  const terms: OracleRotationTerms = { program, trader: decode(1), maker: decode(33), protector: decode(65), nonce: view.getBigUint64(129, true).toString() };
+  const parties = [terms.trader, terms.maker, terms.protector];
+  if (await positionAddress(terms) !== vault) throw new Error("The vault address does not match the position.");
+  const collateral = [180, 196, 204].reduce((total, offset) => total + view.getBigUint64(offset, true), 0n);
+  if (value.lamports < collateral) throw new Error("The vault collateral could not be verified.");
+  return { terms, ...oracleAuthority(data, view, parties, decode(97), true), collateral };
+}
+
 export async function verifyPositionVault(terms: PositionTerms, value: VaultAccount): Promise<VerifiedPosition> {
-  const data = getBase64Encoder().encode(value.data[0]);
-  if (value.owner !== terms.program || data.length !== Number(POSITION_SIZE)) throw new Error("The vault account could not be verified.");
-  const view = new DataView(Uint8Array.from(data).buffer);
+  const { data, view } = positionData(terms.program, value);
   const accounts = [terms.trader, terms.maker, terms.protector, terms.oracle];
   const scenario = isScenarioMarket(terms);
   const perp = terms.expires === PERP_POSITION && !scenario;
@@ -69,8 +98,9 @@ export async function verifyPositionVault(terms: PositionTerms, value: VaultAcco
     throw new Error("The vault terms do not match your position.");
   }
   const state = view.getUint8(0);
+  const authority = oracleAuthority(data, view, accounts.slice(0, 3), terms.oracle, perp);
   const total = proposed.trader + proposed.maker + proposed.protection;
-  if (state === (scenario ? 4 : 1) && value.lamports >= total) return { state: "open" };
+  if (state === (scenario ? 4 : 1) && value.lamports >= total) return { state: "open", ...authority };
   const scenarioResult: ScenarioResult | undefined = scenario && state >= 6 && state <= 8
     ? [state >= 7 ? 1 : 0, state === 7 ? 0 : 1] : undefined;
   const reason = perp ? state === 9 ? "void" : state === 10 ? "liquidation" : state === 11 ? "resolution" : undefined : undefined;
@@ -90,7 +120,7 @@ export async function verifyPositionVault(terms: PositionTerms, value: VaultAcco
       ? traderPayout === proposed.trader - proposed.closeFee + pnl + reserveUsed && protectionReturned === proposed.protection - reserveUsed
       : mark === terms.entry && traderPayout === proposed.trader && protectionReturned === proposed.protection;
     if (!valid) throw new Error("The settlement does not match the funded terms.");
-    return { state: refunded ? "refunded" : "settled", settlement: { mark, traderPayout, protectionReturned,
+    return { state: refunded ? "refunded" : "settled", ...authority, settlement: { mark, traderPayout, protectionReturned,
       ...(scenarioResult && { scenarioResult }), ...(reason && { reason }) } };
   }
   throw new Error("The position state could not be verified.");

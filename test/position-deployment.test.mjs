@@ -1,10 +1,44 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtemp, unlink, rmdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { forwardPositionRequest, positionAccess } from "../web/lib/position-access.ts";
 
 const site = "https://odds-preview.example";
 const service = "https://odds-workers.example";
 const token = "only-a-virtual-key-used-in-this-test";
+
+test("the position service loads the opening oracle and distinct replacement settlement oracles", async () => {
+  const { readPositionOracles, readPositionSigners } = await import("../web/lib/local-position-config.ts");
+  const { getAddressDecoder } = createRequire(new URL("../web/package.json", import.meta.url))("@solana/kit");
+  const key = () => {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    return [...privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32),
+      ...publicKey.export({ format: "der", type: "spki" }).subarray(-32)];
+  };
+  const [oracle, replacement] = [key(), key()];
+  const dir = await mkdtemp(join(tmpdir(), "odds-oracles-"));
+  const path = join(dir, "signers.json");
+  try {
+    const save = input => writeFile(path, JSON.stringify(input), { mode: 0o600 });
+    await save({ oracle });
+    const [primary] = await readPositionSigners(path, ["oracle"]);
+    assert.deepEqual((await readPositionOracles(path)).map(signer => signer.address), [primary.address]);
+    await save({ oracle, settlementOracles: [replacement] });
+    assert.deepEqual((await readPositionOracles(path)).map(signer => signer.address),
+      [primary.address, getAddressDecoder().decode(Uint8Array.from(replacement.slice(32)))]);
+    for (const settlementOracles of [[oracle], [replacement, replacement], [[42]], [key(), key(), key(), key(), key()]]) {
+      await save({ oracle, settlementOracles });
+      await assert.rejects(() => readPositionOracles(path), /Invalid test position signer configuration/);
+    }
+  } finally {
+    await unlink(path).catch(() => {});
+    await rmdir(dir);
+  }
+});
 
 function configured(context, values) {
   const original = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));

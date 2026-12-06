@@ -13,6 +13,9 @@ const SCALE = 10_000;
 const CLOSE_FEE = 5_000n;
 export const REFUND_DELAY = 60;
 export const POSITION_SIZE = 246n;
+export const ORACLE_ROTATION_SIZE = 40n;
+export const ORACLE_ROTATION_WINDOW = 300;
+export const ORACLE_ROTATION_OPCODE = 17;
 export const TRIGGER_SIZE = 21n;
 export const THESIS_EXIT_SIZE = 73n;
 export const TRIGGER_OFF = SCALE + 1;
@@ -149,6 +152,32 @@ export async function positionAddress(terms: Pick<PositionTerms, "program" | "tr
   const nonce = new Uint8Array(8);
   new DataView(nonce.buffer).setBigUint64(0, positionNonce(terms.nonce), true);
   return positionVault(terms, nonce);
+}
+
+export type OracleRotationTerms = Pick<PositionTerms, "program" | "trader" | "maker" | "protector" | "nonce">;
+
+export async function rotatePositionOracleInstruction(terms: OracleRotationTerms, vault: Address, replacement: Address,
+  revision: bigint, validAfter: number, validUntil: number): Promise<Instruction> {
+  const signers = [terms.trader, terms.maker, terms.protector, replacement];
+  if (vault !== await positionAddress(terms) || new Set(signers).size !== 4 || signers.includes(SYSTEM) || signers.includes(vault) ||
+      revision < 0n || revision >= 0xffff_ffff_ffff_ffffn || !Number.isSafeInteger(validAfter) || !Number.isSafeInteger(validUntil) ||
+      validAfter <= 0 || validUntil <= validAfter || validUntil - validAfter > ORACLE_ROTATION_WINDOW) {
+    throw new Error("Invalid position oracle rotation.");
+  }
+  const data = new Uint8Array(25);
+  const view = new DataView(data.buffer);
+  view.setUint8(0, ORACLE_ROTATION_OPCODE);
+  view.setBigUint64(1, revision, true);
+  view.setBigInt64(9, BigInt(validAfter), true);
+  view.setBigInt64(17, BigInt(validUntil), true);
+  return { programAddress: terms.program, data, accounts: [
+    { address: terms.trader, role: AccountRole.WRITABLE_SIGNER },
+    { address: terms.maker, role: AccountRole.READONLY_SIGNER },
+    { address: terms.protector, role: AccountRole.READONLY_SIGNER },
+    { address: replacement, role: AccountRole.READONLY_SIGNER },
+    { address: vault, role: AccountRole.WRITABLE },
+    { address: SYSTEM, role: AccountRole.READONLY },
+  ] };
 }
 
 export async function positionTriggerAddress(program: Address, vault: Address) {
