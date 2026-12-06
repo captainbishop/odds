@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -490,6 +491,75 @@ test("public photos survive a new session and appear on a profile and its posts"
   assert.equal((await removed.json()).profile.avatarId, undefined);
   assert.equal((await read("?image=" + profile.avatarId)).status, 404);
   assert.equal((await read("?image=" + post)).status, 200);
+});
+
+test("a video-only post publishes once and provides byte ranges for seeking and a cover image", {
+  skip: ["ffmpeg", "ffprobe"].some((command) => spawnSync(command, ["-version"], { windowsHide: true }).status !== 0)
+    ? "FFmpeg is required for video processing." : false,
+}, async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-social-video-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const seed = spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=size=64x48:rate=10:duration=1",
+    "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"], { windowsHide: true });
+  assert.equal(seed.status, 0, seed.stderr.toString());
+  const clip = "data:video/mp4;base64," + seed.stdout.toString("base64");
+  const author = await chooseHandle(await signIn(wallet()), "video_trader");
+  const id = randomUUID();
+  const data = { action: "publish", id, draft: { type: "Post", body: "" }, video: clip };
+  const get = (range) => GET(new Request(origin + "/api/account?video=" + id, { headers: range ? { Range: range } : {} }));
+  assert.equal((await POST(request(data))).status, 401);
+  assert.equal((await POST(request({ ...data, image: clip }, author.cookie))).status, 400);
+  assert.equal((await POST(request({ ...data, video: "data:video/mp4;base64,dGVzdA==" }, author.cookie))).status, 400);
+  assert.equal((await get()).status, 404);
+  const published = await POST(request(data, author.cookie));
+  assert.equal(published.status, 200, await published.clone().text());
+  assert.equal((await POST(request(data, author.cookie))).status, 200);
+  const timeline = await (await GET(request(undefined, "", origin, "?timeline=1"))).json();
+  assert.deepEqual(timeline.posts.map((post) => [post.id, post.videoId, post.imageId]), [[id, id, undefined]]);
+  const cover = await GET(request(undefined, "", origin, "?image=" + id));
+  assert.equal(cover.headers.get("Content-Type"), "image/webp");
+  assert.equal(Buffer.from(await cover.arrayBuffer()).toString("ascii", 8, 12), "WEBP");
+  const whole = await get();
+  const bytes = Buffer.from(await whole.arrayBuffer());
+  assert.equal(whole.status, 200);
+  assert.equal(whole.headers.get("Content-Type"), "video/mp4");
+  assert.equal(whole.headers.get("Accept-Ranges"), "bytes");
+  assert.equal(bytes.toString("ascii", 4, 8), "ftyp");
+  for (const [header, start, end] of [["bytes=1-8", 1, 8], ["bytes=9-", 9, bytes.length - 1], ["bytes=-8", bytes.length - 8, bytes.length - 1]]) {
+    const range = await get(header);
+    assert.equal(range.status, 206);
+    assert.equal(range.headers.get("Content-Range"), `bytes ${start}-${end}/${bytes.length}`);
+    assert.deepEqual(Buffer.from(await range.arrayBuffer()), bytes.subarray(start, end + 1));
+  }
+  const outside = await get("bytes=" + bytes.length + "-");
+  assert.equal(outside.status, 416);
+  assert.equal(outside.headers.get("Content-Range"), "bytes */" + bytes.length);
+});
+
+test("the account relay forwards a video range and keeps the public response free of session cookies", async (context) => {
+  const secret = "fixture-for-the-private-account-relay";
+  configure(context, { ODDS_POSITION_ORIGIN: origin, ODDS_POSITION_SERVER_TOKEN: secret, ODDS_POSITION_SERVER_URL: "https://service.example" });
+  const video = randomUUID();
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.deepEqual([...url.searchParams], [["video", video]]);
+    assert.equal(options.headers.get("Range"), "bytes=0-1");
+    assert.equal(options.headers.get("Authorization"), "Bearer " + secret);
+    assert.equal(options.headers.get("Cookie"), null);
+    return new Response(new Uint8Array([4, 8]), { status: 206, headers: {
+      "Content-Type": "video/mp4", "Content-Range": "bytes 0-1/2048", "Accept-Ranges": "bytes",
+      "Content-Length": "2", "Set-Cookie": "__Host-odds-profile-session=" + "a".repeat(43),
+    } });
+  });
+  const response = await forwardPositionRequest(new Request(origin + "/api/account?video=" + video + "&unexpected=1", {
+    headers: { Host: "odds.example", Range: "bytes=0-1", Cookie: "__Host-odds-profile-session=" + "b".repeat(43) },
+  }), "/api/account");
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("Content-Range"), "bytes 0-1/2048");
+  assert.equal(response.headers.get("Accept-Ranges"), "bytes");
+  assert.equal(response.headers.get("Cross-Origin-Resource-Policy"), "same-origin");
+  assert.equal(response.headers.has("Set-Cookie"), false);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([4, 8]));
 });
 
 test("trader profiles show durable counts and separate public activity", async (context) => {

@@ -70,18 +70,20 @@ test("the entertainment feed retains publisher text and leaves missing excerpts 
   assert.equal(items.length, 3);
   assert.deepEqual(items[0], { source: "Variety", category: "Entertainment", title: "A director's story",
     url: "https://variety.com/story?a=1&b=2", publishedAt: "2026-12-02T17:00:00.000Z",
-    excerpt: "Here’s the publisher’s excerpt.", imageUrl: "https://variety.com/poster.jpg?size=700&crop=1" });
+    excerpt: "Here’s the publisher’s excerpt.", imageUrl: "https://variety.com/poster.jpg?size=700&crop=1",
+    video: { kind: "file", url: "https://variety.com/trailer.mp4" } });
   assert.equal(items[1].excerpt, undefined);
   assert.equal(items[1].imageUrl, "https://variety.com/hero.jpg");
   assert.equal(items[2].imageUrl, undefined);
 });
 
-test("the news feed reads the publisher image from an Atom image enclosure", async (t) => {
+test("the news feed reads Atom image and video enclosures from publisher hosts", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) => {
     if (url !== "https://feeds.bbci.co.uk/news/business/rss.xml") return new Response(null, { status: 503 });
     return new Response(`<feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title type="text">BBC Business report</title>
         <link rel="enclosure" type="image/jpeg" href="https://ichef.bbci.co.uk/poster.jpg" />
+        <link rel="enclosure" type="video/mp4" href="https://www.bbc.co.uk/clip.mp4" />
         <link rel="alternate" href="https://www.bbc.co.uk/news/business/example" />
         <updated>2026-12-02T17:00:00Z</updated><summary type="html">BBC summary</summary></entry>
     </feed>`);
@@ -89,7 +91,8 @@ test("the news feed reads the publisher image from an Atom image enclosure", asy
   const { items } = (await readNews()).find(({ name }) => name === "BBC Business");
   assert.deepEqual(items, [{ source: "BBC Business", category: "Business", title: "BBC Business report",
     url: "https://www.bbc.co.uk/news/business/example", publishedAt: "2026-12-02T17:00:00.000Z",
-    excerpt: "BBC summary", imageUrl: "https://ichef.bbci.co.uk/poster.jpg" }]);
+    excerpt: "BBC summary", imageUrl: "https://ichef.bbci.co.uk/poster.jpg",
+    video: { kind: "file", url: "https://www.bbc.co.uk/clip.mp4" } }]);
 });
 
 test("NASA stories keep article links and drop publisher navigation and related panels", async (t) => {
@@ -102,6 +105,10 @@ test("NASA stories keep article links and drop publisher navigation and related 
       <content:encoded><![CDATA[<div class="hds-module wp-block-nasa-blocks-secondary-navigation"><button>Curiosity Home</button><nav>Mission menu</nav></div>
         <div class="wp-block-nasa-blocks-article-intro"><p>2 min read</p><h1>NASA example</h1></div>
         <div hidden><img src="/media/hidden.jpg"></div><img src="https://example.com/tracker.gif" width="1" height="1">
+        <div hidden><iframe src="https://www.youtube.com/embed/VIVxFzUd1g0"></iframe></div>
+        <iframe src="https://youtube.com.unrelated.example/embed/VIVxFzUd1g0"></iframe>
+        <video><source src="https://nasa.gov.unrelated.example/video.mp4" type="video/mp4"></video>
+        <video poster="/media/video-cover.jpg"><source src="/media/rover.mp4" type="video/mp4"></video>
         <figure><img src="/media/curiosity.jpg"></figure>
         <h2>Details</h2><p>Last paragraph with <a href="/mission/msl-curiosity/science-updates/" target="_self" onclick="ignored()"><br><span>Visit Mission Updates<br></span><svg></svg><br></a>.</p>
         <p><a href="https://science.nasa.gov/mission/msl-curiosity/science-instruments/">Visit the Science Instruments page</a></p>
@@ -113,7 +120,8 @@ test("NASA stories keep article links and drop publisher navigation and related 
         <div class="wp-block-nasa-blocks-topic-cards">Keep Exploring</div>]]></content:encoded>
       </item><item><title>NASA excerpt</title><link>${excerptUrl}</link>
       <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate><description>Publisher summary</description>
-      <content:encoded><![CDATA[<div class="wp-block-nasa-blocks-credits-and-details"><p>Share</p></div><p><br></p>]]></content:encoded>
+      <content:encoded><![CDATA[<div class="wp-block-nasa-blocks-credits-and-details"><p>Share</p></div><p><br></p>
+        <iframe src="https://www.youtube.com/embed/VIVxFzUd1g0?autoplay=1" onload="ignored()"></iframe>]]></content:encoded>
       </item></channel></rss>`);
   });
   const body = await readStoryText(url);
@@ -124,9 +132,11 @@ test("NASA stories keep article links and drop publisher navigation and related 
   const [story, excerpt] = (await readNews()).find(({ name }) => name === "NASA").items;
   assert.equal(story.fullTextAvailable, true);
   assert.equal(story.imageUrl, "https://science.nasa.gov/media/curiosity.jpg");
+  assert.deepEqual(story.video, { kind: "file", url: "https://science.nasa.gov/media/rover.mp4", poster: "https://science.nasa.gov/media/video-cover.jpg" });
   assert.equal("fullText" in story, false);
   assert.equal(excerpt.fullTextAvailable, undefined);
   assert.equal(excerpt.excerpt, "Publisher summary");
+  assert.deepEqual(excerpt.video, { kind: "youtube", id: "VIVxFzUd1g0" });
   assert.equal(excerpt.url, excerptUrl);
   assert.equal(await readStoryText(excerptUrl), null);
   assert.equal(await readStoryText("https://decrypt.co/384432/"), null);

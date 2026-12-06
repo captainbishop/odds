@@ -59,7 +59,7 @@ The funded reserve is locked in the Solana vault at opening. It counts toward ma
 
 | Area | Available in Odds |
 | --- | --- |
-| News and social | Read stories with publisher-supplied photos, follow traders and publishers, and share photos or forecasts. Add a profile photo and see follows, likes and replies in Notifications. |
+| News and social | View publisher photos and videos in Odds. Follow traders and publishers, share photos, videos or forecasts, and see follows, likes and replies in Notifications. |
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
 | Market chart embeds | Share an interactive outcome chart on a site that accepts iframes. The chart links back to the exact Odds market. [Embed a chart](docs/x-interface.md#embed-a-market-chart) |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |

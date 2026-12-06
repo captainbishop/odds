@@ -5,17 +5,19 @@ import type { Draft, Engagement, NotificationInbox, Post, ProfileActivity, Socia
 import type { AgentReply } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
 import type { AccountState, OddsProfile } from "./account-model.ts";
+import type { SocialVideo } from "./social-video-server.ts";
 
 type Method = "solana" | "passkey" | "privy";
 export type Challenge = { method: Exclude<Method, "privy"> | "register"; value: string; account: string | null; registration?: string; address?: string };
 type Login = { account: string; data: string | null };
 type PostRow = { id: string; draft: string; created: string; author: string; answer: string | null; likes: number; liked: number; replies: number;
-  avatarId: string | null; imageId: string | null };
+  avatarId: string | null; imageId: string | null; videoId: string | null };
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 export const accountToken = () => randomBytes(32).toString("base64url");
 export const challengeSeconds = 300;
 export const sessionSeconds = 30 * 24 * 60 * 60;
 const pendingHandlePrefix = "_pending_";
+const videoStorageLimit = 128 * 1024 * 1024;
 const replyPost = "(json_extract(p.draft, '$.replyTo') IS NOT NULL OR json_extract(p.draft, '$.story.url') IS NOT NULL)";
 const sharedFill = "(json_extract(p.draft, '$.fill') IS NOT NULL OR json_extract(p.draft, '$.body') GLOB '*#fill=oddsfill1.[dl].[kp].*')";
 const postType = "json_extract(p.draft, '$.type')";
@@ -62,6 +64,9 @@ export class AccountStore {
         post TEXT UNIQUE REFERENCES posts(id), bytes BLOB NOT NULL
       );
       CREATE UNIQUE INDEX IF NOT EXISTS social_avatar_owner ON social_images(owner) WHERE post IS NULL;
+      CREATE TABLE IF NOT EXISTS social_videos (
+        post TEXT PRIMARY KEY REFERENCES posts(id), bytes BLOB NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS story_likes (
         story TEXT NOT NULL, account TEXT NOT NULL REFERENCES profiles(id), PRIMARY KEY (story, account)
       );
@@ -231,17 +236,18 @@ export class AccountStore {
 
   private posts(where: string, bindings: string[], viewer: string | null, limit = 80): Post[] {
     const rows = this.db.prepare(`SELECT p.id, p.draft, p.created, u.handle as author, a.reply as answer,
-      avatar.id AS avatarId, photo.id AS imageId,
+      avatar.id AS avatarId, photo.id AS imageId, video.post AS videoId,
       (SELECT count(*) FROM post_likes WHERE post = p.id) AS likes,
       EXISTS(SELECT 1 FROM post_likes WHERE post = p.id AND account = ?) AS liked,
       (SELECT count(*) FROM posts r WHERE json_extract(r.draft, '$.replyTo') = p.id) AS replies
       FROM posts p JOIN profiles u ON u.id = p.account LEFT JOIN post_answers a ON a.post = p.id
       LEFT JOIN social_images avatar ON avatar.owner = u.id AND avatar.post IS NULL
       LEFT JOIN social_images photo ON photo.post = p.id
+      LEFT JOIN social_videos video ON video.post = p.id
       WHERE ${where} ORDER BY p.created DESC, p.id DESC LIMIT ?`).all(viewer, ...bindings, limit) as PostRow[];
-    return rows.map(({ id, draft, created, author, answer, likes, liked, replies, avatarId, imageId }) => ({
+    return rows.map(({ id, draft, created, author, answer, likes, liked, replies, avatarId, imageId, videoId }) => ({
       ...JSON.parse(draft) as Draft, id, createdAt: created, author, likes, liked: Boolean(liked), replies,
-      ...(avatarId ? { authorAvatarId: avatarId } : {}), ...(imageId ? { imageId } : {}),
+      ...(avatarId ? { authorAvatarId: avatarId } : {}), ...(videoId ? { videoId } : imageId ? { imageId } : {}),
       ...(answer ? { agent: JSON.parse(answer) as AgentReply } : {}),
     }));
   }
@@ -405,15 +411,32 @@ export class AccountStore {
     return row?.bytes instanceof Uint8Array ? Uint8Array.from(row.bytes) : null;
   }
 
-  publish(account: string, post: Post, image?: Uint8Array) {
+  videoSize(id: string) {
+    return Number(this.db.prepare("SELECT length(bytes) AS size FROM social_videos WHERE post = ?").get(id)?.size ?? 0);
+  }
+
+  videoBytes(id: string, start: number, length: number) {
+    return this.db.prepare("SELECT substr(bytes, ?, ?) AS bytes FROM social_videos WHERE post = ?")
+      .get(start + 1, length, id)?.bytes as Uint8Array | undefined;
+  }
+
+  publish(account: string, post: Post, image?: Uint8Array, video?: SocialVideo) {
     const { id, createdAt, ...draft } = post;
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const saved = this.db.prepare("INSERT INTO posts VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
         .run(id, account, JSON.stringify(draft), createdAt).changes > 0;
-      if (saved && image) this.db.prepare("INSERT INTO social_images VALUES (?, ?, ?, ?)").run(id, account, id, image);
+      if (!saved) return "duplicate";
+      if (video) {
+        const { used } = this.db.prepare(`SELECT coalesce(sum(length(v.bytes) + length(i.bytes)), 0) AS used
+          FROM social_videos v JOIN social_images i ON i.post = v.post`).get()!;
+        if (Number(used) + video.bytes.length + video.poster.length > videoStorageLimit) return "video-storage-full";
+        this.db.prepare("INSERT INTO social_videos VALUES (?, ?)").run(id, video.bytes);
+      }
+      const photo = video?.poster ?? image;
+      if (photo) this.db.prepare("INSERT INTO social_images VALUES (?, ?, ?, ?)").run(id, account, id, photo);
       this.db.exec("COMMIT");
-      return saved;
+      return "saved";
     } finally {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
     }

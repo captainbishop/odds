@@ -17,6 +17,8 @@ export type Market = {
   url: string;
 };
 
+export type StoryVideo = ({ kind: "file"; url: string } | { kind: "youtube"; id: string }) & { poster?: string };
+
 export type Story = {
   url: string;
   title: string;
@@ -25,6 +27,7 @@ export type Story = {
   publishedAt: string;
   excerpt?: string;
   imageUrl?: string;
+  video?: StoryVideo;
   fullTextAvailable?: true;
 };
 

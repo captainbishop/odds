@@ -23,13 +23,13 @@ export type Attachment = {
 };
 export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment; fill?: string };
 export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply;
-  author?: string; authorAvatarId?: string; imageId?: string; liked?: boolean; likes?: number; replies?: number };
+  author?: string; authorAvatarId?: string; imageId?: string; videoId?: string; liked?: boolean; likes?: number; replies?: number };
 
 export const marketRef = ({ venue, id, title, outcome }: MarketRef): MarketRef => ({ venue, id, title, outcome });
 
-export function validateDraft(draft: Draft, hasImage = false) {
+export function validateDraft(draft: Draft, hasMedia = false) {
   if (draft.body.trim().length > 500) return "Keep the post within 500 characters.";
-  if (draft.type === "Post") return draft.body.trim() || draft.fill || hasImage ? null : "Write something or add a photo.";
+  if (draft.type === "Post") return draft.body.trim() || draft.fill || hasMedia ? null : "Write something or add media.";
   const attachment = draft.attachment;
   if (!attachment?.market || !attachment.rulesVersion) return "Select a market with available resolution rules.";
   if (draft.type === "Forecast") {

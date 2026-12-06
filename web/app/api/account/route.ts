@@ -14,14 +14,16 @@ import { agentClientTimeout } from "../../../lib/agent-timing.ts";
 import type { AgentReply } from "../../../lib/odds-agent.ts";
 import { parseCopyToken } from "../../../lib/copy-fill.ts";
 import { forwardPositionRequest, positionAccess, readBoundedText } from "../../../lib/position-access.ts";
-import { mediaId, maxImageBytes } from "../../../lib/social-media.ts";
+import { mediaId, maxImageBytes, maxVideoBytes } from "../../../lib/social-media.ts";
 import { normalizeSocialImage } from "../../../lib/social-image-server.ts";
+import { prepareSocialVideo, videoRange } from "../../../lib/social-video-server.ts";
 import { readPrivyWallets, privyVerification, verifyPrivyAccessToken } from "../../../lib/privy-auth.ts";
 
 export const runtime = "nodejs";
 const path = "/api/account";
 const maxBody = 16_384;
-const maxMediaBody = Math.ceil(maxImageBytes / 3) * 4 + maxBody;
+const maxPhotoBody = Math.ceil(maxImageBytes / 3) * 4 + maxBody;
+const maxMediaBody = Math.ceil(maxVideoBytes / 3) * 4 + maxBody;
 const tokenPattern = /^[a-zA-Z0-9_-]{43}$/;
 const postId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const headers = { "Cache-Control": "private, no-store" };
@@ -68,7 +70,7 @@ function storyLink(value: unknown) {
   return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : null;
 }
 
-function postDraft(value: unknown, hasImage: boolean): Draft | null {
+function postDraft(value: unknown, hasMedia: boolean): Draft | null {
   const input = value as Input | null;
   if (!input || (input.type !== "Post" && input.type !== "Forecast" && input.type !== "Bet")) return null;
   if (typeof input.body !== "string" || input.body.length > 500) return null;
@@ -101,7 +103,23 @@ function postDraft(value: unknown, hasImage: boolean): Draft | null {
     draft.attachment = { market: attached, rulesVersion, probability: Number.isInteger(raw.probability) ? Number(raw.probability) : undefined,
       side: raw.side === "yes" || raw.side === "no" ? raw.side : undefined, entry: typeof raw.entry === "number" ? raw.entry : undefined };
   }
-  return validateDraft(draft, hasImage) ? null : draft;
+  return validateDraft(draft, hasMedia) ? null : draft;
+}
+
+function readVideo(store: AccountStore, id: string, rangeHeader: string | null) {
+  const size = mediaId.test(id) ? store.videoSize(id) : 0;
+  if (!size) return error("Video not found.", 404);
+  const range = videoRange(rangeHeader, size);
+  if (!range) return new Response(null, { status: 416, headers: { ...headers, "Accept-Ranges": "bytes", "Content-Range": `bytes */${size}` } });
+  const { start, end } = range;
+  const bytes = store.videoBytes(id, start, end - start + 1);
+  if (!bytes) return error("Video not found.", 404);
+  return new Response(Uint8Array.from(bytes).buffer, { status: rangeHeader === null ? 200 : 206, headers: {
+    "Content-Type": "video/mp4", "Cache-Control": "public, max-age=300, no-transform",
+    "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Accept-Ranges": "bytes",
+    "Content-Length": String(bytes.length),
+    ...(rangeHeader === null ? {} : { "Content-Range": `bytes ${start}-${end}/${size}` }),
+  } });
 }
 
 function walletSignature(challenge: Challenge, encoded: string) {
@@ -128,6 +146,8 @@ async function handle(request: Request) {
     const current = session ? store.session(session, now) : null;
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      const videoId = params.get("video");
+      if (videoId !== null) return readVideo(store, videoId, request.headers.get("Range"));
       const imageId = params.get("image");
       if (imageId !== null) {
         const image = mediaId.test(imageId) && store.socialImage(imageId);
@@ -169,9 +189,9 @@ async function handle(request: Request) {
     let input: Input;
     try { input = JSON.parse(raw) ?? {}; }
     catch { return error("Send an Odds account request."); }
-    if (Buffer.byteLength(raw) > maxBody && input.action !== "publish" && input.action !== "profile-photo") {
-      return error("The account request is too large.", 413);
-    }
+    const bodyLimit = input.action === "publish" && input.video !== undefined ? maxMediaBody
+      : input.action === "profile-photo" || (input.action === "publish" && input.image !== undefined) ? maxPhotoBody : maxBody;
+    if (Buffer.byteLength(raw) > bodyLimit) return error("The account request is too large.", 413);
     if (input.expectedProfile !== undefined && input.expectedProfile !== current) return error("The signed-in profile changed. Try again.", 409);
     if (current && input.action !== "finish-onboarding" && input.action !== "sign-out" && store.needsHandle(current)) {
       return error("Choose a public handle to finish setting up your Odds profile.", 409);
@@ -298,19 +318,26 @@ async function handle(request: Request) {
       if (typeof marker !== "number" || !Number.isSafeInteger(marker) || marker < 1) return error("Choose valid notifications.");
       store.readNotifications(current, marker, input.through !== undefined);
     } else if (input.action === "publish") {
-      const draft = postDraft(input.draft, input.image !== undefined), id = text(input.id, 36);
+      if (input.image !== undefined && input.video !== undefined) return error("Attach one photo or video per post.");
+      const draft = postDraft(input.draft, input.image !== undefined || input.video !== undefined), id = text(input.id, 36);
       if (!draft || !postId.test(id)) return error("Check the post and try again.");
-      const photo = input.image === undefined ? undefined : await normalizeSocialImage(input.image, false);
-      if (photo === null) return error("Choose a valid JPG, PNG or WebP photo.");
-      if (photo && store.session(session, Date.now()) !== current) return error("Sign in to post your photo.", 401);
+      if (store.hasPost(id)) return input.video !== undefined && store.ownPost(id, current)?.videoId === id
+        ? json(store.state(current, session)) : error("That post was already saved.", 409);
       if (draft.replyTo) {
         const parent = store.findPost(draft.replyTo);
         if (!parent) return error("This conversation is unavailable.", 404);
         draft.story = parent.story;
         draft.market = parent.market;
       }
+      const photo = input.image === undefined ? undefined : await normalizeSocialImage(input.image, false);
+      if (photo === null) return error("Choose a valid JPG, PNG or WebP photo.");
+      const video = input.video === undefined ? undefined : await prepareSocialVideo(input.video);
+      if (video && "error" in video) return error(video.error, video.status);
+      if ((photo || video) && store.session(session, Date.now()) !== current) return error("Sign in to post your media.", 401);
       const post = { ...draft, id, createdAt: new Date(now).toISOString() };
-      if (!store.publish(current, post, photo)) return error("That post was already saved.", 409);
+      const saved = store.publish(current, post, photo, video);
+      if (saved === "duplicate") return error("That post was already saved.", 409);
+      if (saved === "video-storage-full") return error("Video storage is full.", 507);
       if (draft.replyTo) interaction = store.postInteraction(draft.replyTo, current);
       else if (draft.story) interaction = { kind: "story", ...store.storyEngagement([draft.story.url], current)[0] };
     } else if (input.action === "like") {

@@ -21,8 +21,9 @@ import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import { PublisherAvatar } from "./publisher-avatar";
 import { AgentThinking } from "./loading-mark";
-import { Photo, PhotoPicker } from "./social-photo";
+import { MediaPicker, Photo, Video } from "./social-photo";
 import { mediaUrl } from "../lib/social-media";
+import type { PostMedia } from "../lib/social-media";
 
 export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef; trade?: TradeShare };
 
@@ -30,7 +31,8 @@ const types: PostType[] = ["Post", "Forecast", "Bet"];
 const tagOdds = (body: string) => mentionsOdds(body) ? body : (body.trimEnd() ? body.trimEnd() + " " : "") + "@Odds ";
 
 export function Composer({ request, author, markets, close, submit, reviewPosition, reviewCopy }: {
-  request: ComposeRequest; author?: string; markets: Market[]; close: () => void; submit: (draft: Draft, image?: string) => Promise<void>;
+  request: ComposeRequest; author?: string; markets: Market[]; close: () => void;
+  submit: (draft: Draft, media?: PostMedia, id?: string) => Promise<void>;
   reviewPosition: (draft: PositionDraft) => void;
   reviewCopy: (draft: CopyDraft) => void;
 }) {
@@ -43,9 +45,11 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
   const [side, setSide] = useState<"up" | "down">("up");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const [image, setImage] = useState<string>();
-  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const [media, setMedia] = useState<PostMedia>();
+  const [preparingMedia, setPreparingMedia] = useState(false);
+  const [postingVideo, setPostingVideo] = useState(false);
   const checkLock = useRef(false);
+  const videoPostId = useRef<string | null>(null);
   const choices = new Map<string, MarketChoice>(markets.map((item) => [marketKey(item), item]));
   for (const pinned of [request.market, market]) {
     if (pinned && !choices.has(marketKey(pinned))) choices.set(marketKey(pinned), pinned);
@@ -59,7 +63,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
   useEffect(() => { panel.current?.showModal(); (postText.current ?? panel.current?.querySelector("h2"))?.focus(); }, []);
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (checkLock.current || preparingPhoto) return;
+    if (checkLock.current || preparingMedia) return;
     if (type === "Bet") {
       if (!market) { setError("Choose a market."); return; }
       panel.current?.close();
@@ -73,7 +77,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
     const draft: Draft = {
       type, body: body.trim(), market: market && marketRef(market), attachment, fill: request.trade?.fill,
     };
-    const problem = validateDraft(draft, Boolean(image));
+    const problem = validateDraft(draft, Boolean(media));
     if (problem) { setError(problem); return; }
     if (tagged) {
       checkLock.current = true;
@@ -107,9 +111,12 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
     }
     checkLock.current = true;
     setChecking(true); setError(null);
-    try { await submit(draft, image); panel.current?.close(); }
+    const video = Boolean(media && "video" in media);
+    setPostingVideo(video);
+    if (video) videoPostId.current ??= crypto.randomUUID();
+    try { await submit(draft, media, video ? videoPostId.current! : undefined); panel.current?.close(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save this post."); }
-    finally { checkLock.current = false; setChecking(false); }
+    finally { checkLock.current = false; setChecking(false); setPostingVideo(false); }
   }
 
   return <dialog ref={panel} onClose={close} aria-labelledby="compose-title">
@@ -127,10 +134,11 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
           value={body} maxLength={500} rows={3} placeholder={request.trade ? "Add a note (optional)" : type === "Post" ? "What’s happening?" : undefined}
           onChange={(event) => { setBody(event.target.value); setError(null); }}/>
       </label>}
-      {type !== "Bet" && image && <div className="compose-photo">
-        <Photo src={image} alt="Attached photo preview"/>
-        <button type="button" className="icon-button" aria-label="Remove attached photo" title="Remove attached photo"
-          onClick={() => setImage(undefined)} disabled={checking || preparingPhoto}><X size={19}/></button>
+      {type !== "Bet" && media && <div className="compose-media">
+        {"image" in media ? <Photo src={media.image} alt="Attached photo preview"/>
+          : <Video src={media.video} label="Attached video preview" preview/>}
+        <button type="button" className="icon-button" aria-label="Remove attachment" title="Remove attachment"
+          onClick={() => setMedia(undefined)} disabled={checking || preparingMedia}><X size={19}/></button>
       </div>}
       {request.trade ? <div className="post-market community-market">
         <span><small>Odds fill · {request.trade.market.venue}</small><strong>{request.trade.market.title}</strong></span>
@@ -149,8 +157,9 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
       {error && <p className="compose-error" role="alert">{error}</p>}
       <div className="compose-foot">
         <div className="compose-tools">
-          {type !== "Bet" && <PhotoPicker label={image ? "Replace attached photo" : "Add photo"} className="icon-button"
-            onPhoto={setImage} onBusy={setPreparingPhoto} onError={setError} disabled={checking}><ImagePlus size={20}/></PhotoPicker>}
+          {type !== "Bet" && <MediaPicker label={media ? "Replace media" : "Add photo or video"} className="icon-button"
+            onPhoto={(image) => setMedia({ image })} onVideo={(video) => setMedia({ video })}
+            onBusy={setPreparingMedia} onError={setError} disabled={checking}><ImagePlus size={20}/></MediaPicker>}
           {!request.trade && type === "Post" && <button type="button" className="text-button" aria-label="Tag @Odds" title="Tag @Odds" onClick={() => {
             const next = tagOdds(body);
             if (next.length <= 500) setBody(next);
@@ -158,7 +167,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
             postText.current?.focus();
           }}>@Odds</button>}
         </div>
-        <button className="primary-button" type="submit" disabled={checking || preparingPhoto}>{checking ? "Checking…" : tagged ? "Ask Odds"
+        <button className="primary-button" type="submit" disabled={checking || preparingMedia}>{postingVideo ? "Posting…" : checking ? "Checking…" : tagged ? "Ask Odds"
           : request.trade ? "Post trade" : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Continue to trade" : "Post"}</button>
       </div>
     </form>
@@ -238,6 +247,8 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, openThre
       </div>
       {body && <p className="post-text">{body}</p>}
       {post.imageId && <Photo src={mediaUrl(post.imageId)} alt={author ? `Photo shared by @${author}` : "Shared photo"} className="post-photo"/>}
+      {post.videoId && <Video src={mediaUrl(post.videoId, "video")} poster={mediaUrl(post.videoId)}
+        label={author ? `Video shared by @${author}` : "Shared video"}/>}
       {market && <button className="post-market community-market" onClick={() => openMarket(market)}>
         <span><small>{post.fill ? "Odds fill · " : ""}{market.venue} · {market.outcome}</small><strong>{market.title}</strong></span>
         {attachment?.probability !== undefined && <span className="post-market-price">{attachment.probability}%</span>}

@@ -71,15 +71,20 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     const url = new URL(route, configured);
     const headers = new Headers({ Authorization: "Bearer " + process.env.ODDS_POSITION_SERVER_TOKEN, Origin: site!.origin });
     const account = route === "/api/account";
-    if (account) {
+    const original = new URL(request.url).searchParams;
+    const video = account && request.method === "GET" && original.has("video");
+    if (video) {
+      const range = request.headers.get("Range");
+      if (range !== null) headers.set("Range", range);
+      headers.set("Accept-Encoding", "identity");
+    } else if (account) {
       const cookies = accountCookies(request.headers.get("cookie"));
       if (cookies) headers.set("Cookie", cookies);
     }
     let body: string | undefined;
     if (request.method === "GET") {
       if (route !== "/api/wallet/faucet" && !account) return new Response(null, { status: 405, headers: cache });
-      const original = new URL(request.url).searchParams;
-      for (const field of account ? ["handle", "profileActivity", "profileSearch", "notifications", "timeline", "thread", "storyStats", "story", "image"] : ["owner"]) {
+      for (const field of video ? ["video"] : account ? ["handle", "profileActivity", "profileSearch", "notifications", "timeline", "thread", "storyStats", "story", "image"] : ["owner"]) {
         if (field === "story" && original.get("storyStats") === "1") {
           const stories = original.getAll(field);
           if (stories.length > 64 || original.toString().length > 8_192) return new Response(null, { status: 414, headers: cache });
@@ -105,12 +110,19 @@ export async function forwardPositionRequest(request: Request, route: Route, max
       const value = result.headers.get(header);
       if (value) responseHeaders.set(header, value);
     }
-    if (account && request.method === "GET" && result.ok && result.headers.get("Content-Type") === "image/webp") {
-      responseHeaders.set("Cache-Control", "public, max-age=300");
+    const contentType = result.headers.get("Content-Type");
+    if (video && (contentType === "video/mp4" || result.status === 416)) {
+      for (const name of ["Accept-Ranges", "Content-Range", "Content-Length"]) {
+        const value = result.headers.get(name);
+        if (value !== null) responseHeaders.set(name, value);
+      }
+    }
+    if (account && request.method === "GET" && result.ok && (video ? contentType === "video/mp4" : contentType === "image/webp")) {
+      responseHeaders.set("Cache-Control", video ? "public, max-age=300, no-transform" : "public, max-age=300");
       responseHeaders.set("X-Content-Type-Options", "nosniff");
       responseHeaders.set("Cross-Origin-Resource-Policy", "same-origin");
     }
-    if (account) {
+    if (account && !video) {
       for (const cookie of result.headers.getSetCookie()) {
         if (isAccountSetCookie(cookie)) responseHeaders.append("Set-Cookie", cookie);
       }

@@ -41,11 +41,12 @@ import { setPolyAccount, usePolyAccount } from "./use-venue-account";
 import { ConnectedAccounts } from "./connected-accounts";
 import { AccountDialog } from "./account-dialog";
 import { PublisherAvatar } from "./publisher-avatar";
-import { Photo } from "./social-photo";
+import { Photo, PublisherVideo } from "./social-photo";
 import { useOddsAccount } from "./use-odds-account";
 import { OddsWalletProvider } from "./use-odds-wallet";
 import { handleSearchPrefix, validHandle } from "../lib/account-model";
 import type { AccountState } from "../lib/account-model";
+import type { PostMedia } from "../lib/social-media";
 import { isAddress } from "@solana/kit";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
@@ -153,8 +154,9 @@ function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractio
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault(); thread();
       }}>{story.title}
-        {story.imageUrl && <Photo src={story.imageUrl} alt="" className="story-photo"/>}
+        {!story.video && story.imageUrl && <Photo src={story.imageUrl} alt="" className="story-photo"/>}
       </a>
+      {story.video && <PublisherVideo key={story.url} video={story.video} title={story.title} poster={story.imageUrl} article={story.url}/>}
       <div className="row-actions">
         <button className="icon-button social-count" aria-label={interactions.replies ? `View headline conversation · ${interactions.replies} ${interactions.replies === 1 ? "reply" : "replies"}` : "View headline conversation"}
           title="View conversation" onClick={thread}><MessageCircle size={18}/>{interactions.replies > 0 && <span>{interactions.replies}</span>}</button>
@@ -186,7 +188,8 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
       </div>
     </div>
     <h2 id="story-title">{story.title}</h2>
-    {story.imageUrl && <Photo src={story.imageUrl} alt="" className="story-photo story-hero-photo"/>}
+    {story.video ? <PublisherVideo key={story.url} video={story.video} title={story.title} poster={story.imageUrl} article={story.url}/>
+      : story.imageUrl && <Photo src={story.imageUrl} alt="" className="story-photo story-hero-photo"/>}
     {article.value ? <div className="story-text">{article.value.map(renderStoryText)}</div> : <>
       {story.excerpt && <p className="story-excerpt">{story.excerpt}</p>}
       {story.fullTextAvailable && !article.error ? <LoadingMark label="Loading the article" compact/> : <div className="story-source-actions">
@@ -573,14 +576,14 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       setAsking((items) => items.filter((id) => id !== post.id));
     }
   }
-  async function publish(draft: Draft, image?: string) {
+  async function publish(draft: Draft, media?: PostMedia, id = crypto.randomUUID()) {
     if (!requireAccount()) throw new Error("Sign in to continue.");
-    const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    const state = await account.update({ action: "publish", id: post.id, draft, image });
+    const post = { ...draft, id, createdAt: new Date().toISOString() };
+    const state = await account.update({ action: "publish", id: post.id, draft, ...media });
     const saved = state.posts.find(({ id }) => id === post.id);
     if (saved && !saved.replyTo && !saved.story) {
       setVisiblePosts((snapshot) => ({
-        items: [saved, ...(snapshot?.items ?? timeline.value?.posts ?? [])],
+        items: [saved, ...(snapshot?.items ?? timeline.value?.posts ?? []).filter(({ id }) => id !== saved.id)],
         asOf: snapshot?.asOf ?? timeline.value?.asOf ?? timeline.received ?? Date.now(),
       }));
     }

@@ -3,7 +3,7 @@ import { XMLParser } from "fast-xml-parser";
 import { parseFragment } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { httpsLink, isoTime, listingFallback, listingTtl, readSource } from "./upstream.ts";
-import type { Story, StoryText } from "./types";
+import type { Story, StoryText, StoryVideo } from "./types";
 
 const takeTwoFeed = ["Take-Two Interactive", "Entertainment", "https://ir.take2games.com/rss/news-releases.xml"] as const;
 const nasaFeed = ["NASA", "Science", "https://www.nasa.gov/news-release/feed/"] as const;
@@ -24,8 +24,9 @@ const feeds = [
 
 type NewsFeed = typeof feeds[number] | typeof takeTwoFeed;
 type FeedElement = Record<string, unknown>;
-const publisherImageHosts: Partial<Record<NewsFeed[0], string[]>> = {
-  "The Guardian": ["theguardian.com", "i.guim.co.uk"],
+const publisherMediaHosts: Partial<Record<NewsFeed[0], string[]>> = {
+  "The Guardian": ["theguardian.com", "i.guim.co.uk", "media.guim.co.uk"],
+  "ESPN": ["espn.com", "espncdn.com"],
   "The Block": ["theblock.co", "tbstat.com"],
   "Decrypt": ["decrypt.co"],
   "BBC Business": ["bbc.co.uk", "bbc.com", "ichef.bbci.co.uk"],
@@ -58,8 +59,9 @@ function hasArticleText(block: StoryText): boolean {
   return typeof block === "string" ? Boolean(block.trim()) : block.children.some(hasArticleText);
 }
 
-function skipPublisherElement(node: DefaultTreeAdapterTypes.Element) {
-  return node.namespaceURI !== "http://www.w3.org/1999/xhtml" || ignoredTags.has(node.tagName) ||
+function skipPublisherElement(node: DefaultTreeAdapterTypes.Element, allowVideo = false) {
+  return node.namespaceURI !== "http://www.w3.org/1999/xhtml" ||
+    (ignoredTags.has(node.tagName) && !(allowVideo && (node.tagName === "video" || node.tagName === "iframe"))) ||
     node.attrs.some(({ name, value }) => name === "hidden" ||
       (name === "class" && value.split(/\s+/).some((token) => nasaPageBlocks.has(token))));
 }
@@ -96,11 +98,35 @@ function elementText(value: unknown) {
   return typeof text === "string" ? text : undefined;
 }
 
-function imageLink(value: unknown, articleUrl: string, hosts: readonly string[]) {
+function mediaLink(value: unknown, articleUrl: string) {
   if (typeof value !== "string" || !value.trim()) return undefined;
   const url = URL.parse(value, articleUrl);
   if (!url || url.protocol !== "https:" || url.username || url.password || url.port) return undefined;
-  return hosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) ? url.href : undefined;
+  return url;
+}
+
+function publisherMediaLink(value: unknown, articleUrl: string, hosts: readonly string[]) {
+  const url = mediaLink(value, articleUrl);
+  return url && hosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) ? url.href : undefined;
+}
+
+function fileVideo(value: unknown, type: unknown, articleUrl: string, hosts: readonly string[]): StoryVideo | undefined {
+  const src = publisherMediaLink(value, articleUrl, hosts);
+  if (!src) return undefined;
+  const mime = typeof type === "string" ? type.split(";")[0].trim().toLowerCase() : "";
+  if (mime ? mime !== "video/mp4" && mime !== "video/webm" : !/\.(?:mp4|webm)$/i.test(new URL(src).pathname)) return undefined;
+  return { kind: "file", url: src };
+}
+
+function youtubeVideo(value: unknown, articleUrl: string): StoryVideo | undefined {
+  const url = mediaLink(value, articleUrl);
+  if (!url) return undefined;
+  let id;
+  if (url.hostname === "youtu.be") id = /^\/([\w-]{11})\/?$/.exec(url.pathname)?.[1];
+  if (["www.youtube.com", "youtube.com", "www.youtube-nocookie.com"].includes(url.hostname)) {
+    id = url.pathname === "/watch" ? url.searchParams.get("v") : /^\/embed\/([\w-]{11})\/?$/.exec(url.pathname)?.[1];
+  }
+  return id && /^[\w-]{11}$/.test(id) ? { kind: "youtube", id } : undefined;
 }
 
 function mediaImage(items: FeedElement[], articleUrl: string, hosts: readonly string[]) {
@@ -110,10 +136,11 @@ function mediaImage(items: FeedElement[], articleUrl: string, hosts: readonly st
     const medium = item["@_medium"];
     const type = item["@_type"];
     if ((medium && medium !== "image") || (type && !isImageType(type))) continue;
+    if (!medium && !type && fileVideo(item["@_url"] ?? item["@_href"], undefined, articleUrl, hosts)) continue;
     const width = Number(item["@_width"]) || 0;
     const height = Number(item["@_height"]) || 0;
     if (width === 1 || height === 1 || (imageUrl && width <= bestWidth)) continue;
-    const href = imageLink(item["@_url"] ?? item["@_href"], articleUrl, hosts);
+    const href = publisherMediaLink(item["@_url"] ?? item["@_href"], articleUrl, hosts);
     if (href) {
       imageUrl = href;
       bestWidth = width;
@@ -126,14 +153,15 @@ function isImageType(type: unknown) {
   return typeof type === "string" && type.toLowerCase().startsWith("image/");
 }
 
+const attribute = (node: DefaultTreeAdapterTypes.Element, name: string) => node.attrs.find((entry) => entry.name === name)?.value;
+
 function htmlImage(nodes: DefaultTreeAdapterTypes.ChildNode[], articleUrl: string, hosts: readonly string[], depth = 0): string | undefined {
   if (depth >= 100) return undefined;
   for (const node of nodes) {
     if (!("tagName" in node) || skipPublisherElement(node)) continue;
     if (node.tagName === "img") {
-      const attribute = (name: string) => node.attrs.find((entry) => entry.name === name)?.value;
-      if (Number(attribute("width")) === 1 || Number(attribute("height")) === 1) continue;
-      const image = imageLink(attribute("src"), articleUrl, hosts);
+      if (Number(attribute(node, "width")) === 1 || Number(attribute(node, "height")) === 1) continue;
+      const image = publisherMediaLink(attribute(node, "src"), articleUrl, hosts);
       if (image) return image;
     }
     const image = htmlImage(node.childNodes, articleUrl, hosts, depth + 1);
@@ -142,17 +170,45 @@ function htmlImage(nodes: DefaultTreeAdapterTypes.ChildNode[], articleUrl: strin
   return undefined;
 }
 
-function feedImage(item: FeedElement, links: FeedElement[], articleUrl: string, hosts: readonly string[]) {
-  const mediaGroups = feedElements(item["media:group"]);
-  const content = [...feedElements(item["media:content"]), ...mediaGroups.flatMap((group) => feedElements(group["media:content"]))];
-  const enclosures = [...feedElements(item.enclosure), ...links.filter((link) => link["@_rel"] === "enclosure")]
-    .filter((link) => isImageType(link["@_type"]));
-  const thumbnails = [...feedElements(item["media:thumbnail"]), ...mediaGroups.flatMap((group) => feedElements(group["media:thumbnail"]))];
-  return mediaImage(content, articleUrl, hosts) ?? mediaImage(enclosures, articleUrl, hosts) ?? mediaImage(thumbnails, articleUrl, hosts);
+function htmlVideo(nodes: DefaultTreeAdapterTypes.ChildNode[], articleUrl: string, hosts: readonly string[], depth = 0): StoryVideo | undefined {
+  if (depth >= 100) return undefined;
+  for (const node of nodes) {
+    if (!("tagName" in node) || skipPublisherElement(node, true)) continue;
+    if (node.tagName === "iframe") {
+      const video = youtubeVideo(attribute(node, "src"), articleUrl);
+      if (video) return video;
+    }
+    if (node.tagName === "video") {
+      const sources = node.childNodes.filter((child): child is DefaultTreeAdapterTypes.Element =>
+        "tagName" in child && child.tagName === "source" && !skipPublisherElement(child));
+      for (const source of [node, ...sources]) {
+        const video = fileVideo(attribute(source, "src"), attribute(source, "type"), articleUrl, hosts);
+        if (!video) continue;
+        const poster = publisherMediaLink(attribute(node, "poster"), articleUrl, hosts);
+        return poster ? { ...video, poster } : video;
+      }
+    }
+    const video = htmlVideo(node.childNodes, articleUrl, hosts, depth + 1);
+    if (video) return video;
+  }
+}
+
+function feedMedia(item: FeedElement, links: FeedElement[], articleUrl: string, hosts: readonly string[]) {
+  const groups = [item, ...feedElements(item["media:group"])];
+  const content = groups.flatMap((group) => feedElements(group["media:content"]));
+  const enclosures = [...feedElements(item.enclosure), ...links.filter((link) => link["@_rel"] === "enclosure")];
+  const thumbnails = [...groups, ...content].flatMap((group) => feedElements(group["media:thumbnail"]));
+  const imageUrl = mediaImage(content, articleUrl, hosts) ??
+    mediaImage(enclosures.filter((link) => isImageType(link["@_type"])), articleUrl, hosts) ?? mediaImage(thumbnails, articleUrl, hosts);
+  const file = [...content, ...enclosures].filter((entry) => !entry["@_medium"] || entry["@_medium"] === "video")
+    .map((entry) => fileVideo(entry["@_url"] ?? entry["@_href"], entry["@_type"], articleUrl, hosts)).find(Boolean);
+  const video = file ?? [...groups, ...content].flatMap((entry) => feedElements(entry["media:player"]))
+    .map((player) => youtubeVideo(player["@_url"], articleUrl)).find(Boolean);
+  return { imageUrl, video };
 }
 
 function htmlNodes(content: string | undefined) {
-  return content && content.length < 150_000 && /<img\s/i.test(content) ? parseFragment(content).childNodes : [];
+  return content && content.length < 150_000 && /<(?:img|video|iframe)[\s>]/i.test(content) ? parseFragment(content).childNodes : [];
 }
 
 function publisherExcerpt(value: unknown) {
@@ -173,7 +229,7 @@ async function readNewsFeed([name, category, url]: NewsFeed) {
         const parsed = parser.parse(xml);
         const items = parsed.rss?.channel?.item ?? parsed.feed?.entry;
         if (!Array.isArray(items)) throw new Error("News items unavailable");
-        const imageHosts = publisherImageHosts[name] ?? [new URL(url).hostname];
+        const hosts = publisherMediaHosts[name] ?? [new URL(url).hostname];
         return feedElements(items.slice(0, 12)).flatMap((item): NewsEntry[] => {
           const links = feedElements(item.link);
           const alternate = links.find((link) => !link["@_rel"] || link["@_rel"] === "alternate");
@@ -187,10 +243,14 @@ async function readNewsFeed([name, category, url]: NewsFeed) {
             ? parseFragment(content).childNodes : null;
           const body = article?.flatMap((node) => articleText(node, link)) ?? [];
           const fullText = body.some(hasArticleText) ? body : undefined;
-          const imageUrl = feedImage(item, links, link, imageHosts) ?? htmlImage(article ?? htmlNodes(content), link, imageHosts) ??
-            htmlImage(htmlNodes(description), link, imageHosts);
+          const feed = feedMedia(item, links, link, hosts);
+          const contentNodes = article ?? htmlNodes(content);
+          const descriptionNodes = htmlNodes(description);
+          const imageUrl = feed.imageUrl ?? htmlImage(contentNodes, link, hosts) ?? htmlImage(descriptionNodes, link, hosts);
+          const video = feed.video ?? htmlVideo(contentNodes, link, hosts) ?? htmlVideo(descriptionNodes, link, hosts);
           return [{ url: link, publishedAt, source: name, category, title, excerpt: publisherExcerpt(description),
             ...(imageUrl ? { imageUrl } : {}),
+            ...(video ? { video } : {}),
             ...(fullText ? { fullText, fullTextAvailable: true } : {}) }];
         });
       }, listingFallback);

@@ -9,7 +9,7 @@ import type { NotificationInbox, ProfileActivity, SocialNotification, TraderProf
 import { Avatar } from "./community";
 import { count, clock, relativeTime } from "./display";
 import { LoadingMark } from "./loading-mark";
-import { PhotoPicker } from "./social-photo";
+import { MediaPicker } from "./social-photo";
 
 const labels: Record<ProfileActivity, string> = { posts: "Posts", replies: "Replies", theses: "Theses", bets: "Bets" };
 
@@ -27,9 +27,9 @@ export function TraderActivity({ profile, activity, select, own, followed, toggl
       <div className="profile-actions">
         <div className="profile-photo">
           <Avatar name={profile.handle} imageId={profile.avatarId} className="profile-avatar"/>
-          {own && <PhotoPicker avatar label={profile.avatarId ? "Change profile photo" : "Add profile photo"}
+          {own && <MediaPicker avatar label={profile.avatarId ? "Change profile photo" : "Add profile photo"}
             className="icon-button profile-photo-edit" onPhoto={saveAvatar} onBusy={setPhotoBusy} onError={setPhotoError}
-            disabled={photoBusy}><Camera size={16}/></PhotoPicker>}
+            disabled={photoBusy}><Camera size={16}/></MediaPicker>}
         </div>
         {own ? <button className="follow-profile" type="button" onClick={openPortfolio}>Portfolio</button>
           : <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>}
