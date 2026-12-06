@@ -32,7 +32,7 @@ Reply to a headline with `@Odds is there a market for this?` to look for open co
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
-For an attached market, Qwen reads the question and recent private turns before Odds checks the relevant data. In private chat, ask Odds to prepare a short with a test SOL margin budget. **Review order** retrieves a Devnet quote. **Confirm open** requests your wallet signature. The ticket’s **Ask Odds** opens a private conversation with the current order context. Use the ticket for resting limits, connected venue orders and advanced exit controls.
+For an attached market, Qwen reads the question and recent private turns before Odds checks the relevant data. Ask Odds to draft a short with a test SOL margin budget and leverage. **Review order** retrieves a Devnet quote. **Open ticket for thesis protection** carries your side, sizing and leverage into the full order ticket, where you can add a thesis exit. If you request an advanced order in chat, **Open trade ticket** takes you straight there with the draft. The ticket’s **Ask Odds** opens a private conversation with the current order context.
 
 ## Agent-protected positions
 
@@ -42,7 +42,7 @@ For an attached market, Qwen reads the question and recent private turns before 
 
 Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. The worker checks fresh marks while the position is open. The closed receipt shows the trigger, actual closing mark and protection paid.
 
-In the market or window ticket’s opening review, **Let Odds close if my thesis changes** is optional. Review the thesis and quoted rent, then sign the opening to grant permission for that exact position. Odds can close the position at a fresh venue mark when a cited report contradicts the approved thesis. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
+In the market or window ticket’s opening review, **Let Odds close if my thesis changes** starts off. Enable it, enter the thesis and review a new quote with the approval and its rent. Signing the opening grants permission for that exact position. Odds needs fresh qualifying reporting and a fresh venue mark to close. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
 
 Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. **Review exit** requests a closing quote you can sign. Use **Edit thesis** to change the alert condition or stop the watch.
 

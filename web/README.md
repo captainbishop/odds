@@ -28,7 +28,7 @@ The market ticket exposes 1×–3× isolated leverage. At 2× or 3×, the positi
 
 Qwen interprets each Agent request before Odds looks up evidence or prepares a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
 
-Set the optional server-side `GEMINI_API_KEY` in Vercel Production or `web/.env.local` to enable automatic Gemini 3.5 Flash-Lite fallback after a Qwen quota, timeout or upstream service failure. Both models use the same evidence and order-review checks. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
+Set the optional server-side `GEMINI_API_KEY` in Vercel for Agent chat and in Railway for background thesis checks. For a local run, use `web/.env.local`. Gemini 3.5 Flash-Lite handles eligible Qwen quota, timeout and upstream service errors. Both models use the same evidence checks. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
 
 ## In-app wallet
 
@@ -56,7 +56,7 @@ Run `npm run settle:local` from `web` alongside the app. Set `ODDS_EVENT_PERPS=1
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_TPSL=1` for the app and worker once the configured Position program supports TP/SL. When deploying to a new address on the same ledger, set `NEXT_PUBLIC_ODDS_LOCAL_LEGACY_POSITION_PROGRAM` to keep manual and automatic exits available for positions on the earlier program.
 
-Run `npm run watch:local` alongside the web app to enable thesis checks while Localnet positions are open, including when the browser is closed. The watcher uses the same SQLite path and the configured Qwen provider. The database holds the saved thesis and its latest alert. The browser retains the key that can open or edit that watch.
+Run `npm run watch:local` alongside the web app to enable thesis checks while Localnet positions are open, including when the browser is closed. The watcher uses the same SQLite path and tries Qwen first. An alert is actionable for up to one minute after a qualifying assessment. Unchanged scans do not renew its eligibility, and a newer assessment can clear it. The browser retains the key that can open or edit that watch.
 
 Set `NEXT_PUBLIC_ODDS_LOCAL_THESIS_EXITS=1` for the web app and settlement worker after upgrading the Localnet Position program to support thesis approvals. Run both workers so Odds can evaluate reporting and submit eligible exits. Each opening signature fixes the market, position and thesis it authorizes.
 
@@ -67,6 +67,8 @@ For resting orders, deploy the program that supports limit escrow and set `NEXT_
 ## Public Devnet preview on Vercel
 
 The hackathon's Odds Position program is deployed on Devnet at `CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH`. Use three distinct, funded Devnet test accounts for the maker, protector and oracle. Keep their signing keys on the position service. The faucet uses a separate sponsor key. [Devnet program](https://explorer.solana.com/address/CYCBVrs2bqmkUVdf3txkqLAVNmXJ1tPMa13F7KimtySH?cluster=devnet)
+
+The private position signer configuration accepts an optional `settlementOracles` list of up to four additional Solana keypair byte arrays. The primary `oracle` signs openings. Quotes and the keeper select the active signer recorded on each existing vault. Fund each settlement oracle for transaction fees and coordinate rotation before removing a key still in use. [Oracle recovery](../scripts/README.md#replace-an-event-positions-oracle)
 
 1. Deploy the repository root as a Docker service on Railway. Attach one persistent volume at `/data`, set `RAILWAY_RUN_UID=0`, and keep Serverless disabled. Startup creates `/data/odds` for SQLite and switches to the unprivileged Node user before launching the API and workers. The [Railway configuration](../railway.toml) checks `/healthz` on deploy and uses one replica.
 2. Set `NEXT_PUBLIC_ODDS_DEVNET_POSITION_PROGRAM` to the Devnet address above. Set `ODDS_POSITION_SIGNERS_JSON` to the private signer JSON. To enable the faucet, set `ODDS_FAUCET_KEYPAIR_JSON` to the sponsor JSON and `ODDS_FAUCET_ORIGIN` to the public Vercel HTTPS origin. The launcher writes the JSON to private temporary files outside the persistent volume. Other Docker hosts can mount the files directly and use `ODDS_LOCAL_POSITION_SIGNERS_FILE`, `ODDS_FAUCET_KEYPAIR_FILE` and an absolute `ODDS_LOCAL_SETTLEMENT_DB` path on a writable disk.

@@ -39,8 +39,8 @@
   <text x="64" y="220" class="body">Ask Odds to match a story to a market or draft a trade.</text>
   <text x="64" y="248" class="body">A matched window can appear during review.</text>
   <text x="684" y="187" class="head">Review the order</text>
-  <text x="684" y="220" class="body">Choose Market or Limit. Inspect entry, margin, leverage,</text>
-  <text x="684" y="248" class="body">fees and the liquidation mark when applicable.</text>
+  <text x="684" y="220" class="body">The Agent draft carries side, size and leverage.</text>
+  <text x="684" y="248" class="body">Review fresh depth, fees and the liquidation mark.</text>
 
   <path d="M950 273v28H640v26" class="wire"/>
   <rect x="212" y="331" width="856" height="120" rx="14" class="panel"/>
@@ -50,8 +50,9 @@
 
   <path d="M640 451v32" class="chain"/>
   <rect x="212" y="487" width="856" height="103" rx="14" class="solana"/>
-  <text x="640" y="527" text-anchor="middle" class="head">Solana opens the funded vault</text>
-  <text x="640" y="561" text-anchor="middle" class="body">Trader margin and maker collateral, plus a reserve when leveraged. Workers monitor the position.</text>
+  <text x="640" y="523" text-anchor="middle" class="head">Solana opens the funded vault</text>
+  <text x="640" y="551" text-anchor="middle" class="body">Trader margin and maker collateral, plus a reserve when leveraged. Workers monitor the position.</text>
+  <text x="640" y="574" text-anchor="middle" class="body">The three collateral owners can jointly approve a replacement oracle.</text>
 
   <path d="M640 590v32M152 622h976" class="join"/>
   <path d="M152 622v28" class="wire"/>
@@ -71,7 +72,7 @@
   <text x="396" y="721" text-anchor="middle" class="body">Fresh mark crosses</text>
   <text x="396" y="747" text-anchor="middle" class="body">a signed level</text>
   <text x="640" y="690" text-anchor="middle" class="label">Thesis exit</text>
-  <text x="640" y="721" text-anchor="middle" class="body">Qualifying evidence,</text>
+  <text x="640" y="721" text-anchor="middle" class="body">Current evidence,</text>
   <text x="640" y="747" text-anchor="middle" class="body">grant and fresh mark</text>
   <text x="884" y="690" text-anchor="middle" class="label">Liquidation</text>
   <text x="884" y="721" text-anchor="middle" class="body">Equity with reserve</text>

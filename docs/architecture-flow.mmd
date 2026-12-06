@@ -1,14 +1,15 @@
 flowchart TB
   Evidence["Publisher evidence and venue rules<br/>Ask Odds for a market or draft"]
-  Review["Select Market or Limit and review<br/>Entry, margin, leverage, fees and liquidation mark"]
+  Review["Agent draft carries side, sizing and leverage<br/>Review fresh venue depth and fees"]
   Approve["Wallet verifies and signs<br/>Optional revocable thesis approval on a market or window review"]
   Vault["Solana opens the funded vault<br/>A resting limit waits for fresh depth within its signed price"]
   Monitor["Workers monitor the open event position"]
   Manual["Manual close<br/>Trader signature and fresh mark"]
   Triggers["Take profit or stop loss<br/>Fresh mark crosses a signed level"]
-  Thesis["Thesis exit<br/>Qualifying evidence, active approval and fresh mark"]
+  Thesis["Thesis exit<br/>Current evidence, active approval and fresh mark"]
   Risk["Liquidation<br/>Equity breaches maintenance after reserve"]
   Outcome["Event resolution<br/>Oracle attests the finalized venue payout"]
+  Recovery["Oracle replacement<br/>All three collateral owners and the replacement sign"]
   Settle["Solana verifies authority and pays<br/>Receipt shows price P&L, protection, fees and rent"]
 
   Evidence --> Review --> Approve --> Vault --> Monitor
@@ -17,3 +18,4 @@ flowchart TB
   Monitor --> Thesis --> Settle
   Monitor --> Risk --> Settle
   Monitor --> Outcome --> Settle
+  Vault -.-> Recovery -.-> Monitor

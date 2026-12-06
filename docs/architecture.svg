@@ -67,7 +67,7 @@
 
     <text x="359" y="369" class="head">Model interpretation</text>
     <text x="359" y="400" class="body">Qwen on Groq</text>
-    <text x="359" y="427" class="body">Gemini chat fallback</text>
+    <text x="359" y="427" class="body">Gemini for chat and watches</text>
     <text x="359" y="453" class="body">Cited answer or order draft</text>
 
     <text x="671" y="369" class="head">Trader consent</text>

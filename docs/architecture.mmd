@@ -8,7 +8,7 @@ flowchart TB
   end
 
   Data["Publisher and official feeds<br/>Kalshi and Polymarket prices, books and rules"]
-  Models["Odds Agent<br/>Groq / Qwen, with Gemini chat fallback when configured"]
+  Models["Odds Agent<br/>Qwen first, with Gemini failover for chat and watches"]
   Review["Order review<br/>Fresh depth, margin and explicit approval"]
   Auth["Privy email and Google + embedded Solana wallet<br/>Wallet Standard / Solflare and passkeys"]
 
@@ -32,6 +32,7 @@ flowchart TB
   Markets -->|Server market reads via OrbitFlare| Devnet
   Review -->|Signed venue order| Venues
   Service --> Storage
+  Service -->|Thesis evidence assessments| Models
   Service -->|OrbitFlare RPC| Devnet
   Devnet --> Portfolio
   Venues --> Portfolio
