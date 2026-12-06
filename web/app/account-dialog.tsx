@@ -56,29 +56,34 @@ function HandleForm({ account, walletPending, onSave, onClose, setBusy }: {
   const [handle, setHandle] = useState("");
   const [busy, setPending] = useState(false);
   const [error, setError] = useState("");
+  function run(action: () => Promise<void>) {
+    if (saving.current) return;
+    saving.current = true;
+    setError("");
+    setPending(true);
+    setBusy(true);
+    void action().catch((cause: unknown) => {
+      setError(cause instanceof Error ? cause.message : "Something went wrong. Try again.");
+      requestAnimationFrame(() => field.current?.focus());
+    }).finally(() => {
+      saving.current = false;
+      setPending(false);
+      setBusy(false);
+    });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving.current) return;
     const value = normalizeHandle(handle);
     if (!validHandle(value)) {
       setError("Choose an available handle with 3–20 letters, numbers, or underscores. Start with a letter.");
       field.current?.focus();
       return;
     }
-    saving.current = true;
-    setError("");
-    setPending(true);
-    setBusy(true);
-    void accountRequest({ action: "finish-onboarding", handle: value, expectedProfile: account }).then((state) => {
+    run(async () => {
+      const state = await accountRequest({ action: "finish-onboarding", handle: value, expectedProfile: account });
       if (!state.profile) throw new Error("Couldn’t finish profile setup. Try again.");
       onSave(state);
-    }).catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save your handle. Try again.");
-      requestAnimationFrame(() => field.current?.focus());
-    }).finally(() => {
-      saving.current = false;
-      setPending(false);
-      setBusy(false);
     });
   }
 
@@ -92,6 +97,9 @@ function HandleForm({ account, walletPending, onSave, onClose, setBusy }: {
       : <p className="fine" id={helpId}>People can find and tag you by this name.</p>}
     {walletPending && <p className="fine">You can finish setting up your Solana wallet later in Wallet.</p>}
     <button className="primary-button" type="submit" disabled={busy || !handle.trim()}>{busy ? "Saving…" : "Finish setup"}</button>
+    <button className="text-button" type="button" disabled={busy} onClick={() => run(async () => {
+      onSave(await accountRequest({ action: "sign-out", expectedProfile: account }));
+    })}>Use another sign-in method</button>
     <button className="text-button" type="button" disabled={busy} onClick={onClose}>Browse for now</button>
   </form>;
 }

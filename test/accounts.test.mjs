@@ -124,6 +124,12 @@ test("Privy email sign-in verifies application and issuer, then uses an Odds ses
     ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "",
     PRIVY_APP_ID: appId, PRIVY_VERIFICATION_KEY: publicKey.export({ type: "spki", format: "pem" }),
   });
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), "https://auth.privy.io/api/v1/users/me");
+    const token = new Headers(options.headers).get("authorization").slice("Bearer ".length);
+    const { sub } = JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
+    return Response.json({ user: { id: sub, linked_accounts: [] } });
+  });
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const claims = { sub: "did:privy:verified-user-1", iss: "privy.io", aud: appId, iat: now, exp: now + 600, sid: "private-session" };
@@ -207,6 +213,56 @@ test("email sign-in binds and restores the Solana wallet reported by Privy", asy
   assert.equal((await signedIn(await login(original))).wallet, original);
 });
 
+test("a wallet shared between Privy and Wallet Standard restores the established profile", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-linked-sign-in-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const appId = "odds-linked-sign-in";
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin,
+    ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "", PRIVY_APP_ID: appId,
+    PRIVY_VERIFICATION_KEY: publicKey.export({ type: "spki", format: "pem" }) });
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const linked = new Map();
+  function login(subject, input = {}) {
+    const claims = { iss: "privy.io", aud: appId, sub: subject, iat: now, exp: now + 600, sid: "test-session" };
+    const value = encode({ alg: "ES256" }) + "." + encode(claims);
+    const accessToken = value + "." + sign("sha256", Buffer.from(value), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+    return POST(request({ action: "privy-finish", accessToken, ...input }));
+  }
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), "https://auth.privy.io/api/v1/users/me");
+    const token = new Headers(options.headers).get("authorization").slice("Bearer ".length);
+    const { sub } = JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
+    return Response.json({ user: { id: sub, linked_accounts: linked.get(sub) ?? [] } });
+  });
+  const external = wallet(), embedded = wallet();
+  const existing = await chooseHandle(await signIn(external), "wallet_origin");
+  const externalSubject = "did:privy:external-wallet-user";
+  const pending = await signedIn(await login(externalSubject));
+  assert.ok(pending.onboarding);
+  linked.set(externalSubject, [{ type: "wallet", chain_type: "solana", connector_type: "injected", address: external.address, verified_at: now }]);
+
+  const returned = await signedIn(await login(externalSubject));
+  assert.deepEqual(returned.profile, existing.profile);
+  assert.equal(returned.onboarding, undefined);
+  assert.equal(returned.wallet, external.address);
+  assert.equal((await (await GET(request(undefined, pending.cookie))).json()).onboarding, undefined);
+
+  const unverified = "did:privy:unverified-wallet-user";
+  linked.set(unverified, [{ type: "wallet", chain_type: "solana", connector_type: "injected", address: external.address }]);
+  assert.ok((await signedIn(await login(unverified))).onboarding);
+
+  const embeddedSubject = "did:privy:embedded-wallet-user";
+  linked.set(embeddedSubject, [{ type: "wallet", chain_type: "solana", wallet_client_type: "privy", connector_type: "embedded", address: embedded.address, verified_at: now }]);
+  const email = await chooseHandle(await signedIn(await login(embeddedSubject, { wallet: embedded.address })), "email_origin");
+  const walletReturn = await signIn(embedded);
+  assert.deepEqual(walletReturn.profile, email.profile);
+  assert.equal(walletReturn.onboarding, undefined);
+  assert.equal(walletReturn.wallet, embedded.address);
+  assert.equal(walletReturn.walletProvider, undefined);
+});
+
 test("Privy email sign-in can use the configured app’s public key set without an app secret", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-privy-jwks-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -220,6 +276,9 @@ test("Privy email sign-in can use the configured app’s public key set without 
     return { publicKey: { ...publicKey.export({ format: "jwk" }), alg: "ES256", use: "sig", kid }, privateKey };
   });
   const readKeys = context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url) === "https://auth.privy.io/api/v1/users/me") {
+      return Response.json({ user: { id: "did:privy:email-login-1", linked_accounts: [] } });
+    }
     assert.equal(String(url), `https://api.privy.io/v1/apps/${appId}/jwks.json`);
     assert.equal(new Headers(options.headers).has("authorization"), false);
     return Response.json({ keys: keys.map(key => key.publicKey) });
@@ -238,7 +297,7 @@ test("Privy email sign-in can use the configured app’s public key set without 
   assert.deepEqual(again.profile, profile);
   assert.equal(again.onboarding, undefined);
   assert.equal((await login(keys[1], "other-app")).status, 401);
-  assert.equal(readKeys.mock.calls.length, 1);
+  assert.equal(readKeys.mock.calls.filter(({ arguments: [url] }) => String(url).endsWith("/jwks.json")).length, 1);
 });
 
 test("wallet sign-in is single use, stable across sessions and isolates profile data", async (context) => {
@@ -381,11 +440,56 @@ test("public handle search finds new profiles without posts and respects the lit
   await chooseHandle(await signIn(wallet()), "johnsonx");
   await signIn(wallet());
   const search = (prefix) => GET(request(undefined, "", origin, "?" + new URLSearchParams({ profileSearch: prefix })));
-  assert.deepEqual(await (await search("@JOHNSON")).json(), { handles: ["johnson", "johnson_main", "johnsonx"] });
-  assert.deepEqual(await (await search("johnson_")).json(), { handles: ["johnson_main"] });
-  assert.deepEqual(await (await search("nomatch")).json(), { handles: [] });
+  for (const [prefix, handles] of [["@JOHNSON", ["johnson", "johnson_main", "johnsonx"]], ["johnson_", ["johnson_main"]], ["nomatch", []]]) {
+    assert.deepEqual(await (await search(prefix)).json(), { handles, traders: handles.map((handle) => ({ handle })) });
+  }
   assert.equal((await search("_pending")).status, 400);
   assert.equal((await search("johnson%")).status, 400);
+});
+
+test("public photos survive a new session and appear on a profile and its posts", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-social-photo-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const signer = wallet();
+  const author = await chooseHandle(await signIn(signer), "photo_trader");
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPYphmKFTEMpAQA/vY5wTFpfRAAAAAASUVORK5CYII=";
+  const post = randomUUID();
+  const mutate = (value, cookie = author.cookie) => POST(request(value, cookie));
+  const read = (search) => GET(request(undefined, "", origin, search));
+  assert.equal((await mutate({ action: "profile-photo", image: photo }, "")).status, 401);
+  assert.equal((await mutate({ action: "profile-photo", image: photo, expectedProfile: randomUUID() })).status, 409);
+  assert.equal((await mutate({ action: "profile-photo", image: photo.replace("image/png", "image/webp") })).status, 400);
+  const uploaded = await mutate({ action: "profile-photo", image: photo });
+  assert.equal(uploaded.status, 200, await uploaded.clone().text());
+  const { profile } = await uploaded.json();
+  assert.ok(profile.avatarId);
+  assert.equal((await mutate({ action: "publish", id: post, draft: { type: "Post", body: "" } })).status, 400);
+  const added = await mutate({ action: "publish", id: post, draft: { type: "Post", body: "" }, image: photo });
+  assert.equal(added.status, 200, await added.clone().text());
+  assert.equal((await mutate({ action: "publish", id: post, draft: { type: "Post", body: "" }, image: photo })).status, 409);
+
+  const returned = await signIn(signer);
+  assert.deepEqual(returned.profile, profile);
+  assert.equal(returned.onboarding, undefined);
+  const publicProfile = await (await read("?handle=photo_trader&profileActivity=posts")).json();
+  assert.equal(publicProfile.avatarId, profile.avatarId);
+  assert.deepEqual((await (await read("?profileSearch=photo")).json()).traders, [{ handle: profile.handle, avatarId: profile.avatarId }]);
+  const { posts } = await (await read("?timeline=1")).json();
+  assert.deepEqual(posts.map(({ id, imageId, authorAvatarId }) => [id, imageId, authorAvatarId]), [[post, post, profile.avatarId]]);
+  for (const id of [post, profile.avatarId]) {
+    const image = await read("?image=" + id);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("Content-Type"), "image/webp");
+    assert.equal(image.headers.get("X-Content-Type-Options"), "nosniff");
+    const bytes = Buffer.from(await image.arrayBuffer());
+    assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+  }
+  const removed = await mutate({ action: "profile-photo", image: null });
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).profile.avatarId, undefined);
+  assert.equal((await read("?image=" + profile.avatarId)).status, 404);
+  assert.equal((await read("?image=" + post)).status, 200);
 });
 
 test("trader profiles show durable counts and separate public activity", async (context) => {

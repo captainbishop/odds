@@ -40,6 +40,24 @@ export const positionRoutes = [
 type Route = typeof positionRoutes[number];
 const cache = { "Cache-Control": "private, no-store" };
 
+export async function readBoundedText(request: Request, limit: number) {
+  if (Number(request.headers.get("content-length")) > limit) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let body = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return body + decoder.decode();
+      bytes += chunk.value.byteLength;
+      if (bytes > limit) { await reader.cancel(); return null; }
+      body += decoder.decode(chunk.value, { stream: true });
+    }
+  } finally { reader.releaseLock(); }
+}
+
 export async function forwardPositionRequest(request: Request, route: Route, maxBody = 4096): Promise<Response | null> {
   const service = process.env.ODDS_POSITION_SERVER_URL;
   if (localWallet || !service) return null;
@@ -61,7 +79,7 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     if (request.method === "GET") {
       if (route !== "/api/wallet/faucet" && !account) return new Response(null, { status: 405, headers: cache });
       const original = new URL(request.url).searchParams;
-      for (const field of account ? ["handle", "profileActivity", "profileSearch", "notifications", "timeline", "thread", "storyStats", "story"] : ["owner"]) {
+      for (const field of account ? ["handle", "profileActivity", "profileSearch", "notifications", "timeline", "thread", "storyStats", "story", "image"] : ["owner"]) {
         if (field === "story" && original.get("storyStats") === "1") {
           const stories = original.getAll(field);
           if (stories.length > 64 || original.toString().length > 8_192) return new Response(null, { status: 414, headers: cache });
@@ -75,9 +93,9 @@ export async function forwardPositionRequest(request: Request, route: Route, max
       const type = request.headers.get("content-type");
       if (request.method !== "POST") return new Response(null, { status: 405, headers: cache });
       if (type?.split(";")[0] !== "application/json") return new Response(null, { status: 415, headers: cache });
-      if (Number(request.headers.get("content-length")) > maxBody) return new Response(null, { status: 413, headers: cache });
-      body = await request.text();
-      if (Buffer.byteLength(body) > maxBody) return new Response(null, { status: 413, headers: cache });
+      const text = await readBoundedText(request, maxBody);
+      if (text === null) return new Response(null, { status: 413, headers: cache });
+      body = text;
       headers.set("Content-Type", "application/json");
     }
     const result = await fetch(url, { method: request.method, body, headers, cache: "no-store", redirect: "error",
@@ -86,6 +104,11 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     for (const header of ["Content-Type", "Retry-After"]) {
       const value = result.headers.get(header);
       if (value) responseHeaders.set(header, value);
+    }
+    if (account && request.method === "GET" && result.ok && result.headers.get("Content-Type") === "image/webp") {
+      responseHeaders.set("Cache-Control", "public, max-age=300");
+      responseHeaders.set("X-Content-Type-Options", "nosniff");
+      responseHeaders.set("Cross-Origin-Resource-Policy", "same-origin");
     }
     if (account) {
       for (const cookie of result.headers.getSetCookie()) {

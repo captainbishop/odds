@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bookmark, ExternalLink, Heart, MessageCircle, Radio, UserRound, X } from "lucide-react";
+import { ArrowLeft, Bookmark, ExternalLink, Heart, ImagePlus, MessageCircle, Radio, UserRound, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { FormEvent, ReactNode, Ref } from "react";
 import { marketRef, validateDraft } from "../lib/community";
@@ -21,6 +21,8 @@ import { MarketPicker } from "./market-picker";
 import type { MarketChoice } from "./market-picker";
 import { PublisherAvatar } from "./publisher-avatar";
 import { AgentThinking } from "./loading-mark";
+import { Photo, PhotoPicker } from "./social-photo";
+import { mediaUrl } from "../lib/social-media";
 
 export type ComposeRequest = { type: PostType; prompt?: string; market?: MarketRef; trade?: TradeShare };
 
@@ -28,7 +30,7 @@ const types: PostType[] = ["Post", "Forecast", "Bet"];
 const tagOdds = (body: string) => mentionsOdds(body) ? body : (body.trimEnd() ? body.trimEnd() + " " : "") + "@Odds ";
 
 export function Composer({ request, author, markets, close, submit, reviewPosition, reviewCopy }: {
-  request: ComposeRequest; author?: string; markets: Market[]; close: () => void; submit: (draft: Draft) => Promise<void>;
+  request: ComposeRequest; author?: string; markets: Market[]; close: () => void; submit: (draft: Draft, image?: string) => Promise<void>;
   reviewPosition: (draft: PositionDraft) => void;
   reviewCopy: (draft: CopyDraft) => void;
 }) {
@@ -41,6 +43,8 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
   const [side, setSide] = useState<"up" | "down">("up");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [image, setImage] = useState<string>();
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const checkLock = useRef(false);
   const choices = new Map<string, MarketChoice>(markets.map((item) => [marketKey(item), item]));
   for (const pinned of [request.market, market]) {
@@ -55,7 +59,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
   useEffect(() => { panel.current?.showModal(); (postText.current ?? panel.current?.querySelector("h2"))?.focus(); }, []);
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (checkLock.current) return;
+    if (checkLock.current || preparingPhoto) return;
     if (type === "Bet") {
       if (!market) { setError("Choose a market."); return; }
       panel.current?.close();
@@ -69,7 +73,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
     const draft: Draft = {
       type, body: body.trim(), market: market && marketRef(market), attachment, fill: request.trade?.fill,
     };
-    const problem = validateDraft(draft);
+    const problem = validateDraft(draft, Boolean(image));
     if (problem) { setError(problem); return; }
     if (tagged) {
       checkLock.current = true;
@@ -103,7 +107,7 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
     }
     checkLock.current = true;
     setChecking(true); setError(null);
-    try { await submit(draft); panel.current?.close(); }
+    try { await submit(draft, image); panel.current?.close(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save this post."); }
     finally { checkLock.current = false; setChecking(false); }
   }
@@ -123,6 +127,11 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
           value={body} maxLength={500} rows={3} placeholder={request.trade ? "Add a note (optional)" : type === "Post" ? "What’s happening?" : undefined}
           onChange={(event) => { setBody(event.target.value); setError(null); }}/>
       </label>}
+      {type !== "Bet" && image && <div className="compose-photo">
+        <Photo src={image} alt="Attached photo preview"/>
+        <button type="button" className="icon-button" aria-label="Remove attached photo" title="Remove attached photo"
+          onClick={() => setImage(undefined)} disabled={checking || preparingPhoto}><X size={19}/></button>
+      </div>}
       {request.trade ? <div className="post-market community-market">
         <span><small>Odds fill · {request.trade.market.venue}</small><strong>{request.trade.market.title}</strong></span>
       </div> : (market || type !== "Post" || choices.size > 0) && <MarketPicker
@@ -139,13 +148,17 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
       {market && type === "Forecast" && !rulesVersion && <p className="fine" role="status">{detail.error ? "Venue rules unavailable." : "Checking venue rules…"}</p>}
       {error && <p className="compose-error" role="alert">{error}</p>}
       <div className="compose-foot">
-        {!request.trade && type === "Post" && <button type="button" className="text-button" aria-label="Tag @Odds" title="Tag @Odds" onClick={() => {
-          const next = tagOdds(body);
-          if (next.length <= 500) setBody(next);
-          else setError("Leave room for @Odds.");
-          postText.current?.focus();
-        }}>@Odds</button>}
-        <button className="primary-button" type="submit" disabled={checking}>{checking ? "Checking…" : tagged ? "Ask Odds"
+        <div className="compose-tools">
+          {type !== "Bet" && <PhotoPicker label={image ? "Replace attached photo" : "Add photo"} className="icon-button"
+            onPhoto={setImage} onBusy={setPreparingPhoto} onError={setError} disabled={checking}><ImagePlus size={20}/></PhotoPicker>}
+          {!request.trade && type === "Post" && <button type="button" className="text-button" aria-label="Tag @Odds" title="Tag @Odds" onClick={() => {
+            const next = tagOdds(body);
+            if (next.length <= 500) setBody(next);
+            else setError("Leave room for @Odds.");
+            postText.current?.focus();
+          }}>@Odds</button>}
+        </div>
+        <button className="primary-button" type="submit" disabled={checking || preparingPhoto}>{checking ? "Checking…" : tagged ? "Ask Odds"
           : request.trade ? "Post trade" : type === "Forecast" ? "Post forecast" : type === "Bet" ? "Continue to trade" : "Post"}</button>
       </div>
     </form>
@@ -154,15 +167,16 @@ export function Composer({ request, author, markets, close, submit, reviewPositi
 
 export type ReplyEditor = { focus: (tagOdds?: boolean) => void };
 
-export function Avatar({ name, className = "" }: { name?: string; className?: string }) {
+export function Avatar({ name, imageId, className = "" }: { name?: string; imageId?: string; className?: string }) {
   const seed = [...(name ?? "guest")].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0);
   return <span className={`source-avatar account-avatar ${className}`} data-tone={seed % 6} aria-hidden="true">
     {name ? name.replace(/^@/, "").slice(0, 1).toUpperCase() : <UserRound size={20}/>}
+    {imageId && <Photo src={mediaUrl(imageId)} alt=""/>}
   </span>;
 }
 
-export function ReplyComposer({ context, editor, submit, author }: {
-  context: PostContext; editor: Ref<ReplyEditor>; submit: (draft: Draft) => Promise<void>; author?: string;
+export function ReplyComposer({ context, editor, submit, author, avatarId }: {
+  context: PostContext; editor: Ref<ReplyEditor>; submit: (draft: Draft) => Promise<void>; author?: string; avatarId?: string;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState("");
@@ -193,7 +207,7 @@ export function ReplyComposer({ context, editor, submit, author }: {
   }
 
   return <form className="thread-compose" aria-label="Write a reply" onSubmit={reply}>
-    <Avatar name={author}/>
+    <Avatar name={author} imageId={avatarId}/>
     <textarea ref={input} autoComplete="off" name="reply" aria-label="Your reply" rows={1} maxLength={500}
       placeholder="Post your reply" value={body} disabled={pending} onChange={(event) => { setBody(event.target.value); setError(""); }}/>
     <button type="submit" className="primary-button" disabled={pending || !body.trim()}>Reply</button>
@@ -210,7 +224,9 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, openThre
   const market = post.type === "Post" && (post.story || post.replyTo) ? undefined : post.market;
   const body = post.body.replace(/https?:\/\/[^\s]+#fill=oddsfill1\.[^\s]+/g, "").trim();
   return <article className="timeline-row community-post" aria-label={author ? `Post by @${author}` : "Post"}>
-    {openAuthor ? <button type="button" className="avatar-button" aria-label={`Open @${author} profile`} onClick={openAuthor}><Avatar name={author}/></button> : <Avatar name={author}/>}
+    {openAuthor ? <button type="button" className="avatar-button" aria-label={`Open @${author} profile`} onClick={openAuthor}>
+      <Avatar name={author} imageId={post.authorAvatarId}/>
+    </button> : <Avatar name={author} imageId={post.authorAvatarId}/>}
     <div className="post-body">
       <div className="post-meta">
         {openAuthor ? <button type="button" className="identity-link" onClick={openAuthor}>@{author}</button> : <strong>{author ? "@" + author : "You"}</strong>}
@@ -221,6 +237,7 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, openThre
         {post.type === "Forecast" && <span className="post-label">Forecast</span>}
       </div>
       {body && <p className="post-text">{body}</p>}
+      {post.imageId && <Photo src={mediaUrl(post.imageId)} alt={author ? `Photo shared by @${author}` : "Shared photo"} className="post-photo"/>}
       {market && <button className="post-market community-market" onClick={() => openMarket(market)}>
         <span><small>{post.fill ? "Odds fill · " : ""}{market.venue} · {market.outcome}</small><strong>{market.title}</strong></span>
         {attachment?.probability !== undefined && <span className="post-market-price">{attachment.probability}%</span>}

@@ -9,7 +9,8 @@ import type { AccountState, OddsProfile } from "./account-model.ts";
 type Method = "solana" | "passkey" | "privy";
 export type Challenge = { method: Exclude<Method, "privy"> | "register"; value: string; account: string | null; registration?: string; address?: string };
 type Login = { account: string; data: string | null };
-type PostRow = { id: string; draft: string; created: string; author: string; answer: string | null; likes: number; liked: number; replies: number };
+type PostRow = { id: string; draft: string; created: string; author: string; answer: string | null; likes: number; liked: number; replies: number;
+  avatarId: string | null; imageId: string | null };
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 export const accountToken = () => randomBytes(32).toString("base64url");
 export const challengeSeconds = 300;
@@ -39,6 +40,7 @@ export class AccountStore {
         method TEXT NOT NULL, key TEXT NOT NULL, account TEXT NOT NULL REFERENCES profiles(id), data TEXT,
         PRIMARY KEY (method, key)
       );
+      CREATE INDEX IF NOT EXISTS credentials_privy_wallet ON credentials(data) WHERE method = 'privy' AND data IS NOT NULL;
       CREATE TABLE IF NOT EXISTS account_sessions (
         token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES profiles(id), expires INTEGER NOT NULL
       );
@@ -55,6 +57,11 @@ export class AccountStore {
       CREATE TABLE IF NOT EXISTS post_likes (
         post TEXT NOT NULL REFERENCES posts(id), account TEXT NOT NULL REFERENCES profiles(id), PRIMARY KEY (post, account)
       );
+      CREATE TABLE IF NOT EXISTS social_images (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES profiles(id),
+        post TEXT UNIQUE REFERENCES posts(id), bytes BLOB NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS social_avatar_owner ON social_images(owner) WHERE post IS NULL;
       CREATE TABLE IF NOT EXISTS story_likes (
         story TEXT NOT NULL, account TEXT NOT NULL REFERENCES profiles(id), PRIMARY KEY (story, account)
       );
@@ -150,8 +157,17 @@ export class AccountStore {
     return { account: login.account, credential: { ...rest, publicKey: Buffer.from(publicKey, "base64url") } };
   }
 
+  private walletOwners(addresses: Iterable<string>) {
+    const accounts = new Set<string>();
+    const read = this.db.prepare(`SELECT account FROM credentials WHERE method = 'solana' AND key = ?
+      UNION SELECT account FROM credentials WHERE method = 'privy' AND data = ?`);
+    for (const address of addresses) for (const { account } of read.all(address, address)) accounts.add(String(account));
+    return accounts;
+  }
+
   startSession(method: Method, key: string, token: string, now: number, options: {
     current: string | null; registration?: string; credential?: WebAuthnCredential; previousCounter?: number; replace?: string; privyWallet?: string;
+    privyLinkedWallets?: ReadonlySet<string>;
   }) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -162,6 +178,23 @@ export class AccountStore {
       if (privyWallet && existing?.data && existing.data !== privyWallet) return null;
       if (method === "passkey" && existing && options.previousCounter === undefined) return null;
       let id = existing?.account ?? options.current;
+      const pending = existing && !options.current && method !== "passkey" && this.needsHandle(existing.account);
+      let addresses: Iterable<string> = [];
+      if (method === "solana" && (!existing || pending)) addresses = [key];
+      if (method === "privy") {
+        if (!id || pending) addresses = options.privyLinkedWallets ?? [];
+        else if (privyWallet && !existing?.data) addresses = [privyWallet];
+      }
+      const owners = this.walletOwners(addresses);
+      if (id) owners.delete(id);
+      if (owners.size > 1) return null;
+      const matched = owners.values().next().value;
+      if (id && matched) {
+        if (!pending || this.needsHandle(matched) || this.db.prepare("SELECT count(*) AS total FROM credentials WHERE account = ?").get(id)?.total !== 1) return null;
+        this.db.prepare("UPDATE credentials SET account = ? WHERE method = ? AND key = ?").run(matched, method, key);
+        this.db.prepare("DELETE FROM account_sessions WHERE account = ?").run(id);
+      }
+      id = matched ?? id;
       if (!id) {
         if (!options.registration) return null;
         id = options.registration;
@@ -198,13 +231,17 @@ export class AccountStore {
 
   private posts(where: string, bindings: string[], viewer: string | null, limit = 80): Post[] {
     const rows = this.db.prepare(`SELECT p.id, p.draft, p.created, u.handle as author, a.reply as answer,
+      avatar.id AS avatarId, photo.id AS imageId,
       (SELECT count(*) FROM post_likes WHERE post = p.id) AS likes,
       EXISTS(SELECT 1 FROM post_likes WHERE post = p.id AND account = ?) AS liked,
       (SELECT count(*) FROM posts r WHERE json_extract(r.draft, '$.replyTo') = p.id) AS replies
       FROM posts p JOIN profiles u ON u.id = p.account LEFT JOIN post_answers a ON a.post = p.id
+      LEFT JOIN social_images avatar ON avatar.owner = u.id AND avatar.post IS NULL
+      LEFT JOIN social_images photo ON photo.post = p.id
       WHERE ${where} ORDER BY p.created DESC, p.id DESC LIMIT ?`).all(viewer, ...bindings, limit) as PostRow[];
-    return rows.map(({ id, draft, created, author, answer, likes, liked, replies }) => ({
+    return rows.map(({ id, draft, created, author, answer, likes, liked, replies, avatarId, imageId }) => ({
       ...JSON.parse(draft) as Draft, id, createdAt: created, author, likes, liked: Boolean(liked), replies,
+      ...(avatarId ? { authorAvatarId: avatarId } : {}), ...(imageId ? { imageId } : {}),
       ...(answer ? { agent: JSON.parse(answer) as AgentReply } : {}),
     }));
   }
@@ -264,7 +301,8 @@ export class AccountStore {
       (SELECT count(*) FROM follows WHERE source = ? AND account <> ?) AS followers,
       (SELECT count(*) FROM follows f JOIN profiles p ON f.source = '@' || p.handle WHERE f.account = ? AND p.id <> f.account) AS following`)
       .get("@" + profile.handle, profile.id, profile.id)!;
-    return { handle: profile.handle, followers: Number(totals.followers), following: Number(totals.following),
+    const avatarId = this.avatar(profile.id);
+    return { handle: profile.handle, ...(avatarId ? { avatarId } : {}), followers: Number(totals.followers), following: Number(totals.following),
       posts: this.posts(`p.account = ? AND (${activity ? profileFilter[activity] : "NOT " + replyPost})`, [profile.id], viewer) };
   }
 
@@ -288,9 +326,11 @@ export class AccountStore {
       .run(account, id);
   }
 
-  searchHandles(prefix: string) {
-    return this.db.prepare("SELECT handle FROM profiles WHERE handle LIKE ? ESCAPE '!' ORDER BY handle LIMIT 8")
-      .all(prefix.replaceAll("_", "!_") + "%").map(({ handle }) => String(handle));
+  searchTraders(prefix: string) {
+    const rows = this.db.prepare(`SELECT p.handle, avatar.id AS avatarId FROM profiles p
+      LEFT JOIN social_images avatar ON avatar.owner = p.id AND avatar.post IS NULL
+      WHERE p.handle LIKE ? ESCAPE '!' ORDER BY p.handle LIMIT 8`).all(prefix.replaceAll("_", "!_") + "%");
+    return rows.map(({ handle, avatarId }) => ({ handle: String(handle), ...(typeof avatarId === "string" ? { avatarId } : {}) }));
   }
 
   private sessionWallet(account: string, token?: string) {
@@ -311,8 +351,10 @@ export class AccountStore {
   bindPrivyWallet(account: string, subject: string, address: string, token: string) {
     return this.db.prepare(`UPDATE credentials SET data = ? WHERE method = 'privy' AND account = ? AND key = ?
       AND (data IS NULL OR data = ?) AND EXISTS
-        (SELECT 1 FROM account_sessions WHERE token = ? AND account = ? AND expires > ?)`)
-      .run(address, account, subject, address, hash(token), account, Date.now()).changes > 0;
+        (SELECT 1 FROM account_sessions WHERE token = ? AND account = ? AND expires > ?)
+      AND (data IS NOT NULL OR NOT EXISTS (SELECT 1 FROM credentials c WHERE c.account <> ? AND
+        ((c.method = 'solana' AND c.key = ?) OR (c.method = 'privy' AND c.data = ?))))`)
+      .run(address, account, subject, address, hash(token), account, Date.now(), account, address, address).changes > 0;
   }
 
   state(account: string | null, token?: string): AccountState {
@@ -323,7 +365,8 @@ export class AccountStore {
       ? { privyWalletPending: true as const } : {};
     if (profile.handle.startsWith(pendingHandlePrefix)) return { ...emptyAccount, ...walletSetup, onboarding: { id: profile.id } };
     const rows = this.db.prepare("SELECT source FROM follows WHERE account = ? ORDER BY source").all(profile.id);
-    return { profile, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)),
+    const avatarId = this.avatar(profile.id);
+    return { profile: { ...profile, ...(avatarId ? { avatarId } : {}) }, posts: this.posts("p.account = ?", [profile.id], profile.id, 200), following: rows.map(({ source }) => String(source)),
       ...walletSetup, ...(wallet ? { wallet: wallet.address, ...(wallet.privy ? { walletProvider: "privy" as const } : {}) } : {}) };
   }
 
@@ -346,10 +389,34 @@ export class AccountStore {
     }
   }
 
-  publish(account: string, post: Post) {
+  private avatar(account: string) {
+    const photo = this.db.prepare("SELECT id FROM social_images WHERE owner = ? AND post IS NULL").get(account);
+    return typeof photo?.id === "string" ? photo.id : undefined;
+  }
+
+  saveAvatar(account: string, id: string, bytes: Uint8Array | null) {
+    if (bytes === null) this.db.prepare("DELETE FROM social_images WHERE owner = ? AND post IS NULL").run(account);
+    else this.db.prepare(`INSERT INTO social_images (id, owner, bytes) VALUES (?, ?, ?)
+      ON CONFLICT(owner) WHERE post IS NULL DO UPDATE SET id = excluded.id, bytes = excluded.bytes`).run(id, account, bytes);
+  }
+
+  socialImage(id: string) {
+    const row = this.db.prepare("SELECT bytes FROM social_images WHERE id = ?").get(id);
+    return row?.bytes instanceof Uint8Array ? Uint8Array.from(row.bytes) : null;
+  }
+
+  publish(account: string, post: Post, image?: Uint8Array) {
     const { id, createdAt, ...draft } = post;
-    return this.db.prepare("INSERT INTO posts VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
-      .run(id, account, JSON.stringify(draft), createdAt).changes > 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const saved = this.db.prepare("INSERT INTO posts VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
+        .run(id, account, JSON.stringify(draft), createdAt).changes > 0;
+      if (saved && image) this.db.prepare("INSERT INTO social_images VALUES (?, ?, ?, ?)").run(id, account, id, image);
+      this.db.exec("COMMIT");
+      return saved;
+    } finally {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+    }
   }
 
   follow(account: string, source: string, wanted: boolean) {

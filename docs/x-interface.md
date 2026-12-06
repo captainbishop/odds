@@ -4,9 +4,9 @@
 
 The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. The headline ticker scrolls upward. **Log in / Sign up** opens over the landing page and launches the desk after setup.
 
-Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Explore keeps primary topics in one row and the rest under **More**. Use **Entertainment** to find stories from BBC Entertainment & Arts, Variety, and Deadline.
+Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. Headlines with publisher photos show them in the feed and story reader. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Use **Entertainment** in Explore to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
-Type a handle in **Explore** to find a profile under **People**, even before that person has posted. Start a search with `@` to see only people.
+Find accounts in the **Traders** card grid or search a handle from **Explore**. Start an Explore search with `@` to see only people. On mobile, open **Explore** from the account menu. **Agent** and **Wallet** sit at the right edge of the bottom bar. Tap the moon to cycle through System, Light and Dark.
 
 Trader profiles show follower and following counts. **Posts** holds regular updates, **Replies** includes post and headline conversations, **Theses** holds public forecasts, and **Bets** holds shared fills and self-reported bets. Open **Notifications** from the bell to see who followed you, liked your post, or replied. Select a notification to open its post or profile and mark it as read.
 

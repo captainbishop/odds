@@ -1,6 +1,7 @@
 "use client";
 
-import { Heart, MessageCircle, UserPlus } from "lucide-react";
+import { Camera, Heart, MessageCircle, UserPlus } from "lucide-react";
+import { useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { accountProfilePath } from "../lib/account-model";
 import { profileActivities } from "../lib/community";
@@ -8,19 +9,28 @@ import type { NotificationInbox, ProfileActivity, SocialNotification, TraderProf
 import { Avatar } from "./community";
 import { count, clock, relativeTime } from "./display";
 import { LoadingMark } from "./loading-mark";
+import { PhotoPicker } from "./social-photo";
 
 const labels: Record<ProfileActivity, string> = { posts: "Posts", replies: "Replies", theses: "Theses", bets: "Bets" };
 
-export function TraderActivity({ profile, activity, select, own, followed, toggleFollow, following, openProfile, openPortfolio, openAccounts, children }: {
-  profile: Pick<TraderProfile, "handle" | "followers" | "following">;
+export function TraderActivity({ profile, activity, select, own, followed, toggleFollow, following, openProfile, openPortfolio, openAccounts, saveAvatar, children }: {
+  profile: Pick<TraderProfile, "handle" | "avatarId" | "followers" | "following">;
   activity: ProfileActivity; select: (activity: ProfileActivity) => void;
   own: boolean; followed: boolean; toggleFollow: () => void; following: string[]; openProfile: (source: string) => void;
-  openPortfolio: () => void; openAccounts: () => void; children: ReactNode;
+  openPortfolio: () => void; openAccounts: () => void; saveAvatar: (image: string | null) => Promise<void>; children: ReactNode;
 }) {
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+
   return <>
     <section className="profile-intro" aria-label="Trader profile">
       <div className="profile-actions">
-        <Avatar name={profile.handle} className="profile-avatar"/>
+        <div className="profile-photo">
+          <Avatar name={profile.handle} imageId={profile.avatarId} className="profile-avatar"/>
+          {own && <PhotoPicker avatar label={profile.avatarId ? "Change profile photo" : "Add profile photo"}
+            className="icon-button profile-photo-edit" onPhoto={saveAvatar} onBusy={setPhotoBusy} onError={setPhotoError}
+            disabled={photoBusy}><Camera size={16}/></PhotoPicker>}
+        </div>
         {own ? <button className="follow-profile" type="button" onClick={openPortfolio}>Portfolio</button>
           : <button className="follow-profile" type="button" aria-pressed={followed} onClick={toggleFollow}>{followed ? "Following" : "Follow"}</button>}
       </div>
@@ -35,6 +45,13 @@ export function TraderActivity({ profile, activity, select, own, followed, toggl
           <div>{following.map((source) => <button type="button" className="text-button" key={source} onClick={() => openProfile(source)}>{source}</button>)}</div>
         </details>}
         <button className="text-button" type="button" onClick={openAccounts}>Connected accounts</button>
+        {profile.avatarId && <button className="text-button" type="button" disabled={photoBusy} onClick={async () => {
+          setPhotoBusy(true); setPhotoError("");
+          try { await saveAvatar(null); }
+          catch (cause) { setPhotoError(cause instanceof Error ? cause.message : "Couldn’t remove the photo."); }
+          finally { setPhotoBusy(false); }
+        }}>Remove photo</button>}
+        {photoError && <p className="compose-error" role="alert">{photoError}</p>}
       </div>}
     </section>
     <nav className="tabs profile-tabs" aria-label="Profile activity">

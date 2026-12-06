@@ -13,12 +13,15 @@ import { mentionsOdds } from "../../../lib/odds-agent.ts";
 import { agentClientTimeout } from "../../../lib/agent-timing.ts";
 import type { AgentReply } from "../../../lib/odds-agent.ts";
 import { parseCopyToken } from "../../../lib/copy-fill.ts";
-import { forwardPositionRequest, positionAccess } from "../../../lib/position-access.ts";
-import { privyOwnsWallet, privyVerification, verifyPrivyAccessToken } from "../../../lib/privy-auth.ts";
+import { forwardPositionRequest, positionAccess, readBoundedText } from "../../../lib/position-access.ts";
+import { mediaId, maxImageBytes } from "../../../lib/social-media.ts";
+import { normalizeSocialImage } from "../../../lib/social-image-server.ts";
+import { readPrivyWallets, privyVerification, verifyPrivyAccessToken } from "../../../lib/privy-auth.ts";
 
 export const runtime = "nodejs";
 const path = "/api/account";
 const maxBody = 16_384;
+const maxMediaBody = Math.ceil(maxImageBytes / 3) * 4 + maxBody;
 const tokenPattern = /^[a-zA-Z0-9_-]{43}$/;
 const postId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const headers = { "Cache-Control": "private, no-store" };
@@ -65,7 +68,7 @@ function storyLink(value: unknown) {
   return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : null;
 }
 
-function postDraft(value: unknown): Draft | null {
+function postDraft(value: unknown, hasImage: boolean): Draft | null {
   const input = value as Input | null;
   if (!input || (input.type !== "Post" && input.type !== "Forecast" && input.type !== "Bet")) return null;
   if (typeof input.body !== "string" || input.body.length > 500) return null;
@@ -98,7 +101,7 @@ function postDraft(value: unknown): Draft | null {
     draft.attachment = { market: attached, rulesVersion, probability: Number.isInteger(raw.probability) ? Number(raw.probability) : undefined,
       side: raw.side === "yes" || raw.side === "no" ? raw.side : undefined, entry: typeof raw.entry === "number" ? raw.entry : undefined };
   }
-  return validateDraft(draft) ? null : draft;
+  return validateDraft(draft, hasImage) ? null : draft;
 }
 
 function walletSignature(challenge: Challenge, encoded: string) {
@@ -111,7 +114,7 @@ function walletSignature(challenge: Challenge, encoded: string) {
 }
 
 async function handle(request: Request) {
-  const proxied = await forwardPositionRequest(request, path, maxBody);
+  const proxied = await forwardPositionRequest(request, path, maxMediaBody);
   if (proxied) return proxied;
   const config = configuration();
   if (!config) return error("Odds accounts are unavailable on this deployment.", 503);
@@ -125,6 +128,14 @@ async function handle(request: Request) {
     const current = session ? store.session(session, now) : null;
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      const imageId = params.get("image");
+      if (imageId !== null) {
+        const image = mediaId.test(imageId) && store.socialImage(imageId);
+        return image ? new Response(Uint8Array.from(image).buffer, { headers: {
+          "Content-Type": "image/webp", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        } }) : error("Photo not found.", 404);
+      }
       if (params.get("notifications") === "1") return current && !store.needsHandle(current)
         ? json(store.notifications(current)) : error("Sign in to see notifications.", 401);
       const handle = params.get("handle");
@@ -136,7 +147,9 @@ async function handle(request: Request) {
       const search = params.get("profileSearch");
       if (search !== null) {
         const prefix = handleSearchPrefix(search);
-        return prefix ? json({ handles: store.searchHandles(prefix) }) : error("Enter at least two characters of a handle.");
+        if (!prefix) return error("Enter at least two characters of a handle.");
+        const traders = store.searchTraders(prefix);
+        return json({ handles: traders.map(({ handle }) => handle), traders });
       }
       if (params.get("storyStats") === "1") {
         const stories = params.getAll("story");
@@ -151,12 +164,14 @@ async function handle(request: Request) {
       return json(store.state(current, session));
     }
     if (request.headers.get("Content-Type")?.split(";")[0] !== "application/json") return error("Send an Odds account request.", 415);
-    if (Number(request.headers.get("Content-Length")) > maxBody) return error("The account request is too large.", 413);
-    const raw = await request.text();
-    if (Buffer.byteLength(raw) > maxBody) return error("The account request is too large.", 413);
+    const raw = await readBoundedText(request, maxMediaBody);
+    if (raw === null) return error("The account request is too large.", 413);
     let input: Input;
     try { input = JSON.parse(raw) ?? {}; }
     catch { return error("Send an Odds account request."); }
+    if (Buffer.byteLength(raw) > maxBody && input.action !== "publish" && input.action !== "profile-photo") {
+      return error("The account request is too large.", 413);
+    }
     if (input.expectedProfile !== undefined && input.expectedProfile !== current) return error("The signed-in profile changed. Try again.", 409);
     if (current && input.action !== "finish-onboarding" && input.action !== "sign-out" && store.needsHandle(current)) {
       return error("Choose a public handle to finish setting up your Odds profile.", 409);
@@ -185,19 +200,22 @@ async function handle(request: Request) {
       const credential = store.credential("privy", subject);
       if (repair && credential?.account !== current) return error("Use the Google or email account linked to this Odds profile.", 409);
       const address = input.wallet;
+      if ((address !== undefined || repair) && (typeof address !== "string" || !isAddress(address))) return error("Choose a valid Solana wallet.");
+      const wallets = address !== undefined || !credential || store.needsHandle(credential.account)
+        ? await readPrivyWallets(accessToken, verification.appId, subject, expectedOrigin) : null;
       let privyWallet: string | undefined;
-      if (address !== undefined || repair) {
-        if (typeof address !== "string" || !isAddress(address)) return error("Choose a valid Solana wallet.");
-        if ((!credential?.data || credential.data === address) &&
-            await privyOwnsWallet(accessToken, verification.appId, subject, address, expectedOrigin)) privyWallet = address;
+      if (typeof address === "string") {
+        if ((!credential?.data || credential.data === address) && wallets?.embedded.has(address)) privyWallet = address;
         else if (repair || input.allowPendingWallet !== true) return error("Odds couldn’t verify this Solana wallet. Try again.", 409);
       }
+      if (!credential && !wallets) return error("Odds couldn’t verify your Privy account. Try again.", 503);
       if (current && repair) {
         if (!privyWallet || !store.bindPrivyWallet(current, subject, privyWallet, session)) return error("Couldn’t link your Solana wallet. Try again.", 409);
         return json(store.state(current, session));
       }
       const key = accountToken();
-      const id = store.startSession("privy", subject, key, now, { current, registration: randomUUID(), replace: session, privyWallet });
+      const id = store.startSession("privy", subject, key, now, { current, registration: randomUUID(), replace: session, privyWallet,
+        privyLinkedWallets: wallets?.verified });
       if (nonce) store.takeChallenge(nonce, now);
       return id ? complete(id, key) : error("Sign-in did not finish. Try again.", 409);
     }
@@ -266,6 +284,11 @@ async function handle(request: Request) {
       if (!store.setHandle(current, handle, onboarding)) {
         return error(onboarding && !store.needsHandle(current) ? "Profile setup is already complete. Refresh to continue." : "That handle is already taken.", 409);
       }
+    } else if (input.action === "profile-photo") {
+      const photo = input.image === null ? null : await normalizeSocialImage(input.image, true);
+      if (!photo && input.image !== null) return error("Choose a valid JPG, PNG or WebP photo.");
+      if (store.session(session, Date.now()) !== current) return error("Sign in to change your profile photo.", 401);
+      store.saveAvatar(current, randomUUID(), photo);
     } else if (input.action === "follow") {
       const source = text(input.source, 80);
       if (!source || typeof input.following !== "boolean") return error("Choose a trader or publisher.");
@@ -275,8 +298,11 @@ async function handle(request: Request) {
       if (typeof marker !== "number" || !Number.isSafeInteger(marker) || marker < 1) return error("Choose valid notifications.");
       store.readNotifications(current, marker, input.through !== undefined);
     } else if (input.action === "publish") {
-      const draft = postDraft(input.draft), id = text(input.id, 36);
+      const draft = postDraft(input.draft, input.image !== undefined), id = text(input.id, 36);
       if (!draft || !postId.test(id)) return error("Check the post and try again.");
+      const photo = input.image === undefined ? undefined : await normalizeSocialImage(input.image, false);
+      if (photo === null) return error("Choose a valid JPG, PNG or WebP photo.");
+      if (photo && store.session(session, Date.now()) !== current) return error("Sign in to post your photo.", 401);
       if (draft.replyTo) {
         const parent = store.findPost(draft.replyTo);
         if (!parent) return error("This conversation is unavailable.", 404);
@@ -284,7 +310,7 @@ async function handle(request: Request) {
         draft.market = parent.market;
       }
       const post = { ...draft, id, createdAt: new Date(now).toISOString() };
-      if (!store.publish(current, post)) return error("That post was already saved.", 409);
+      if (!store.publish(current, post, photo)) return error("That post was already saved.", 409);
       if (draft.replyTo) interaction = store.postInteraction(draft.replyTo, current);
       else if (draft.story) interaction = { kind: "story", ...store.storyEngagement([draft.story.url], current)[0] };
     } else if (input.action === "like") {

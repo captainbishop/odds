@@ -1,3 +1,4 @@
+import { isAddress } from "@solana/kit";
 import { createRemoteJWKSet, importSPKI, jwtVerify } from "jose";
 import type { JWTVerifyGetKey } from "jose";
 import { privyAppId } from "./privy-config.ts";
@@ -36,19 +37,27 @@ export async function verifyPrivyAccessToken(accessToken: string, { appId, key }
   }
 }
 
-export async function privyOwnsWallet(accessToken: string, appId: string, subject: string, address: string, origin: string) {
+export async function readPrivyWallets(accessToken: string, appId: string, subject: string, origin: string) {
   try {
     // Privy uses this read-only endpoint for user.refreshUser().
     const response = await fetch("https://auth.privy.io/api/v1/users/me", {
       headers: { Authorization: "Bearer " + accessToken, "privy-app-id": appId, Origin: origin },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5_000),
     });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const { user } = await response.json();
-    if (typeof user?.id !== "string" || appId + ":" + user.id !== subject || !Array.isArray(user.linked_accounts)) return false;
-    return user.linked_accounts.some((account: Record<string, unknown> | null) => account?.type === "wallet" && account.chain_type === "solana" &&
-      account.wallet_client_type === "privy" && account.connector_type === "embedded" && account.address === address);
+    if (typeof user?.id !== "string" || appId + ":" + user.id !== subject || !Array.isArray(user.linked_accounts)) return null;
+    const embedded = new Set<string>();
+    const verified = new Set<string>();
+    for (const account of user.linked_accounts) {
+      if (account?.type !== "wallet" || account.chain_type !== "solana" || typeof account.address !== "string" || !isAddress(account.address)) continue;
+      if (account.wallet_client_type === "privy" && account.connector_type === "embedded") {
+        embedded.add(account.address);
+        verified.add(account.address);
+      } else if (Number.isSafeInteger(account.verified_at) && account.verified_at > 0) verified.add(account.address);
+    }
+    return { embedded, verified };
   } catch {
-    return false;
+    return null;
   }
 }

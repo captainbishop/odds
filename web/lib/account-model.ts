@@ -1,6 +1,6 @@
 import type { Post, SocialInteraction } from "./community.ts";
 
-export type OddsProfile = { id: string; handle: string };
+export type OddsProfile = { id: string; handle: string; avatarId?: string };
 export type AccountState = { profile: OddsProfile | null; posts: Post[]; following: string[]; wallet?: string; walletProvider?: "privy";
   onboarding?: { id: string }; privyWalletPending?: true; interaction?: SocialInteraction };
 

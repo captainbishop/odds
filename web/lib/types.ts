@@ -24,6 +24,7 @@ export type Story = {
   category: string;
   publishedAt: string;
   excerpt?: string;
+  imageUrl?: string;
   fullTextAvailable?: true;
 };
 

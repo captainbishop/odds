@@ -9,7 +9,7 @@ export type SocialInteraction = Engagement & { kind: "post" | "story" };
 export const profileActivities = ["posts", "replies", "theses", "bets"] as const;
 export type ProfileActivity = typeof profileActivities[number];
 export const readProfileActivity = (value: string | null) => profileActivities.find((activity) => activity === value);
-export type TraderProfile = { handle: string; followers: number; following: number; posts: Post[] };
+export type TraderProfile = { handle: string; avatarId?: string; followers: number; following: number; posts: Post[] };
 export type SocialNotification = { id: number; kind: "follow" | "like" | "reply"; actor: string; post: string | null;
   excerpt?: string; createdAt: string | null; read: boolean };
 export type NotificationInbox = { viewer: string; unread: number; items: SocialNotification[] };
@@ -23,13 +23,13 @@ export type Attachment = {
 };
 export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment; fill?: string };
 export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply;
-  author?: string; liked?: boolean; likes?: number; replies?: number };
+  author?: string; authorAvatarId?: string; imageId?: string; liked?: boolean; likes?: number; replies?: number };
 
 export const marketRef = ({ venue, id, title, outcome }: MarketRef): MarketRef => ({ venue, id, title, outcome });
 
-export function validateDraft(draft: Draft) {
+export function validateDraft(draft: Draft, hasImage = false) {
   if (draft.body.trim().length > 500) return "Keep the post within 500 characters.";
-  if (draft.type === "Post") return draft.body.trim() || draft.fill ? null : "Write something to post.";
+  if (draft.type === "Post") return draft.body.trim() || draft.fill || hasImage ? null : "Write something or add a photo.";
   const attachment = draft.attachment;
   if (!attachment?.market || !attachment.rulesVersion) return "Select a market with available resolution rules.";
   if (draft.type === "Forecast") {

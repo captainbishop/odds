@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  ArrowUp, Bell, Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, Ellipsis, ExternalLink, House,
-  Heart, Link2, MessageCircle, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet, X,
+  ArrowUp, Bell, Bookmark, BookmarkCheck, ChartNoAxesCombined, ChartPie, ChevronRight, Compass, ExternalLink, House,
+  Heart, Link2, MessageCircle, Moon, MoonStar, PenLine, Radio, Search, UserCheck, UserPlus, UserRound, Wallet, X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { createElement, Fragment, useEffect, useRef, useState } from "react";
@@ -41,6 +41,7 @@ import { setPolyAccount, usePolyAccount } from "./use-venue-account";
 import { ConnectedAccounts } from "./connected-accounts";
 import { AccountDialog } from "./account-dialog";
 import { PublisherAvatar } from "./publisher-avatar";
+import { Photo } from "./social-photo";
 import { useOddsAccount } from "./use-odds-account";
 import { OddsWalletProvider } from "./use-odds-wallet";
 import { handleSearchPrefix, validHandle } from "../lib/account-model";
@@ -49,27 +50,29 @@ import { isAddress } from "@solana/kit";
 
 const WalletPanel = dynamic(() => import("./wallet-panel").then((module) => module.WalletPanel), { ssr: false });
 
-const nav = [
-  { name: "Home", icon: House },
-  { name: "Explore", icon: Compass },
-  { name: "Notifications", icon: Bell },
-  { name: "Markets", icon: ChartNoAxesCombined },
-  { name: "Bookmarks", icon: Bookmark },
-  { name: "Agent", icon: Radio },
-  { name: "Portfolio", icon: ChartPie },
-  { name: "Profile", icon: UserRound },
-  { name: "Accounts", icon: Link2 },
-] as const;
+const nav = {
+  Home: House,
+  Explore: Compass,
+  Notifications: Bell,
+  Markets: ChartNoAxesCombined,
+  Bookmarks: Bookmark,
+  Agent: Radio,
+  Portfolio: ChartPie,
+  Profile: UserRound,
+  Accounts: Link2,
+};
+type View = keyof typeof nav;
+const desktopNav = Object.keys(nav) as View[];
+const mobileNav = ["Home", "Markets", "Notifications", "Agent"] as const;
+const accountNav = ["Profile", "Explore", "Bookmarks", "Portfolio", "Accounts"] as const;
 
 const themes = ["System", "Light", "Dark"] as const;
 const homeTabs = ["For you", "Following", "Traders", "News"] as const;
-const mobileNav: View[] = ["Home", "Explore", "Notifications", "Markets", "Agent"];
 const categories = ["All", "World", "Politics", "Sports", "Crypto", "Entertainment", "Economics", "Business", "Culture", "Science", "Weather"];
 const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
 const noMarkets: Market[] = [];
 const noSavedPosts: string[] = [];
-type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
 type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean;
   agentDraft?: { draft: AgentPositionDraft; profile: string; revision: string };
@@ -80,7 +83,7 @@ type UpdatedInteraction = { viewer: string; received: number; value: SocialInter
 function readLocation(search: string): Location {
   const params = new URLSearchParams(search);
   const requested = params.get("view");
-  const view = nav.find((item) => item.name.toLowerCase() === requested)?.name ?? "Home";
+  const view = desktopNav.find((name) => name.toLowerCase() === requested) ?? "Home";
   const venue = params.get("venue");
   const id = params.get("market");
   const direction = params.get("side");
@@ -149,7 +152,9 @@ function StoryRow({ story, now, href, thread, ...interactions }: StoryInteractio
       <a className="headline" href={href} onClick={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault(); thread();
-      }}>{story.title}</a>
+      }}>{story.title}
+        {story.imageUrl && <Photo src={story.imageUrl} alt="" className="story-photo"/>}
+      </a>
       <div className="row-actions">
         <button className="icon-button social-count" aria-label={interactions.replies ? `View headline conversation · ${interactions.replies} ${interactions.replies === 1 ? "reply" : "replies"}` : "View headline conversation"}
           title="View conversation" onClick={thread}><MessageCircle size={18}/>{interactions.replies > 0 && <span>{interactions.replies}</span>}</button>
@@ -181,6 +186,7 @@ function StoryArticle({ story, reply, ask, ...interactions }: StoryInteractions 
       </div>
     </div>
     <h2 id="story-title">{story.title}</h2>
+    {story.imageUrl && <Photo src={story.imageUrl} alt="" className="story-photo story-hero-photo"/>}
     {article.value ? <div className="story-text">{article.value.map(renderStoryText)}</div> : <>
       {story.excerpt && <p className="story-excerpt">{story.excerpt}</p>}
       {story.fullTextAvailable && !article.error ? <LoadingMark label="Loading the article" compact/> : <div className="story-source-actions">
@@ -264,7 +270,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [marketFilters, setMarketFilters] = useState(defaultMarketFilters);
   const [newsRevision, retryNews] = useState(0);
   const [marketRevision, retryMarkets] = useState(0);
-  const [theme, setTheme] = useLocal("odds.appearance", "System");
+  const [theme, setTheme] = useLocal<typeof themes[number]>("odds.appearance", "System");
   const [bookmarks, setBookmarks] = useLocal("odds.bookmarks", noBookmarks);
   const [savedPosts, setSavedPosts] = useLocal("odds.bookmarked-posts", noSavedPosts);
   const account = useOddsAccount(initialAccount);
@@ -338,9 +344,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     const timer = window.setTimeout(() => setDebouncedHandle(handlePrefix), 250);
     return () => window.clearTimeout(timer);
   }, [handlePrefix]);
-  const people = useRemote<{ handles: string[] }>(handlePrefix && handlePrefix === debouncedHandle
+  const people = useRemote<{ handles: string[]; traders?: Pick<TraderProfile, "handle" | "avatarId">[] }>(handlePrefix && handlePrefix === debouncedHandle
     ? "/api/account?" + new URLSearchParams({ profileSearch: handlePrefix }) : null, null);
-  const handles = people.value?.handles ?? [];
+  const peopleFound = people.value?.traders ?? people.value?.handles.map((handle) => ({ handle, avatarId: undefined })) ?? [];
   const peopleOnly = view === "Explore" && query.trimStart().startsWith("@");
   const timeline = useRemote<SocialFeed>("/api/account?timeline=1", 12_000, socialRevision, true);
   const discussionFeed = useRemote<SocialFeed>(postId || storyId
@@ -350,8 +356,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       ? "/api/account?" + new URLSearchParams({ handle: profileHandle, profileActivity: activity }) : null, 20_000, socialRevision);
   useEffect(() => {
     if (!publicProfile.value) return;
-    const { handle, followers, following } = publicProfile.value;
-    setProfileSummary({ handle, followers, following });
+    const { handle, avatarId, followers, following } = publicProfile.value;
+    setProfileSummary({ handle, avatarId, followers, following });
   }, [publicProfile.value]);
   const shownProfile = publicProfile.value ?? (profileSummary?.handle === profileHandle ? profileSummary : null);
   const inboxFeed = useRemote<NotificationInbox>(profileId ? "/api/account?notifications=1" : null,
@@ -567,10 +573,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       setAsking((items) => items.filter((id) => id !== post.id));
     }
   }
-  async function publish(draft: Draft) {
+  async function publish(draft: Draft, image?: string) {
     if (!requireAccount()) throw new Error("Sign in to continue.");
     const post = { ...draft, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    const state = await account.update({ action: "publish", id: post.id, draft });
+    const state = await account.update({ action: "publish", id: post.id, draft, image });
     const saved = state.posts.find(({ id }) => id === post.id);
     if (saved && !saved.replyTo && !saved.story) {
       setVisiblePosts((snapshot) => ({
@@ -584,6 +590,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       navigate({ view: "Home", market: null });
       setTab("For you");
     }
+  }
+  async function saveAvatar(image: string | null) {
+    if (!requireAccount()) throw new Error("Sign in to change your profile photo.");
+    updateSocial(await account.update({ action: "profile-photo", image }));
   }
   function search(value: string) {
     navigate({ view: "Explore", market: null });
@@ -649,8 +659,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const incomingStories = news.incoming.filter(({ source }) =>
     (tab === "For you" || tab === "News" || tab === "Following" && following.includes(source)));
   const incomingCount = incomingPosts.length + incomingStories.length;
-  const incomingAuthors = [...new Set([...incomingPosts.flatMap(({ author }) => author ? ["@" + author] : []),
-    ...incomingStories.map(({ source }) => source)])].slice(0, 3);
+  const incomingAuthors = new Map(incomingPosts.flatMap(({ author, authorAvatarId }) => author ? [[author, authorAvatarId] as const] : []));
+  const incomingPublishers = [...new Set(incomingStories.map(({ source }) => source))].slice(0, Math.max(0, 3 - incomingAuthors.size));
   function revealFeed() {
     if (incomingPosts.length) setVisiblePosts(feedSnapshot([...social.visible, ...social.incoming], timeline.value?.asOf ?? timeline.received ?? Date.now()));
     if (incomingStories.length) setVisibleNews(feedSnapshot([...news.visible, ...news.incoming], headlines.value?.asOf ?? headlines.received ?? Date.now()));
@@ -670,7 +680,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
   const visibleTimeline = tab === "News" ? [] : tab === "Following"
     ? timelinePosts.filter(({ author }) => following.includes("@" + author)) : timelinePosts;
-  const traders = [...new Set(timelinePosts.flatMap(({ author }) => author && author !== account.profile?.handle ? [author] : []))].slice(0, 6);
+  const traderAvatars = new Map<string, string | undefined>();
+  for (const { author, authorAvatarId } of timelinePosts) {
+    if (!author || author === account.profile?.handle || traderAvatars.has(author)) continue;
+    traderAvatars.set(author, authorAvatarId);
+    if (traderAvatars.size === 6) break;
+  }
   const shownStories = view === "Bookmarks" ? bookmarks
     : view === "Home" ? tab === "Traders" ? [] : stableStories.filter((story) => tab !== "Following" || following.includes(story.source))
     : allStories.filter((story) => (topic === "All" || topic === story.category) && matches(story.title + " " + story.source));
@@ -681,7 +696,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const homeNews = view === "Home" && tab === "For you" ? shownStories.slice(0, 30) : shownStories.slice(0, 60);
   const forYou = view === "Home" && tab === "For you";
   const homeItems = forYou ? [...visibleTimeline, ...shownStories].sort((a, b) => timelineTime(b) - timelineTime(a)).slice(0, 38) : [];
-  const showHeadlines = !peopleOnly && (view !== "Explore" || handles.length === 0 || homeNews.length > 0);
+  const showHeadlines = !peopleOnly && (view !== "Explore" || peopleFound.length === 0 || homeNews.length > 0);
   const storyInteractions = (story: Story): StoryInteractions => {
     const key = URL.parse(story.url)?.href ?? story.url;
     const { liked = false, likes = 0, replies = 0 } = storiesByUrl.get(key) ?? {};
@@ -717,8 +732,30 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     </PostRow>;
   };
 
-  const themeButton = <button className="icon-button mobile-theme" aria-label="Cycle appearance" title={"Appearance: " + theme}
-    onClick={() => setTheme(themes[(themes.indexOf(theme as typeof themes[number]) + 1) % themes.length])}><Ellipsis size={22}/></button>;
+  const nextTheme = themes[(themes.indexOf(theme) + 1) % themes.length];
+  const themeControl = {
+    "aria-label": `${theme} appearance. Switch to ${nextTheme}.`,
+    title: `Appearance: ${theme}`,
+    onClick: () => setTheme(nextTheme),
+  };
+  const AppearanceIcon = theme === "System" ? MoonStar : Moon;
+  const appearanceFill = theme === "Dark" ? "currentColor" : "none";
+  const themeButton = <button type="button" className="icon-button mobile-theme" {...themeControl}>
+    <AppearanceIcon size={22} fill={appearanceFill} aria-hidden="true"/>
+  </button>;
+  function navButton(name: View) {
+    const Icon = nav[name];
+    return <button type="button" key={name} className="nav-button"
+      aria-current={view === name ? "page" : undefined}
+      aria-label={name === "Notifications" && unread ? `Notifications, ${unread} unread` : undefined}
+      onClick={() => changeView(name)}>
+      <span className="nav-icon" aria-hidden="true"><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/>
+        {name === "Notifications" && unread > 0 && <small className="notification-badge">{unread > 99 ? "99+" : unread}</small>}</span>
+      <span>{name}</span>
+    </button>;
+  }
+  const walletButton = <button type="button" className="nav-button" aria-haspopup="dialog" aria-expanded={walletOpen}
+    onClick={openWallet}><Wallet size={26} strokeWidth={1.8} aria-hidden="true"/><span>Wallet</span></button>;
 
   const gatedView = !account.profile && !discussion &&
     (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Notifications" || view === "Profile" && !user && !publisher);
@@ -736,27 +773,21 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     <aside className="sidebar">
       <div className="side-inner">
         <button className="brand" onClick={() => changeView("Home")} aria-label="Odds Home"><Mark/><span>Odds</span></button>
-        <nav aria-label="Primary">
-          {nav.map(({ name, icon: Icon }) => <button key={name} className={"nav-button" + (mobileNav.includes(name) ? "" : " desktop-nav-item")}
-            aria-current={view === name ? "page" : undefined}
-            aria-label={name === "Notifications" && unread ? `Notifications, ${unread} unread` : undefined}
-            onClick={() => changeView(name)}>
-            <span className="nav-icon" aria-hidden="true"><Icon size={26} strokeWidth={view === name ? 2.5 : 1.8}/>
-              {name === "Notifications" && unread > 0 && <small className="notification-badge">{unread > 99 ? "99+" : unread}</small>}</span>
-            <span>{name}</span>
-          </button>)}
-          <button type="button" className="nav-button desktop-nav-item" onClick={openWallet}><Wallet size={26} strokeWidth={1.8}/><span>Wallet</span></button>
+        <nav className="desktop-primary" aria-label="Primary">
+          {desktopNav.map(navButton)}
+          {walletButton}
+        </nav>
+        <nav className="mobile-primary" aria-label="Primary">
+          {mobileNav.map(navButton)}
+          {walletButton}
         </nav>
         <button type="button" className="primary-button sidebar-compose"
           onClick={() => account.profile ? compose({ type: "Post" }) : setAuthOpen(true)}>
           {account.profile ? <PenLine size={18}/> : <UserRound size={18}/>}<span>{account.profile ? "Post" : "Sign in"}</span>
         </button>
-        <details className="appearance">
-          <summary title="Appearance" aria-label="Appearance"><Ellipsis size={24}/><span>Appearance</span></summary>
-          <div className="appearance-options" aria-label="Theme">
-            {themes.map((option) => <button key={option} aria-pressed={theme === option} onClick={() => setTheme(option)}>{option}</button>)}
-          </div>
-        </details>
+        <button type="button" className="nav-button appearance-toggle" {...themeControl}>
+          <AppearanceIcon size={24} fill={appearanceFill} aria-hidden="true"/><span>{theme} appearance</span>
+        </button>
       </div>
     </aside>
 
@@ -778,7 +809,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           ask={() => { if (requireAccount()) replyEditor.current?.focus(true); }}/>
           : threadPost ? postRow(threadPost) : (storyId ? headlines.loading || discussionFeed.loading : discussionFeed.loading) ? <LoadingMark label="Opening conversation"/>
           : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable."}</p>}
-        {replyContext && (account.profile ? <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor} submit={publish} author={account.profile.handle}/>
+        {replyContext && (account.profile ? <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor}
+          submit={publish} author={account.profile.handle} avatarId={account.profile.avatarId}/>
           : <button type="button" className="text-button" onClick={() => setAuthOpen(true)}>Sign in to reply</button>)}
         {threadReplies.map(postRow)}
         {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={account.profile ? polyAccount?.address ?? polyWallet : ""}
@@ -799,10 +831,11 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         </PublisherProfile>
       </> : view === "Profile" ? <>
         <SocialHeader title={shownProfile ? "@" + shownProfile.handle : "Profile"} back={backSocial}/>
-        {shownProfile ? <TraderActivity profile={shownProfile} activity={activity} select={tab => navigate({ ...location, activity: tab })}
+        {shownProfile ? <TraderActivity key={shownProfile.handle} profile={shownProfile.handle === account.profile?.handle
+          ? { ...shownProfile, avatarId: account.profile.avatarId } : shownProfile} activity={activity} select={tab => navigate({ ...location, activity: tab })}
           own={shownProfile.handle === account.profile?.handle} followed={following.includes("@" + shownProfile.handle)}
           toggleFollow={() => toggleFollow("@" + shownProfile.handle)} following={following} openProfile={openProfile}
-          openPortfolio={() => changeView("Portfolio")} openAccounts={() => changeView("Accounts")}>
+          openPortfolio={() => changeView("Portfolio")} openAccounts={() => changeView("Accounts")} saveAvatar={saveAvatar}>
           {publicProfile.error ? <p className="notice" role="status">Activity couldn’t refresh. <button type="button" className="text-button"
             onClick={() => refreshSocial((value) => value + 1)}>Try again</button></p>
             : publicProfile.loading ? <LoadingMark label="Loading profile activity" compact/>
@@ -834,7 +867,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         <header className="top-bar">
           <div className={"top-heading" + (view === "Home" ? " home-heading" : "")}>
             {view === "Home" && <button type="button" className="avatar-button mobile-profile" aria-label="Open account menu"
-              onClick={() => { profileDrawer.current?.showModal(); drawerTitle.current?.focus(); }}><Avatar name={account.profile?.handle}/></button>}
+              onClick={() => { profileDrawer.current?.showModal(); drawerTitle.current?.focus(); }}>
+              <Avatar name={account.profile?.handle} imageId={account.profile?.avatarId}/>
+            </button>}
             <h1>{view === "Home" ? <><span>Home</span><Mark size={30}/></> : view}</h1>{themeButton}
           </div>
           {view === "Home" && <div className="tabs" aria-label="Home timeline">
@@ -843,23 +878,34 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         </header>
         {view === "Home" && incomingCount > 0 && <div className="incoming-posts">
           <button type="button" onClick={revealFeed} aria-label={`Show ${incomingCount} new posts`}><ArrowUp size={17}/>
-            <span className="incoming-avatars">{incomingAuthors.map((name) => <Avatar key={name} name={name}/>)}</span>
+            <span className="incoming-avatars">
+              {[...incomingAuthors].slice(0, 3).map(([name, avatarId]) => <Avatar key={name} name={name} imageId={avatarId}/>)}
+              {incomingPublishers.map((source) => <PublisherAvatar key={source} source={source}/>)}
+            </span>
             <span>{incomingCount} new</span></button>
         </div>}
         {view === "Home" && (tab === "For you" || tab === "Traders") && <>
           <div className="inline-compose">
-            <Avatar name={account.profile?.handle}/>
+            <Avatar name={account.profile?.handle} imageId={account.profile?.avatarId}/>
             <button type="button" className="compose-trigger" onClick={() => compose({ type: "Post" })}>What are you seeing?</button>
             <button type="button" className="primary-button" onClick={() => compose({ type: "Post" })}>Post</button>
           </div>
         </>}
-        {view === "Home" && tab === "Traders" && traders.length > 0 && <section className="trader-discovery" aria-labelledby="trader-discovery">
+        {view === "Home" && tab === "Traders" && traderAvatars.size > 0 && <section className="trader-discovery" aria-labelledby="trader-discovery">
           <h2 id="trader-discovery">Traders to follow</h2>
-          {traders.map((handle) => <div className="trader-discovery-row" key={handle}>
-            <button type="button" className="identity-link" onClick={() => openProfile("@" + handle)}><Avatar name={handle}/> @{handle}</button>
-            <button type="button" className="follow-profile" aria-pressed={following.includes("@" + handle)}
-              onClick={() => toggleFollow("@" + handle)}>{following.includes("@" + handle) ? "Following" : "Follow"}</button>
-          </div>)}
+          <ul className="trader-discovery-grid">
+            {[...traderAvatars].map(([handle, avatarId]) => {
+              const name = "@" + handle;
+              const followed = following.includes(name);
+              return <li className="trader-discovery-card" key={handle}>
+                <button type="button" className="identity-link" onClick={() => openProfile(name)}>
+                  <Avatar name={handle} imageId={avatarId}/><strong>{name}</strong>
+                </button>
+                <button type="button" className="follow-profile" aria-label={`${followed ? "Following" : "Follow"} ${name}`} aria-pressed={followed}
+                  onClick={() => toggleFollow(name)}>{followed ? "Following" : "Follow"}</button>
+              </li>;
+            })}
+          </ul>
         </section>}
         {view === "Home" && !forYou && visibleTimeline.slice(0, 80).map(postRow)}
         {view === "Home" && tab === "Traders" && !visibleTimeline.length && !timeline.loading && !timeline.error && <p className="empty">No trader posts yet.</p>}
@@ -875,15 +921,15 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         {view === "Explore" && <div className="inset-search"><SearchForm value={query} change={setQuery} submit={setQuery}/></div>}
         {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
           selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
-        {view === "Explore" && (handles.length > 0 || peopleOnly || people.error) && <section className="trader-discovery" aria-labelledby="people-search">
+        {view === "Explore" && (peopleFound.length > 0 || peopleOnly || people.error) && <section className="trader-discovery" aria-labelledby="people-search">
           <h2 id="people-search">People</h2>
-          {handles.map((handle) => <div className="trader-discovery-row" key={handle}>
-            <button type="button" className="identity-link" onClick={() => openProfile("@" + handle)}><Avatar name={handle}/> @{handle}</button>
+          {peopleFound.map(({ handle, avatarId }) => <div className="trader-discovery-row" key={handle}>
+            <button type="button" className="identity-link" onClick={() => openProfile("@" + handle)}><Avatar name={handle} imageId={avatarId}/> @{handle}</button>
           </div>)}
           {people.error ? <p className="fine" role="status">People search is temporarily unavailable.</p>
             : peopleOnly && !handlePrefix ? <p className="fine">Enter at least two characters of a handle.</p>
             : peopleOnly && people.loading ? <p className="fine" role="status">Searching people…</p>
-            : peopleOnly && handles.length === 0 && <p className="fine">No matching handles.</p>}
+            : peopleOnly && peopleFound.length === 0 && <p className="fine">No matching handles.</p>}
         </section>}
         {showHeadlines && view !== "Bookmarks" && headlines.error && !headlines.value
           && <p className="fine" role="status">Reconnecting to headlines…</p>}
@@ -925,17 +971,19 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     <dialog ref={profileDrawer} className="account-drawer" aria-labelledby="account-drawer-title"
       onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="account-drawer-body">
-        <div className="account-drawer-head"><Avatar name={account.profile?.handle}/>
+        <div className="account-drawer-head"><Avatar name={account.profile?.handle} imageId={account.profile?.avatarId}/>
           <button type="button" className="icon-button" aria-label="Close account menu" onClick={() => profileDrawer.current?.close()}><X size={21}/></button></div>
         <h2 id="account-drawer-title" ref={drawerTitle} tabIndex={-1}>{account.profile?.handle ? "@" + account.profile.handle : "Your account"}</h2>
         <nav aria-label="Account menu">
-          {nav.filter(({ name }) => ["Profile", "Bookmarks", "Portfolio", "Accounts"].includes(name)).map(({ name, icon: Icon }) =>
-            <button type="button" key={name} onClick={() => changeView(name)}><Icon size={21}/> {name === "Accounts" && !account.profile ? "Sign in" : name}</button>)}
+          {accountNav.map((name) => {
+            const Icon = nav[name];
+            return <button type="button" key={name} onClick={() => changeView(name)}><Icon size={21}/> {name === "Accounts" && !account.profile ? "Sign in" : name}</button>;
+          })}
           <button type="button" onClick={() => { profileDrawer.current?.close(); openWallet(); }}><Wallet size={21}/> Wallet</button>
         </nav>
-        <div className="account-themes" role="group" aria-label="Appearance">
-          {themes.map((option) => <button type="button" key={option} aria-pressed={theme === option} onClick={() => setTheme(option)}>{option}</button>)}
-        </div>
+        <button type="button" className="account-appearance" {...themeControl}>
+          <AppearanceIcon size={21} fill={appearanceFill} aria-hidden="true"/><span>{theme} appearance</span>
+        </button>
       </div>
     </dialog>
     {account.profile && composer && <Composer key={composer.market?.id ?? "new"}

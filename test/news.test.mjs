@@ -49,18 +49,47 @@ test("the entertainment feed retains publisher text and leaves missing excerpts 
     return new Response(`<rss><channel>
       <item><title>A director&amp;#39;s story</title><link>https://variety.com/story?a=1&amp;b=2</link>
         <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate>
-        <description><![CDATA[<p>Here&rsquo;s the publisher&#8217;s <strong>excerpt</strong>.</p><script>ignored()</script>]]></description></item>
+        <description type="html"><![CDATA[<p>Here&rsquo;s the publisher&#8217;s <strong>excerpt</strong>.</p><script>ignored()</script>]]></description>
+        <media:content url="https://variety.com/thumb.jpg" width="140" medium="image" />
+        <media:content url="https://variety.com/poster.jpg?size=700&amp;crop=1" width="700" medium="image" />
+        <media:content url="https://variety.com/trailer.mp4" width="1080" type="video/mp4" /></item>
       <item><title>A second story</title><link>https://variety.com/second-story</link>
-        <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate></item>
+        <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate>
+        <enclosure url="https://variety.com/hero.jpg" type="image/jpeg" /></item>
+      <item><title>A story without a usable poster</title><link>https://variety.com/third-story</link>
+        <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate>
+        <media:thumbnail url="http://variety.com/insecure.jpg" />
+        <media:content url="https://user:secret@variety.com/private.jpg" medium="image" />
+        <media:content url="https://variety.com:8443/alternate-port.jpg" medium="image" />
+        <media:content url="https://variety.com.unrelated.example/tracker.jpg" medium="image" />
+        <enclosure url="https://variety.com/audio.mp3" type="audio/mpeg" /></item>
     </channel></rss>`);
   });
   const sources = await readNews();
   const { items } = sources.find(({ name }) => name === "Variety");
-  assert.equal(items.length, 2);
+  assert.equal(items.length, 3);
   assert.deepEqual(items[0], { source: "Variety", category: "Entertainment", title: "A director's story",
     url: "https://variety.com/story?a=1&b=2", publishedAt: "2026-12-02T17:00:00.000Z",
-    excerpt: "Here’s the publisher’s excerpt." });
+    excerpt: "Here’s the publisher’s excerpt.", imageUrl: "https://variety.com/poster.jpg?size=700&crop=1" });
   assert.equal(items[1].excerpt, undefined);
+  assert.equal(items[1].imageUrl, "https://variety.com/hero.jpg");
+  assert.equal(items[2].imageUrl, undefined);
+});
+
+test("the news feed reads the publisher image from an Atom image enclosure", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url !== "https://feeds.bbci.co.uk/news/business/rss.xml") return new Response(null, { status: 503 });
+    return new Response(`<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title type="text">BBC Business report</title>
+        <link rel="enclosure" type="image/jpeg" href="https://ichef.bbci.co.uk/poster.jpg" />
+        <link rel="alternate" href="https://www.bbc.co.uk/news/business/example" />
+        <updated>2026-12-02T17:00:00Z</updated><summary type="html">BBC summary</summary></entry>
+    </feed>`);
+  });
+  const { items } = (await readNews()).find(({ name }) => name === "BBC Business");
+  assert.deepEqual(items, [{ source: "BBC Business", category: "Business", title: "BBC Business report",
+    url: "https://www.bbc.co.uk/news/business/example", publishedAt: "2026-12-02T17:00:00.000Z",
+    excerpt: "BBC summary", imageUrl: "https://ichef.bbci.co.uk/poster.jpg" }]);
 });
 
 test("NASA stories keep article links and drop publisher navigation and related panels", async (t) => {
@@ -72,6 +101,8 @@ test("NASA stories keep article links and drop publisher navigation and related 
       <pubDate>Wed, 02 Dec 2026 17:00:00 GMT</pubDate><description>Short description</description>
       <content:encoded><![CDATA[<div class="hds-module wp-block-nasa-blocks-secondary-navigation"><button>Curiosity Home</button><nav>Mission menu</nav></div>
         <div class="wp-block-nasa-blocks-article-intro"><p>2 min read</p><h1>NASA example</h1></div>
+        <div hidden><img src="/media/hidden.jpg"></div><img src="https://example.com/tracker.gif" width="1" height="1">
+        <figure><img src="/media/curiosity.jpg"></figure>
         <h2>Details</h2><p>Last paragraph with <a href="/mission/msl-curiosity/science-updates/" target="_self" onclick="ignored()"><br><span>Visit Mission Updates<br></span><svg></svg><br></a>.</p>
         <p><a href="https://science.nasa.gov/mission/msl-curiosity/science-instruments/">Visit the Science Instruments page</a></p>
         <p><a href="http://example.com/">Insecure</a>, <a href="https://user@example.com/">credentials</a> and <a>missing href</a> remain visible.</p>
@@ -92,6 +123,7 @@ test("NASA stories keep article links and drop publisher navigation and related 
     { tag: "p", children: ["Insecure", ", ", "credentials", " and ", "missing href", " remain visible."] }]);
   const [story, excerpt] = (await readNews()).find(({ name }) => name === "NASA").items;
   assert.equal(story.fullTextAvailable, true);
+  assert.equal(story.imageUrl, "https://science.nasa.gov/media/curiosity.jpg");
   assert.equal("fullText" in story, false);
   assert.equal(excerpt.fullTextAvailable, undefined);
   assert.equal(excerpt.excerpt, "Publisher summary");
