@@ -64,7 +64,8 @@ export function AgentOrderReview({ draft, close, onPositions }: {
       }
       if (signal?.aborted) return;
       const reviewed = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome,
-        rulesVersion: detail.rulesVersion, trader: wallet.address, side, contracts, leverage });
+        rulesVersion: detail.rulesVersion, trader: wallet.address, side, contracts, leverage,
+        marginBudgetLamports: draft.contracts == null ? budget?.toString() : undefined });
       if (budget !== null && positionCollateral(reviewed.terms).trader > budget) {
         throw new Error("The quoted margin and close fee exceed your budget. Review a fresh quote.");
       }

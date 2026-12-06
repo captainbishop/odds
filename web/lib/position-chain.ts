@@ -33,7 +33,7 @@ function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
   for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false;
   return true;
 }
-const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "contracts", "leverage"] as const;
+const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "leverage"] as const;
 
 export async function localTrader(read: ReadOddsWallet) {
   if (!localPositionsEnabled) throw new Error("Position signing is unavailable on this network.");
@@ -47,6 +47,11 @@ export async function requestLocalQuote(request: PositionQuoteRequest) {
   if (!response.ok || !payload) throw new Error(payload?.error ?? "The test position service is unavailable.");
   const quote = payload as PositionQuote;
   if (!keysOfRequest.every((key) => quote.terms?.[key] === request[key])) throw new Error("The quote does not match your draft.");
+  const { contracts } = quote.terms;
+  const margin = request.marginBudgetLamports;
+  if (!Number.isInteger(contracts) || contracts < 1 || (margin === undefined ? contracts !== request.contracts : contracts > request.contracts)) {
+    throw new Error("The quote does not match your requested size.");
+  }
   if (quote.thesisExit?.thesis !== request.thesis) throw new Error("The quote does not match your thesis exit preference.");
   if (request.entryWatch && (!Number.isInteger(quote.worstFill) || quote.worstFill! > request.entryWatch.limit)) {
     throw new Error("The watched entry moved beyond your price limit.");
@@ -57,6 +62,9 @@ export async function requestLocalQuote(request: PositionQuoteRequest) {
     throw new Error("The review does not match your entry limit.");
   }
   await verifiedOpening(quote);
+  if (margin !== undefined && positionCollateral(quote.terms).trader > BigInt(margin)) {
+    throw new Error("The price moved above your margin budget. Refresh the quote.");
+  }
   return quote;
 }
 

@@ -204,7 +204,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <p className="fine">Venue prices are quoted in cents. Odds settles in test SOL. Move estimates exclude fees and protection.</p>
     </details>}
 
-    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={rests && overBudget ? 0 : contracts} leverage={scenario || rests ? undefined : leverage} budget={budget} canQuote={Boolean(terms && detail.rulesVersion && !overBudget)} now={now} rests={rests}
+    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={rests && overBudget ? 0 : contracts} leverage={scenario || rests ? undefined : leverage}
+      budget={budget} sizeByMargin={sizing === "margin"} canQuote={Boolean(terms && detail.rulesVersion && !overBudget)} now={now} rests={rests}
       entryLimit={limit ?? undefined} entryWatch={entryWatch} onPostTrade={onPostTrade} onWatchDraft={(amount, watch) => { setSizing("units"); setSize(String(amount)); setEntryWatch(watch); }}/>
       : !signedIn ? <button className="primary-button perp-review" type="button" onClick={requireAccount}>Sign in to trade</button>
       : scenario ? <p className="fine">Funded scenario orders are unavailable in this preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms || overBudget} onClick={() => {

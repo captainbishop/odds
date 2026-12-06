@@ -22,9 +22,9 @@ import { useOddsWallet } from "./use-odds-wallet";
 import { ScenarioSuggestion } from "./scenario-suggestion";
 import { RestingLimitReview, RestingLimitRow } from "./resting-limit-order";
 
-export function LocalPosition({ detail, book, side, contracts, leverage, budget, canQuote, now, entryLimit, entryWatch, rests, onWatchDraft, onPostTrade }: {
+export function LocalPosition({ detail, book, side, contracts, leverage, budget, sizeByMargin, canQuote, now, entryLimit, entryWatch, rests, onWatchDraft, onPostTrade }: {
   detail: MarketDetail; book: MarketDetail["book"]; side: PositionRequest["side"] | null; contracts: number;
-  leverage?: PositionLeverage; budget: bigint | null; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
+  leverage?: PositionLeverage; budget: bigint | null; sizeByMargin: boolean; canQuote: boolean; now: number; entryWatch?: EntryWatchReference;
   entryLimit?: number;
   rests?: boolean;
   onWatchDraft?: (size: number, watch: EntryWatchReference) => void;
@@ -40,20 +40,24 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   const positionsHeading = useId();
   const [allowExit, setAllowExit] = useState(false);
   const [thesis, setThesis] = useState("");
-  const [review, setReview] = useState<{ quote: PositionQuote; entryLimit?: number } | null>(null);
-  const quote = review?.entryLimit === entryLimit ? review?.quote : undefined;
+  const [review, setReview] = useState<{ quote: PositionQuote; entryLimit?: number; budget: bigint | null;
+    sizeByMargin: boolean; watch?: EntryWatchReference } | null>(null);
+  const quote = review?.quote;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const { records, setRecords, checks, statusError, orders, orderError } = usePositionReceipts(true, refresh);
-  const active = !rests && quote && quote.terms.venue === detail.market.venue && quote.terms.id === detail.market.id &&
-    quote.terms.rulesVersion === detail.rulesVersion && quote.terms.side === side && quote.terms.contracts === contracts &&
-    quote.terms.leverage === leverage ? quote : null;
-  const amounts = active && positionCollateral(active.terms);
-  const withinBudget = budget === null || Boolean(amounts && amounts.trader <= budget);
-  const seconds = active ? Math.max(0, Math.ceil((active.reviewUntil - now) / 1000)) : 0;
+  const orderChanged = review && (rests || detail.marketClosed || review.quote.terms.venue !== detail.market.venue ||
+    review.quote.terms.id !== detail.market.id || review.quote.terms.outcome !== detail.market.outcome ||
+    review.quote.terms.rulesVersion !== detail.rulesVersion || review.quote.terms.side !== side ||
+    review.quote.terms.leverage !== leverage || review.entryLimit !== entryLimit ||
+    (review.watch ? review.watch.token !== entryWatch?.token || review.watch.revision !== entryWatch?.revision
+      : review.budget !== budget || review.sizeByMargin !== sizeByMargin) ||
+    (!review.sizeByMargin && review.quote.terms.contracts !== contracts));
+  const withinBudget = budget === null || Boolean(quote && positionCollateral(quote.terms).trader <= budget);
+  const seconds = quote ? Math.max(0, Math.ceil((quote.reviewUntil - now) / 1000)) : 0;
   const wantedThesis = allowExit ? officialReleaseWatch ? scenarioThesis : thesis.trim() : undefined;
-  const matchesApproval = active?.thesisExit?.thesis === wantedThesis;
+  const matchesApproval = quote?.thesisExit?.thesis === wantedThesis;
   const pending = records.some(({ state }) => state === "pending");
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
   const openPositions = positions.filter(({ state }) => state === "pending" || state === "open");
@@ -80,17 +84,23 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
 
   function prepare(amount = contracts, watch = entryWatch) {
     const { rulesVersion, market } = detail;
-    if (!side || (!watch && !canQuote) || !rulesVersion || pending) return;
+    if (!side || !rulesVersion || detail.marketClosed || pending || orderChanged || (!review && !watch && !canQuote)) return;
+    const margin = sizeByMargin && !watch ? budget : null;
+    const requested = amount || (margin !== null ? quote?.terms.contracts : undefined);
+    if (requested === undefined || !Number.isInteger(requested) || requested < 1 || requested > 100_000) {
+      setError("Choose a size that fits the current order book.");
+      return;
+    }
     run(async () => {
       const signer = await localTrader(read);
       if (!signer) throw new Error("Open Wallet to connect a Solana wallet.");
       const next = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
-        trader: signer.address, side, contracts: amount, leverage, thesis: wantedThesis, entryWatch: watch, entryLimit });
+        trader: signer.address, side, contracts: requested, leverage, thesis: wantedThesis, entryWatch: watch, entryLimit,
+        marginBudgetLamports: margin?.toString() });
       if (!watch && budget !== null && positionCollateral(next.terms).trader > budget) {
-        setReview(null);
-        throw new Error("The price moved above your margin budget. Review the new price.");
+        throw new Error("The price moved above your margin budget. Refresh the quote.");
       }
-      setReview({ quote: next, entryLimit });
+      setReview({ quote: next, entryLimit, budget, sizeByMargin: margin !== null, watch });
     });
   }
 
@@ -102,9 +112,9 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   }
 
   function open() {
-    if (!active || !seconds || !matchesApproval || pending || !withinBudget) return;
+    if (!quote || orderChanged || Date.now() >= quote.reviewUntil || !matchesApproval || pending || !withinBudget) return;
     run(async () => {
-      const position = await signAndReservePosition(active, detail.market.title, read);
+      const position = await signAndReservePosition(quote, detail.market.title, read);
       submitted.current = position.signature;
       setRecords(await readLocalPositions(position.terms.trader));
       dismiss();
@@ -116,7 +126,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
 
   return <section className="local-position" aria-label={scenario ? "Open scenario position" : "Open protected position"}>
     {detail.scenario && detail.rulesVersion && onWatchDraft && <ScenarioEntryWatch window={detail.scenario} marketId={detail.market.id}
-      rulesVersion={detail.rulesVersion} reviewDisabled={busy || pending || Boolean(active)} onReview={(size, watch) => {
+      rulesVersion={detail.rulesVersion} reviewDisabled={busy || pending || Boolean(review)} onReview={(size, watch) => {
       onWatchDraft(size, watch);
       prepare(size, watch);
     }}/>}
@@ -124,12 +134,12 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
       : <button className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending}>
       {busy ? "Checking Solana…" : entryWatch ? "Review watched entry" : "Review order"}
     </button>}
-    {active && amounts && <PositionReviewDialog market={detail.market} mode={walletNetwork + " · test SOL"} busy={busy} close={dismiss}>
+    {review && <PositionReviewDialog market={detail.market} mode={walletNetwork + " · test SOL"} busy={busy} close={dismiss}>
       {localScenariosEnabled && !scenario && detail.market.venue === "Polymarket" && detail.market.outcome === "Yes" &&
-        !detail.marketClosed && active.terms.side === "up" &&
-        <ScenarioSuggestion id={active.terms.id} rules={active.terms.rulesVersion} contracts={active.terms.contracts}
-          currentEntry={seconds ? active.terms.entry / 10_000 : null} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
-      <OpenQuoteDetails quote={active} entryLimit={entryLimit}/>
+        !orderChanged && review.quote.terms.side === "up" &&
+        <ScenarioSuggestion id={review.quote.terms.id} rules={review.quote.terms.rulesVersion} contracts={review.quote.terms.contracts}
+          currentEntry={seconds ? review.quote.terms.entry / 10_000 : null} busy={busy} onDismiss={() => reviewAction.current?.focus()}/>}
+      <OpenQuoteDetails quote={review.quote} entryLimit={review.entryLimit}/>
       {detail.scenario && <TestScenarioThesis window={detail.scenario}/>}
       {localThesisExitsEnabled && <div className="position-thesis-form position-opening-thesis">
         <label className="position-thesis-opt-in">
@@ -143,16 +153,17 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
           <p className="fine">Odds checks your thesis against publisher reports. Your opening signature lets Odds close this position at a fresh venue mark if a cited report contradicts it. You can revoke while the position is open.</p>
         </>}
       </div>}
-      <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>
+      {orderChanged ? <p role="status" className="perp-blocked">The order or market terms changed. Close this review and review again.</p>
+        : <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>}
       {error && <p role="status" className="perp-blocked">{error}</p>}
       <div className="position-review-actions">
-        {seconds && matchesApproval && withinBudget ? <button ref={reviewAction} className="primary-button" type="button" onClick={open} disabled={busy || pending}>{busy ? "Signing…" : "Confirm open"}</button>
-          : <button ref={reviewAction} className="primary-button" type="button" onClick={() => prepare()} disabled={busy || (!canQuote && !entryWatch) || pending || (allowExit && !wantedThesis)}>
+        {orderChanged ? null : seconds > 0 && matchesApproval && withinBudget ? <button ref={reviewAction} className="primary-button" type="button" onClick={open} disabled={busy || pending}>{busy ? "Signing…" : "Confirm open"}</button>
+          : <button ref={reviewAction} className="primary-button" type="button" onClick={() => prepare()} disabled={busy || pending || (allowExit && !wantedThesis)}>
             {busy ? "Checking quote…" : matchesApproval ? "Refresh quote" : allowExit ? "Review with permission" : "Review order"}
           </button>}
       </div>
     </PositionReviewDialog>}
-    {error && !active && <p role="status" className="perp-blocked">{error}</p>}
+    {error && !review && <p role="status" className="perp-blocked">{error}</p>}
     {(restingOrders.length > 0 || (rests && orderError)) && <section className="market-positions" aria-label="Your resting orders">
       <h3>Your orders</h3>
       {orderError && <p className="fine" role="status">Couldn’t refresh your limit orders.</p>}

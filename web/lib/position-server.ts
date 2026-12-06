@@ -7,6 +7,7 @@ import { gtaScenario, isScenarioMarket, scenarioFallback, scenarioThesis } from 
 import { crossesLiquidation, openingTransaction, positionAddress, positionCollateral, traderCloseTransaction, validLeverage, PERP_POSITION, POSITION_SIZE, QUOTE_WINDOW, THESIS_EXIT_SIZE } from "./position-protocol";
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, PositionRequest, PositionTerms } from "./position-protocol";
 import { referenceMark, reviewDepth, satisfiesEntryLimit } from "./review";
+import { sizeForMargin } from "./trade-size";
 import { rpcOptions, walletNetwork } from "./wallet-chain";
 import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from "./server-wallet-chain";
 import { localPositionConfig, readPositionOracles, readPositionSigners } from "./local-position-config";
@@ -24,7 +25,7 @@ export class PositionQuoteError extends Error {}
 
 export function localPositionRequest(value: unknown): PositionQuoteRequest | null {
   if (!value || typeof value !== "object") return null;
-  const { venue, id, outcome, rulesVersion, trader, side, contracts, leverage, thesis, entryWatch, entryLimit } = value as Partial<PositionQuoteRequest>;
+  const { venue, id, outcome, rulesVersion, trader, side, contracts, leverage, thesis, entryWatch, entryLimit, marginBudgetLamports } = value as Partial<PositionQuoteRequest>;
   if ((venue !== "Kalshi" && venue !== "Polymarket") || typeof id !== "string" || id.length > 160 || !id ||
       typeof outcome !== "string" || !outcome || outcome.length > 180 || typeof rulesVersion !== "string" || !/^[a-f0-9]{64}$/.test(rulesVersion) ||
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
@@ -35,7 +36,9 @@ export function localPositionRequest(value: unknown): PositionQuoteRequest | nul
       !Number.isInteger(entryWatch.limit) || entryWatch.limit < 1 || entryWatch.limit >= 10_000)) return null;
   if (entryLimit !== undefined && (!Number.isInteger(entryLimit) || entryLimit < 1 || entryLimit >= 10_000)) return null;
   if (leverage !== undefined && (!validLeverage(leverage) || (isScenarioMarket({ venue, id }) && leverage !== 1))) return null;
-  return { venue, id, outcome, rulesVersion, trader, side, contracts, leverage, thesis: thesis?.trim(), entryWatch, entryLimit };
+  if (marginBudgetLamports !== undefined && (entryWatch || typeof marginBudgetLamports !== "string" ||
+      !/^[1-9]\d{0,19}$/.test(marginBudgetLamports) || BigInt(marginBudgetLamports) > 0xffff_ffff_ffff_ffffn)) return null;
+  return { venue, id, outcome, rulesVersion, trader, side, contracts, leverage, thesis: thesis?.trim(), entryWatch, entryLimit, marginBudgetLamports };
 }
 
 type CloseRequest = { vault: Address; genesis: string; terms: PositionTerms };
@@ -102,7 +105,7 @@ export async function registerLocalTriggers({ vault, genesis, terms }: CloseRequ
   finally { registry.close(); }
 }
 
-export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...request }: PositionQuoteRequest,
+export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, marginBudgetLamports, ...request }: PositionQuoteRequest,
   config: NonNullable<ReturnType<typeof localPositionConfig>>, copy?: CopyLimits): Promise<PositionQuote> {
   const { program, signers, settlementDb } = config;
   const scenario = isScenarioMarket(request);
@@ -137,6 +140,11 @@ export async function quoteLocalPosition({ thesis, entryWatch, entryLimit, ...re
   if (copy) {
     request.contracts = copySize(detail.book, request.side, wallTime, copy);
     if (!request.contracts) throw new PositionQuoteError("The live book can’t fill one contract within your budget and entry limit.");
+  }
+  if (marginBudgetLamports !== undefined) {
+    const affordable = sizeForMargin(detail.book, request.side, wallTime, BigInt(marginBudgetLamports), scenario, entryLimit, request.leverage);
+    if (!affordable) throw new PositionQuoteError("No fill fits your margin budget at the current price. Refresh the quote or adjust your budget.");
+    request.contracts = Math.min(request.contracts, affordable);
   }
   const depth = reviewDepth(detail.book, request.side, request.contracts, wallTime);
   if (!detail.book || depth.status !== "ready" || (scenario && (!detail.book.bids.length ||
