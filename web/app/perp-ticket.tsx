@@ -4,7 +4,7 @@ import type { TradeShare } from "../lib/community";
 
 import { ArrowDownRight, ArrowUpRight, ChevronDown, Radio, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
-import type { PositionDraft } from "../lib/position-intent";
+import type { AgentPositionDraft, PositionDraft } from "../lib/position-intent";
 import { localnetReviewLink } from "../lib/position-intent";
 import { isScenarioMarket } from "../lib/scenario";
 import type { EntryWatchReference } from "../lib/scenario";
@@ -42,7 +42,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   detail: MarketDetail;
   book: MarketDetail["book"];
   now: number;
-  draft?: PositionDraft;
+  draft?: AgentPositionDraft;
   initialSide?: PositionDraft["side"];
   initialContracts?: number | null;
   outcomeLabel?: string;
@@ -57,18 +57,22 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
   const sizeId = useId();
   const leverageId = useId();
   const [entryWatch, setEntryWatch] = useState<EntryWatchReference>();
+  const initialUnits = draft?.contracts ?? initialContracts;
   const [side, setSide] = useState(scenario ? "up" : draft ? draft.side : initialSide ?? "up");
-  const [size, setSize] = useState((draft?.contracts ?? initialContracts)?.toString() ?? "");
-  const [sizing, setSizing] = useState<"margin" | "units">((draft?.contracts ?? initialContracts) ? "units" : "margin");
+  const [size, setSize] = useState(initialUnits?.toString() ?? draft?.budget ?? "");
+  const [sizing, setSizing] = useState<"margin" | "units">(initialUnits ? "units" : "margin");
+  const [unitBudget, setUnitBudget] = useState(initialUnits ? draft?.budget : undefined);
   const [review, setReview] = useState<OrderEstimate | null>(null);
   const [venueOrder, setVenueOrder] = useState(false);
-  const [orderType, setOrderType] = useState<"Market" | "Limit">("Market");
-  const [preferredLeverage, setPreferredLeverage] = useState<PositionLeverage>(2);
-  const [limitPrice, setLimitPrice] = useLocal("odds.limit-price." + marketKey(detail.market), "");
+  const [orderType, setOrderType] = useState<"Market" | "Limit">(!scenario && draft?.entryLimit !== undefined ? "Limit" : "Market");
+  const [preferredLeverage, setPreferredLeverage] = useState<PositionLeverage>(draft?.leverage ?? 2);
+  const [savedLimitPrice, setSavedLimitPrice] = useLocal("odds.limit-price." + marketKey(detail.market), "");
+  const [draftLimitPrice, setDraftLimitPrice] = useState(draft?.entryLimit === undefined ? undefined : String(draft.entryLimit / 100));
+  const limitPrice = draftLimitPrice ?? savedLimitPrice;
   const limit = orderType === "Limit" ? limitUnits(limitPrice) : null;
   const rests = restingLimitsEnabled && !scenario && orderType === "Limit";
   const leverage = scenario ? 1 : rests || !funded ? 2 : preferredLeverage;
-  const budget = sizing === "margin" ? parseSol(size) : null;
+  const budget = parseSol(sizing === "margin" ? size : unitBudget ?? "");
   const contracts = sizing === "units" ? (/^\d{1,6}$/.test(size) ? Number(size) : 0)
     : budget && side ? rests ? limit === null ? 0 : sizeForRestingLimit(side, limit, budget)
       : now && book ? sizeForMargin(book, side, now, budget, scenario, limit ?? undefined, leverage) : 0 : 0;
@@ -81,6 +85,8 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     ? openingCollateral(entry, side, contracts, scenario, leverage) : null;
   const risk = terms && side && entry !== null ? positionProtection({ entry, side, contracts, leverage, id: detail.market.id, venue: detail.market.venue }) : null;
   const maxMargin = rests && side && limit !== null && validSize ? openingCollateral(limit, side, contracts).trader : null;
+  const quotedMargin = rests ? maxMargin : terms?.trader;
+  const overBudget = budget !== null && quotedMargin != null && quotedMargin > budget;
   const priceLoss = terms ? terms.trader - terms.closeFee + terms.protection : 0n;
   const adverse = side === "up" ? "0¢" : "100¢";
   const favorable = side === "up" ? "100¢" : "0¢";
@@ -134,13 +140,15 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     {orderType === "Limit" && <label className="perp-input trade-limit">
       <span>{side === "down" ? "Minimum entry price" : "Maximum entry price"}</span>
       <span className="perp-quantity"><input type="text" inputMode="decimal" maxLength={5}
-        autoComplete="off" placeholder="0" value={limitPrice} onChange={(event) => setLimitPrice(event.target.value)}/><span>¢</span></span>
+        autoComplete="off" placeholder="0" value={limitPrice} onChange={(event) => {
+          setDraftLimitPrice(undefined); setSavedLimitPrice(event.target.value);
+        }}/><span>¢</span></span>
     </label>}
     <div className="size-field">
       <div><label htmlFor={sizeId}>{sizing === "margin" ? "Margin budget" : "Size"}</label>
         <button type="button" className="text-button" onClick={() => {
-          if (sizing === "margin") { setSizing("units"); changeSize(validSize ? String(contracts) : ""); }
-          else { setSizing("margin"); changeSize(maxMargin !== null ? formatSol(maxMargin) : terms ? formatSol(terms.trader) : ""); }
+          if (sizing === "margin") { setSizing("units"); setUnitBudget(undefined); changeSize(validSize ? String(contracts) : ""); }
+          else { setSizing("margin"); changeSize(unitBudget ?? (quotedMargin == null ? "" : formatSol(quotedMargin))); }
         }}>{sizing === "margin" ? "Size by units" : "Size by amount"}</button>
       </div>
       <div className="perp-quantity">
@@ -154,6 +162,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
         key={amount} onClick={() => changeSize(amount)}>{amount}</button>)}
     </div>
 
+    {sizing === "units" && unitBudget && <p className="fine">Draft margin budget · {unitBudget} test SOL</p>}
     <p className="fine trade-currency-hint">Test SOL has no cash value.</p>
     <dl className="ticket perp-breakdown perp-entry">
       <div><dt>Estimated entry</dt><dd>{terms && entry !== null ? cents(entry / 10_000) : "—"}</dd></div>
@@ -162,6 +171,7 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
     {detail.marketClosed ? <p className="perp-blocked" role="status">This market is closed.</p>
       : !detail.rules ? <p className="perp-blocked" role="status">Venue settlement rules are unavailable.</p>
       : orderType === "Limit" && limit === null ? <p className="fine">Set the price you want to enter at or better.</p>
+      : overBudget ? <p className="perp-blocked" role="status">This size exceeds your margin budget at the quoted price.</p>
       : !rests && orderType === "Limit" && size && !metLimit && (sizing === "units" || budget !== null)
         ? <p className="perp-blocked" role="status">Waiting for live depth within your limit. Review and sign when it becomes available.</p>
       : size && !validSize ? <p className="perp-blocked" role="status">{sizing === "units" ? blocked.size
@@ -194,10 +204,10 @@ export function PerpTicket({ detail, book, now, draft, initialSide, initialContr
       <p className="fine">Venue prices are quoted in cents. Odds settles in test SOL. Move estimates exclude fees and protection.</p>
     </details>}
 
-    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={contracts} leverage={scenario || rests ? undefined : leverage} budget={budget} canQuote={Boolean(terms && detail.rulesVersion)} now={now} rests={rests}
+    {funded && signedIn ? <LocalPosition detail={detail} book={book} side={side} contracts={rests && overBudget ? 0 : contracts} leverage={scenario || rests ? undefined : leverage} budget={budget} canQuote={Boolean(terms && detail.rulesVersion && !overBudget)} now={now} rests={rests}
       entryLimit={limit ?? undefined} entryWatch={entryWatch} onPostTrade={onPostTrade} onWatchDraft={(amount, watch) => { setSizing("units"); setSize(String(amount)); setEntryWatch(watch); }}/>
       : !signedIn ? <button className="primary-button perp-review" type="button" onClick={requireAccount}>Sign in to trade</button>
-      : scenario ? <p className="fine">Funded scenario orders are unavailable in this preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms} onClick={() => {
+      : scenario ? <p className="fine">Funded scenario orders are unavailable in this preview.</p> : <button className="primary-button perp-review" type="button" disabled={!terms || overBudget} onClick={() => {
         if (side && entry !== null && terms) setReview({ side, contracts, entry });
       }}>Review order</button>}
     {review && !scenario && <EstimateReview market={detail.market} review={review} close={() => setReview(null)}/>}

@@ -25,7 +25,6 @@ import { AgentOrderReview } from "./agent-order-review";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
-import { isScenarioMarket } from "../lib/scenario";
 import { AgentThreadReply, Avatar, Composer, PostRow, PublisherProfile, ReplyComposer, SocialHeader } from "./community";
 import { SocialInbox, TraderActivity } from "./trader-social";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -72,7 +71,9 @@ const noMarkets: Market[] = [];
 const noSavedPosts: string[] = [];
 type View = typeof nav[number]["name"];
 type TradeSide = NonNullable<PositionDraft["side"]>;
-type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean; publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity };
+type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean;
+  agentDraft?: { draft: AgentPositionDraft; profile: string; revision: string };
+  publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity };
 type SocialFeed = { posts: Post[]; viewer: string | null; asOf?: number };
 type UpdatedInteraction = { viewer: string; received: number; value: SocialInteraction };
 
@@ -429,9 +430,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     window.scrollTo(0, 0);
   }
 
-  function open(selection: Selection, side?: TradeSide, contracts?: number | null, trade = false) {
+  function open(selection: Selection, side?: TradeSide, contracts?: number | null, trade = false, agentDraft?: Location["agentDraft"]) {
     if (!market) origin.current = { location, scroll: window.scrollY };
-    navigate({ view, publisher, side, contracts, trade, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
+    navigate({ view, publisher, side, contracts, trade, agentDraft, market: { venue: selection.venue, id: selection.id } }, Boolean(market));
   }
   function reviewPosition(draft: PositionDraft) {
     if (!requireAccount()) return;
@@ -439,12 +440,17 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     open(draft.market, draft.side ?? undefined, draft.contracts, true);
   }
   function reviewAgentOrder(draft: AgentPositionDraft) {
-    if (draft.ticketOnly || isScenarioMarket(draft.market)) {
-      reviewPosition(draft);
-    } else if (account.profile && draft.side && (draft.contracts || draft.budget)) {
+    if (account.profile && draft.side && (draft.contracts || draft.budget)) {
       agentDialog.current?.close();
       setAgentOrder({ draft, profile: account.profile.id });
     }
+  }
+
+  function openAgentTicket(draft: AgentPositionDraft) {
+    if (!account.profile) return;
+    setShowTradeChat(false);
+    open(draft.market, undefined, undefined, true,
+      { draft, profile: account.profile.id, revision: crypto.randomUUID() });
   }
   function goBack() {
     const restore = origin.current;
@@ -716,6 +722,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
 
   const gatedView = !account.profile && !discussion &&
     (view === "Accounts" || view === "Portfolio" || view === "Agent" || view === "Bookmarks" || view === "Notifications" || view === "Profile" && !user && !publisher);
+  const ticketDraft = location.agentDraft?.profile === account.profile?.id ? location.agentDraft : undefined;
   const repairWallet = account.privyWalletPending && privyAppId ? async () => {
     const { preparePrivyWallet } = await import("./privy-wallet");
     const session = await preparePrivyWallet(privyAppId);
@@ -754,7 +761,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     </aside>
 
     {market ? <MarketWorkspace key={market.venue + ":" + (selectedEvent?.options[0]?.market.eventId ?? market.id)} selection={market}
-      initialSide={location.side} initialContracts={location.contracts} startTrading={location.trade} goBack={goBack} onCompose={compose}
+      initialSide={location.side} initialContracts={location.contracts} agentDraft={ticketDraft} startTrading={location.trade} goBack={goBack} onCompose={compose}
       event={selectedEvent || undefined} onSelect={(item, side) => open(item, side ?? undefined)} onPostTrade={postTrade}
       openStory={openStory} onAsk={askMarket} requireAccount={requireAccount} signedIn={Boolean(account.profile)}
       backLabel={view === "Markets" ? "Back to markets" : view === "Portfolio" ? "Back to portfolio" : undefined}
@@ -805,7 +812,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} openAccounts={() => changeView("Accounts")} back={() => changeView("Profile")} onOpen={open} onPostTrade={postTrade}
         href={(selection) => pagePath({ view, market: selection })} ask={askMarket}>
         {themeButton}
-      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
+      </Portfolio> : showingChat ? <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder}
+        openTradeTicket={openAgentTicket} reviewCopy={setCopyDraft}/> : showingCatalog ? <>
         {directory.error && <p className="notice" role="status">{directory.error} <button className="text-button" onClick={directory.retry}>Retry</button></p>}
         <MarketCatalog markets={[...catalogMarkets.values()]} cards={catalogCards} watching={watching} signals={currentSignals}
           trending={new Set(trending.map(marketEventKey))}
@@ -934,7 +942,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       request={composer} author={account.profile?.handle} markets={allMarkets} close={() => compose(null)} submit={publish} reviewPosition={reviewPosition} reviewCopy={setCopyDraft}/>}
     {account.profile && showTradeChat && <dialog ref={agentDialog} className="trade-agent-dialog" aria-label="Ask Odds privately" onClose={() => setShowTradeChat(false)}>
       <div className="trade-agent-chat">
-        <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder} compact
+        <AgentChat chat={privateChat} markets={allMarkets} reviewPosition={reviewAgentOrder} openTradeTicket={openAgentTicket} compact
           dismiss={() => agentDialog.current?.close()} reviewCopy={(draft) => { agentDialog.current?.close(); setCopyDraft(draft); }}/>
       </div>
     </dialog>}

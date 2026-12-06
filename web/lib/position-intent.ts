@@ -3,7 +3,7 @@ import type { MarketRef } from "./community.ts";
 import type { PositionLeverage } from "./position-protocol.ts";
 
 export type PositionDraft = { market: MarketRef; side: "up" | "down" | null; contracts: number | null };
-export type AgentPositionDraft = PositionDraft & { budget?: string; leverage?: PositionLeverage; ticketOnly?: true };
+export type AgentPositionDraft = PositionDraft & { budget?: string; leverage?: PositionLeverage; entryLimit?: number; ticketOnly?: true };
 export type PositionIntent = Omit<PositionDraft, "market"> & { kind: "review" } | { kind: "copy" };
 
 export function previewContracts(value: string | null) {

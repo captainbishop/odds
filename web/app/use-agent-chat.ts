@@ -182,7 +182,7 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
         const budget = tradeIntent.budget ?? (tradeIntent.contracts === null ? ticket?.marginBudget : undefined);
         update({ reply: market ? { kind: "draft", value: { market, side: tradeIntent.side ?? ticket?.side ?? null,
           contracts: tradeIntent.contracts ?? (budget ? null : ticket?.contracts ?? null), budget,
-          leverage: tradeIntent.leverage ?? ticket?.leverage,
+          leverage: tradeIntent.leverage ?? ticket?.leverage, entryLimit: ticket?.entryLimit,
           ticketOnly: tradeIntent.ticketOnly ?? (ticket?.entryLimit !== undefined ? true : undefined) } }
           : { kind: "message", value: "Choose the exact market you want to trade, then ask me to prepare the order again." } });
       } else {

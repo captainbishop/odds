@@ -6,7 +6,7 @@ import type { KeyboardEvent, PointerEvent } from "react";
 import { marketRef } from "../lib/community";
 import type { MarketRef, TradeShare } from "../lib/community";
 import type { PositionLeverage } from "../lib/position-protocol";
-import type { PositionDraft } from "../lib/position-intent";
+import type { AgentPositionDraft, PositionDraft } from "../lib/position-intent";
 import { findVolumeRush, reviewDepth } from "../lib/review";
 import type { Market, MarketDetail, Point, Story, Venue } from "../lib/types";
 import type { ComposeRequest } from "./community";
@@ -100,9 +100,10 @@ function DepthLadder({ book, now }: { book: MarketDetail["book"]; now: number })
   </>;
 }
 
-export function MarketWorkspace({ selection, initialSide, initialContracts, startTrading, goBack, backLabel = "Back to timeline",
+export function MarketWorkspace({ selection, initialSide, initialContracts, agentDraft, startTrading, goBack, backLabel = "Back to timeline",
   onCompose, watching, onWatch, event, onSelect, onPostTrade, openStory, onAsk, requireAccount, signedIn }: {
   selection: Selection; initialSide?: PositionDraft["side"]; initialContracts?: number | null;
+  agentDraft?: { draft: AgentPositionDraft; revision: string };
   startTrading?: boolean;
   goBack: () => void; backLabel?: string; onCompose: (request: ComposeRequest) => void;
   watching: boolean; onWatch: (market: Market) => void;
@@ -119,6 +120,8 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
   const detail = result.value;
   const hasDetail = Boolean(detail);
   const market = detail?.market;
+  const draft = agentDraft && market && agentDraft.draft.market.venue === market.venue && agentDraft.draft.market.id === market.id &&
+    agentDraft.draft.market.outcome === market.outcome ? agentDraft.draft : undefined;
   const outcomes = event && event.options.length > 1 ? event.options : null;
   const chartSelection = outcomes?.find(({ market: option }) => option.id === selection.id);
   const chartMarket = market ?? chartSelection?.market;
@@ -187,8 +190,8 @@ export function MarketWorkspace({ selection, initialSide, initialContracts, star
         </div>
         {detail && market && <aside ref={ticket} className="trade-rail" id="trade-ticket" aria-label="Order ticket" tabIndex={-1}>
           {detail.scenario && <ScenarioPayoff window={detail.scenario}/>}
-          <PerpTicket key={[selection.id, initialSide, initialContracts].join(":")}
-            detail={detail} book={book} now={now} outcomeLabel={selectedOutcome} initialSide={initialSide} initialContracts={initialContracts}
+          <PerpTicket key={[selection.id, initialSide, initialContracts, draft && agentDraft?.revision].join(":")}
+            detail={detail} book={book} now={now} outcomeLabel={selectedOutcome} draft={draft} initialSide={initialSide} initialContracts={initialContracts}
             requireAccount={requireAccount} signedIn={signedIn}
             refreshBook={() => retry((value) => value + 1)} onPostTrade={onPostTrade}
             ask={(side, contracts, marginBudget, entryLimit, leverage) => onAsk(marketRef(market), side, contracts, marginBudget, entryLimit, leverage)}/>

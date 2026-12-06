@@ -4,6 +4,7 @@ import { ArrowUp, History, LockKeyhole, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { marketRef } from "../lib/community";
 import type { AgentPositionDraft } from "../lib/position-intent";
+import { localThesisExitsEnabled } from "../lib/position-chain";
 import { isScenarioMarket } from "../lib/scenario";
 import type { CopyDraft } from "../lib/copy-fill";
 import type { Market } from "../lib/types";
@@ -19,8 +20,9 @@ import "./trade-agent.css";
 
 const suggestions = ["Find a window trade", "What’s happening in prediction markets?", "Any unusual flow?", "Show trades from ranked wallets", "What does funded protection cover?"];
 
-export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact = false, dismiss }: {
-  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: AgentPositionDraft) => void; reviewCopy: (draft: CopyDraft) => void;
+export function AgentChat({ chat, markets, reviewPosition, openTradeTicket, reviewCopy, compact = false, dismiss }: {
+  chat: ReturnType<typeof useAgentChat>; markets: Market[]; reviewPosition: (draft: AgentPositionDraft) => void;
+  openTradeTicket: (draft: AgentPositionDraft) => void; reviewCopy: (draft: CopyDraft) => void;
   compact?: boolean; dismiss?: () => void;
 }) {
   const [input, setInput] = useState("");
@@ -114,13 +116,15 @@ export function AgentChat({ chat, markets, reviewPosition, reviewCopy, compact =
                   const draft = turn.reply.value;
                   if (draft.ticketOnly || isScenarioMarket(draft.market)) return <>
                     <p>Set the requested order controls in the trade ticket.</p>
-                    <button type="button" className="text-button" onClick={() => reviewPosition(draft)}>Open trade ticket</button>
+                    <button type="button" className="text-button" onClick={() => openTradeTicket(draft)}>Open trade ticket</button>
                   </>;
                   if (!draft.side || (!draft.contracts && !draft.budget)) return <p>Tell me the direction and the size in units or your margin budget in test SOL.</p>;
                   return <>
                     <p>{draft.side === "up" ? "Long" : "Short"} · {draft.market.outcome} · {draft.contracts ?
                       draft.contracts.toLocaleString("en") + " units" : draft.budget + " test SOL margin"} · {draft.leverage ?? 2}×</p>
                     <button type="button" className="primary-button" onClick={() => reviewPosition(draft)}>Review order</button>
+                    {localThesisExitsEnabled && <button type="button" className="text-button"
+                      onClick={() => openTradeTicket(draft)}>Open ticket for thesis protection</button>}
                   </>;
                 })()
                 : turn.reply?.kind === "copy" ? <>
