@@ -210,12 +210,20 @@ test("named Fed orders match the venue series while keeping the requested meetin
   assert.deepEqual(discoveryCloseWindow(query, new Date("2026-12-07T00:00:00Z")), {
     min_close_ts: "1796083200", max_close_ts: "1798761599",
   });
+  assert.equal(discoveryCloseWindow("December films with January award announcements"), null);
   assert.deepEqual(rankMarkets(["Next Fed rate hike", "Fed meeting", "Federal Reserve Balance Sheet"], query, "", title => title, true)
     .map(({ item }) => item), ["Fed meeting"]);
   const december = "Will the Federal Reserve Hike rates by 0bps at their December 2026 meeting?";
   const january = december.replace("December", "January");
   assert.deepEqual(rankMarkets([january, "Will no one dissent the December Fed decision?", december], query, "", title => title)
     .map(({ item }) => item), [december]);
+});
+
+test("trade search prefers a team winning the finals over advancing to a different round", async () => {
+  const { rankMarkets } = await import("../web/lib/market-discovery.ts");
+  const advanced = "Will Orlando Magic advance to the Eastern Conference Finals in the 2027 NBA Playoffs?";
+  const direct = "Will Orlando Magic win the 2027 NBA Finals?";
+  assert.equal(rankMarkets([advanced, direct], "Orlando Magic winning the NBA Finals in 2027", "", title => title)[0].item, direct);
 });
 
 test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded", async (t) => {

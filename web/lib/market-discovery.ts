@@ -19,6 +19,8 @@ const months = "january february march april may june july august september octo
 const mentionsMonth = (term: string, query: string) => months.includes(term) && (term !== "may" || /\bMay\b/.test(query));
 
 export function discoveryCloseWindow(query: string, now = new Date()) {
+  const meeting = discoveryWords(query);
+  if (!["federal", "reserve", "decision"].every(term => meeting.includes(term))) return null;
   const words = [...new Set(marketWords(query))];
   const requested = words.filter(term => mentionsMonth(term, query));
   const years = words.filter(term => /^20\d\d$/.test(term));
@@ -62,7 +64,8 @@ export type MarketMatch = Pick<Market, "venue" | "id" | "title" | "outcome" | "u
 export type DiscoveryResult = { query: string; matches: MarketMatch[]; checked: Venue[]; unavailable: Venue[]; related: boolean };
 
 function discoveryWords(text: string) {
-  const words = marketWords(text.replace(/\bfed\b(?=\s+(?:interest|rate|decisions?|meetings?))/gi, "Federal Reserve"));
+  const words = marketWords(text.replace(/\bfed\b(?=\s+(?:interest|rate|decisions?|meetings?))/gi, "Federal Reserve"))
+    .map(word => /^(?:wins|winning)$/.test(word) ? "win" : word);
   return words.includes("federal") && words.includes("reserve")
     ? words.map(word => word === "rates" ? "rate" : /^(?:meeting|meetings|decisions)$/.test(word) ? "decision" : word)
     : words;
