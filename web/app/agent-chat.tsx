@@ -112,14 +112,32 @@ export function AgentChat({ chat, markets, reviewPosition, openTradeTicket, revi
                   <p>{turn.reply.value.title}</p>
                   <a className="primary-button" href={"/?view=markets&venue=Polymarket&market=" + encodeURIComponent(turn.reply.value.id)}>Review window</a>
                 </> : <p>Attach a deadline market to check for a current window trade.</p>
+                : turn.reply?.kind === "choose-draft-market" ? <>
+                  <p>{turn.reply.message}</p>
+                  {turn.reply.markets.length > 0 ? <ul className="agent-market-results">
+                    {turn.reply.markets.map((next) => <li key={marketKey(next)}>
+                      <strong>{next.title}</strong>
+                      <small className="fine">{next.venue} · {next.outcome}</small>
+                      {next.rule && <small className="agent-market-rule">{next.rule}</small>}
+                      <button type="button" className="text-button" aria-label={"Use " + next.title + " on " + next.venue + " for this order"}
+                        onClick={() => active && !busy && chat.chooseDraftMarket(active.id, turn.id, next)}>Use this contract</button>
+                    </li>)}
+                  </ul> : <MarketPicker label="Market for this order" markets={choices}
+                    onChange={(next) => active && !busy && next && chat.chooseDraftMarket(active.id, turn.id, next)}/>}
+                </>
                 : turn.reply?.kind === "draft" ? (() => {
                   const draft = turn.reply.value;
+                  const missingTerms = !draft.side || (!draft.contracts && !draft.budget);
                   if (draft.ticketOnly || isScenarioMarket(draft.market)) return <>
                     <p>Set the requested order controls in the trade ticket.</p>
                     <button type="button" className="text-button" onClick={() => openTradeTicket(draft)}>Open trade ticket</button>
                   </>;
-                  if (!draft.side || (!draft.contracts && !draft.budget)) return <p>Tell me the direction and the size in units or your margin budget in test SOL.</p>;
+                  if (missingTerms) return <>
+                    <p>Set the direction and size in the trade ticket.</p>
+                    <button type="button" className="text-button" onClick={() => openTradeTicket(draft)}>Open trade ticket</button>
+                  </>;
                   return <>
+                    <strong>{draft.market.title}</strong>
                     <p>{draft.side === "up" ? "Long" : "Short"} · {draft.market.outcome} · {draft.contracts ?
                       draft.contracts.toLocaleString("en") + " units" : draft.budget + " test SOL margin"} · {draft.leverage ?? 2}×</p>
                     <button type="button" className="primary-button" onClick={() => reviewPosition(draft)}>Review order</button>

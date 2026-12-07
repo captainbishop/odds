@@ -40,7 +40,7 @@ const settlementFacts = protectionFacts.map(({ text }) => ({ text, evidence: set
 
 export async function POST(request: Request) {
   const deadline = Date.now() + agentRequestTimeout;
-  let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown };
+  let input: { prompt?: unknown; mode?: unknown; market?: { venue?: unknown; id?: unknown; title?: unknown };
     story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown; seenBriefEvents?: unknown;
     community?: unknown; exchange?: unknown; sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     const error = privateChat ? "Enter a message of up to 500 characters." : "Tag @Odds in a post of up to 500 characters.";
     return Response.json({ error }, { status: 400 });
   }
-  const { id, venue } = input?.market ?? {};
+  const { id, venue, title: marketTitle } = input?.market ?? {};
   const exchange = privateChat && (exchangeMarketLink(prompt) ||
     (typeof input?.exchange === "string" && isAddress(input.exchange) ? input.exchange : undefined));
   const community = privateChat && !exchange && (communityMarketLink(prompt) ||
@@ -91,6 +91,7 @@ export async function POST(request: Request) {
   const postLink = postContext && { label: "Original Odds post", url: "/?view=home&post=" + encodeURIComponent(postContext.id) };
   const route = await interpretAgentRequest(prompt, {
     attachedMarket: hasMarket, attachedOrder: Boolean(trade), attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
+    marketTitle: hasMarket && typeof marketTitle === "string" ? marketTitle.slice(0, 300) : undefined,
     sharedFill: input?.sharedFill === true, attachedCommunity: Boolean(community), attachedExchange: Boolean(exchange), headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
@@ -162,10 +163,19 @@ export async function POST(request: Request) {
       "A designated, separate resolver can report Yes, No, or Void over seven days after close. If unresolved after seven days, both stakes can be refunded.",
     ]);
   }
-  if (tradeIntent) return Response.json({
-    title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
-    points: [], evidence: [], tradeIntent, routingEngine,
-  }, { headers });
+  if (tradeIntent) {
+    const query = privateChat && tradeIntent.kind === "draft" ? tradeIntent.marketQuery : undefined;
+    const lookup = query && marketWords(query).length > 0 ? await discoverMarkets(query, attachedHeadline ?? "") : null;
+    const answer = lookup ? lookup.matches.length ? "Choose the contract for this order. I’ll keep the terms you gave me."
+      : lookup.checked.length ? "I couldn’t find an open contract for “" + query + "”. Choose a market or give me a more specific name."
+        : "I couldn’t check the venues right now. Choose a market or try the search again."
+      : privateChat && tradeIntent.kind === "draft" && (!hasMarket || query) ? "Which market is this for? Name the contract or choose one below." : undefined;
+    return Response.json({
+      title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
+      points: [], evidence: [], tradeIntent, routingEngine,
+      ...(answer && { answer }), ...(lookup && { markets: lookup.matches }),
+    } satisfies AgentReply, { headers });
+  }
   if (privateChat && (route.kind === "portfolio" || route.kind === "scenario")) return Response.json({
     title: route.kind === "portfolio" ? "Check my positions" : "Check a window trade",
     points: [], evidence: [], clientAction: route.kind, routingEngine,

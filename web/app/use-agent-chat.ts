@@ -2,13 +2,15 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Address } from "@solana/kit";
+import { marketRef } from "../lib/community";
 import type { MarketRef } from "../lib/community";
 import { isScenarioMarket } from "../lib/scenario";
 import type { AgentReply } from "../lib/odds-agent";
 import type { TradeContext } from "../lib/odds-agent";
+import type { MarketMatch } from "../lib/market-discovery";
 import type { AgentPositionDraft } from "../lib/position-intent";
 import type { Story } from "../lib/types";
-import { marketEventKey } from "../lib/types";
+import { marketEventKey, marketKey } from "../lib/types";
 import { compareHeadlineToPortfolio } from "../lib/portfolio-agent";
 import { parseCopyToken } from "../lib/copy-fill";
 import type { CopyDraft } from "../lib/copy-fill";
@@ -18,6 +20,7 @@ import { exchangeMarketLink } from "../lib/exchange-market";
 
 type ChatContext = { market?: MarketRef; story?: Pick<Story, "url" | "title" | "source">; trade?: TradeContext; community?: Address; exchange?: Address };
 type ChatReply = { kind: "answer"; value: AgentReply } | { kind: "draft"; value: AgentPositionDraft } | { kind: "message"; value: string } |
+  { kind: "choose-draft-market"; terms: Omit<AgentPositionDraft, "market">; markets: MarketMatch[]; message: string } |
   { kind: "scenario"; value?: { id: string; title: string } } | { kind: "copy"; value: CopyDraft; interpreted?: true };
 type ChatTurn = { id: string; text: string; context: ChatContext; reply?: ChatReply; error?: string };
 type Conversation = { id: string; context: ChatContext; turns: ChatTurn[] };
@@ -97,7 +100,23 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
       if (market) start({ market });
       return;
     }
-    setHistory((items) => items.map((item) => item.id === active.id ? { ...item, context: { ...item.context, market, community: undefined, exchange: undefined } } : item));
+    setHistory((items) => items.map((item) => {
+      if (item.id !== active.id) return item;
+      const trade = item.context.market && market && marketKey(item.context.market) === marketKey(market) ? item.context.trade : undefined;
+      return { ...item, context: { ...item.context, market, trade, community: undefined, exchange: undefined } };
+    }));
+  }
+
+  function chooseDraftMarket(chatId: string, turnId: string, selected: MarketRef) {
+    const market = marketRef(selected);
+    setHistory(items => items.map(item => {
+      if (item.id !== chatId) return item;
+      const pending = item.turns.find(turn => turn.id === turnId)?.reply;
+      if (pending?.kind !== "choose-draft-market" || (pending.markets.length > 0 && !pending.markets.some(match => marketKey(match) === marketKey(market)))) return item;
+      const draft = { ...pending.terms, market };
+      return { ...item, context: { ...item.context, market, trade: undefined, community: undefined, exchange: undefined },
+        turns: item.turns.map(turn => turn.id === turnId ? { ...turn, reply: { kind: "draft", value: draft } } : turn) };
+    }));
   }
 
   async function reply(chatId: string, turn: ChatTurn) {
@@ -177,14 +196,17 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
       if (tradeIntent?.kind === "copy") {
         update({ reply: { kind: "copy", value: { token, budget: tradeIntent.budget, drift: tradeIntent.drift }, interpreted: true } });
       } else if (tradeIntent?.kind === "draft") {
-        const market = turn.context.market;
+        const market = tradeIntent.marketQuery ? undefined : turn.context.market;
         const ticket = tradeIntent.useAttachedOrder ? turn.context.trade : undefined;
         const budget = tradeIntent.budget ?? (tradeIntent.contracts === null ? ticket?.marginBudget : undefined);
-        update({ reply: market ? { kind: "draft", value: { market, side: tradeIntent.side ?? ticket?.side ?? null,
+        const terms = { side: tradeIntent.side ?? ticket?.side ?? null,
           contracts: tradeIntent.contracts ?? (budget ? null : ticket?.contracts ?? null), budget,
           leverage: tradeIntent.leverage ?? ticket?.leverage, entryLimit: ticket?.entryLimit,
-          ticketOnly: tradeIntent.ticketOnly ?? (ticket?.entryLimit !== undefined ? true : undefined) } }
-          : { kind: "message", value: "Choose the exact market you want to trade, then ask me to prepare the order again." } });
+          ticketOnly: tradeIntent.ticketOnly ?? (ticket?.entryLimit !== undefined ? true as const : undefined) };
+        update({ reply: market ? { kind: "draft", value: { ...terms, market } } : {
+          kind: "choose-draft-market", terms, markets: payload.markets ?? [],
+          message: payload.answer ?? "Which market is this for? Name the contract or choose one below.",
+        } });
       } else {
         update({ reply: { kind: "answer", value: payload as AgentReply }, error: undefined });
       }
@@ -219,5 +241,5 @@ export function useAgentChat(polyWallet: string, profileId?: string, attachedCom
     return true;
   }
 
-  return { active, history, pending, start, open: setActiveId, send, setMarket, reply };
+  return { active, history, pending, start, open: setActiveId, send, setMarket, chooseDraftMarket, reply };
 }

@@ -156,6 +156,54 @@ test("the Agent accepts only the requested market order size or budget and lever
   assert.deepEqual((await sized.json()).tradeIntent, { kind: "draft", provider: "groq", side: "down", contracts: 25, leverage: 3 });
 });
 
+test("a named order request returns live contract choices with the original order terms", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  const prompt = "Put me down for 25 units long at 3x on the California flood aid vote.";
+  const query = "California flood aid vote";
+  const base = { title: "California flood aid vote", status: "active", volume_24h_fp: "100000", last_price_dollars: "0.48",
+    rules_primary: "Resolves Yes if the official tally records passage.", close_time: new Date(Date.now() + 86_400_000).toISOString() };
+  const requested = [];
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === "api.groq.com") {
+      const { messages } = JSON.parse(options.body);
+      const context = JSON.parse(messages[1].content);
+      requested.push(context.prompt);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        kind: "draft", side: "up", contracts: 25, leverage: 3, marketQuery: query,
+      }) } }] });
+    }
+    if (url.hostname === "api.elections.kalshi.com" && url.pathname.endsWith("/series")) {
+      return Response.json({ series: [{ ticker: "KXFLOODAID", title: query, category: "Politics" }] });
+    }
+    if (url.hostname === "api.elections.kalshi.com" && url.pathname.endsWith("/markets")) {
+      assert.equal(url.searchParams.get("status"), "open");
+      return Response.json({ markets: [
+        { ...base, ticker: "KXFLOODAID-27-SENATE", event_ticker: "KXFLOODAID-27", title: base.title + " in the Senate" },
+        { ...base, ticker: "KXFLOODAID-27-HOUSE", event_ticker: "KXFLOODAID-27", title: base.title + " in the House" },
+        { ...base, ticker: "KXFLOODAID-26-CLOSED", event_ticker: "KXFLOODAID-26", status: "closed" },
+      ] });
+    }
+    if (url.hostname === "gamma-api.polymarket.com" && url.pathname.endsWith("/public-search")) {
+      assert.equal(url.searchParams.get("q"), query);
+      return Response.json({ events: [] });
+    }
+    throw new Error("Unexpected upstream request");
+  });
+
+  const response = await ask({ mode: "private", prompt, market: { venue: "Kalshi", id: "KXSTALE" } });
+  assert.equal(response.status, 200);
+  const reply = await response.json();
+  assert.deepEqual(requested, [prompt]);
+  assert.deepEqual(reply.tradeIntent, { kind: "draft", provider: "groq", side: "up", contracts: 25, leverage: 3, marketQuery: query });
+  assert.deepEqual(reply.markets?.map(({ venue, id }) => [venue, id]), [
+    ["Kalshi", "KXFLOODAID-27-SENATE"], ["Kalshi", "KXFLOODAID-27-HOUSE"],
+  ]);
+  assert.match(reply.answer, /choose the contract/i);
+});
+
 test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded", async (t) => {
   for (const [key, value] of Object.entries({ GROQ_API_KEY: "test-groq-key", GEMINI_API_KEY: "test-gemini-key" })) {
     const previous = process.env[key];
