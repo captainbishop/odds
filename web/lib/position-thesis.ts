@@ -9,7 +9,7 @@ export type ThesisAlert = {
   rule: string;
   reason: string;
 };
-export type ThesisState = "awaiting-open" | "waiting" | "watching" | "unavailable" | "ended";
+export type ThesisState = "awaiting-open" | "waiting" | "watching" | "no-reports" | "unavailable" | "ended";
 export type ThesisWatch = {
   thesis: string;
   revision: string;

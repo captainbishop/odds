@@ -26,7 +26,8 @@ function watchStatus(watch: ThesisWatch, failed: boolean) {
   if (failed || watch.state === "unavailable") return "Reporting check unavailable";
   if (watch.state === "ended") return "Watch ended";
   if (watch.state === "waiting" || watch.state === "awaiting-open") return "Waiting for the first check";
-  return watch.alert ? "Report challenges your thesis" : "No conflicting report found";
+  if (watch.state === "no-reports") return "No new related report in monitored sources";
+  return watch.alert ? "Report meets your thesis exit criteria" : "No qualifying change in the reports checked";
 }
 
 export function PositionThesisControl({ position, enabled, onChange, children }: {
@@ -102,7 +103,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
   if (!enabled) return children(null, false);
   const delegated = position.thesisExit?.state === "armed";
   const scenario = position.terms.id === gtaScenario.id;
-  const alert = watch?.alert;
+  const alert = watch?.state === "watching" && !pollFailed ? watch.alert : null;
   return <>
     {delegated && <div className="position-thesis-permission">
       <span>Odds can close if your thesis changes</span>
@@ -115,7 +116,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
       <div className="position-thesis-head"><Radio size={16} aria-hidden="true"/><strong>{watchStatus(watch, pollFailed)}</strong>
         {watch.checkedAt && <time dateTime={new Date(watch.checkedAt).toISOString()} title="Last checked">{clock(watch.checkedAt)}</time>}
       </div>
-      <p className="fine">Your thesis</p>
+      <p className="fine">Your thesis or exit condition</p>
       <p>{watch.thesis}</p>
       {alert && <>
         <p><strong>Odds’ read</strong> {alert.reason}</p>
@@ -134,9 +135,10 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
       <form className="position-thesis-form" onSubmit={event => { event.preventDefault(); void update("save"); }}>
         {scenario ? <p>{scenarioThesis}</p> : <label>What needs to stay true for this trade?
           <textarea rows={3} maxLength={thesisLimit} disabled={busy} required value={draft.text}
+            placeholder="Rates stay unchanged. Exit if the Fed announces a cut."
             onChange={event => setDraft({ ...draft, text: event.target.value })}/>
         </label>}
-        <p className="fine">Odds sends your thesis and relevant public reporting to its analysis model. You can review an exit from any alert.</p>
+        <p className="fine">Odds checks new reports from monitored publishers for changes to your thesis. You can review an exit from any alert.</p>
         {error && <p className="fine" role="alert">{error}</p>}
         <div className="position-review-actions">
           {draft.revision && <button type="button" className="text-button" disabled={busy} onClick={() => void update("stop")}>Stop watching</button>}

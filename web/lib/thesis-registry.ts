@@ -95,7 +95,7 @@ export function thesisRegistry(path: string) {
         alert = CASE WHEN ? THEN ? ELSE alert END,
         evidenceAt = CASE WHEN ? THEN ? ELSE evidenceAt END
         WHERE id = ? AND revision = ? AND (checkedAt IS NULL OR checkedAt <= ?)`).run(
-        checkedAt, state, fingerprint, Number(scan?.state === "watching"), scan?.alert ? JSON.stringify(scan.alert) : null,
+        checkedAt, state, fingerprint, Number(scan?.state === "watching" || scan?.state === "no-reports"), scan?.alert ? JSON.stringify(scan.alert) : null,
         Number(scan !== null), scan?.state === "watching" && scan.alert ? checkedAt : null,
         watch.id, watch.revision, watch.checkedAt ?? 0,
       );

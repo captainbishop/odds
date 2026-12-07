@@ -4,6 +4,8 @@ import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { assessPositionThesis } from "../web/lib/position-thesis-agent.ts";
+import { reviewThesisIntent } from "../web/lib/position-thesis-intent.ts";
 import { canReplaySettlement, selectClosingMark, selectPerpExit } from "../web/lib/position-settlement.ts";
 import { thesisEvidenceDigest, thesisExitCommitment, thesisTokenId } from "../web/lib/position-thesis.ts";
 import { thesisRegistry } from "../web/lib/thesis-registry.ts";
@@ -185,4 +187,60 @@ test("a thesis exit uses only new reporting for the approved position and thesis
     await unlink(path);
     await rmdir(directory);
   }
+});
+
+test("the thesis worker distinguishes no relevant coverage from a checked exit condition", async (t) => {
+  const previous = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
+  t.after(() => {
+    if (previous === undefined) delete process.env.ODDS_QWEN_URL;
+    else process.env.ODDS_QWEN_URL = previous;
+  });
+  const startedAt = Date.now() - 30_000;
+  const watch = { thesis: "Exit if Bitcoin Core confirms post-quantum protection for BTC.", startedAt, fingerprint: null };
+  const rule = "The target upgrade must be in use on the production network by year end.";
+  const context = { market: { title: "Will the target upgrade ship before year end?", outcome: "Yes" }, rules: rule };
+  const story = { source: "Publisher", title: "Bitcoin Core confirms protocol-wide quantum protection is active",
+    url: "https://example.com/bitcoin-core", publishedAt: new Date(startedAt + 1_000).toISOString() };
+  const earlier = { ...story, url: "https://example.com/earlier", publishedAt: new Date(startedAt - 1_000).toISOString() };
+  const unrelated = { ...story, title: "Gold climbs on central bank demand", url: "https://example.com/gold" };
+  const model = t.mock.method(globalThis, "fetch", async (_url, request) => {
+    const [system, input] = JSON.parse(request.body).messages;
+    assert.match(system.content, /explicit exit condition/i);
+    assert.deepEqual(JSON.parse(input.content).reports.map(item => item.title), [story.title]);
+    return Response.json({ choices: [{ message: { content: JSON.stringify([0, story.title, rule, "The stated exit condition was met on the production network."]) } }] });
+  });
+  const result = await assessPositionThesis(watch, context, [{ state: "current", items: [earlier, unrelated] }]);
+  assert.equal(result.state, "no-reports");
+  assert.equal(result.alert, null);
+  assert.equal(model.mock.callCount(), 0);
+  const checked = await assessPositionThesis(watch, context, [{ state: "current", items: [story, earlier, unrelated] }]);
+  assert.equal(checked.alert?.quote, story.title);
+  assert.equal(model.mock.callCount(), 1);
+});
+
+test("Odds asks which event should trigger an exit when the trader’s words can mean two different milestones", async (t) => {
+  const previous = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
+  t.after(() => {
+    if (previous === undefined) delete process.env.ODDS_QWEN_URL;
+    else process.env.ODDS_QWEN_URL = previous;
+  });
+  const thesis = "If any bitcoin dev confirms post quantum protection for btc";
+  const market = "Will Bitcoin adopt post-quantum protection by 2027?";
+  const answer = {
+    kind: "clarify", question: "Would a verified test transaction count, or do you mean a protocol upgrade?",
+    choices: [
+      { label: "A verified test transaction", condition: "Exit if a Bitcoin developer verifies a quantum-safe transaction on mainnet." },
+      { label: "Protocol-wide activation", condition: "Exit if Bitcoin Core confirms activation of protocol-wide post-quantum protection." },
+    ],
+  };
+  let response = answer;
+  t.mock.method(globalThis, "fetch", async (_url, input) => {
+    assert.deepEqual(JSON.parse(JSON.parse(input.body).messages[1].content), { thesis, market });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] });
+  });
+  assert.deepEqual(await reviewThesisIntent(thesis, market), answer);
+  response = { ...answer, choices: [answer.choices[0], answer.choices[0]] };
+  assert.equal(await reviewThesisIntent(thesis, market), null);
 });
