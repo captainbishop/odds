@@ -48,10 +48,13 @@ export type MarketCardDetails = {
   options: { label: string; market: Market }[];
 };
 
+export const catalogSources = { Kalshi: "kalshi", Polymarket: "polymarket", "Kalshi combos": "kalshiCombos" } as const;
+export type CatalogSource = keyof typeof catalogSources;
+
 export type MarketCatalogPage = {
   markets: Market[];
   cards: Record<string, MarketCardDetails>;
-  venues: { name: Venue; state: Feed["sources"][number]["state"]; next: string | null }[];
+  venues: { name: CatalogSource; state: Feed["sources"][number]["state"]; next: string | null }[];
 };
 
 export type VolumeSignal = { id: string; latest: number; baseline: number; ratio: number; end: number; priceChange?: number };

@@ -432,6 +432,87 @@ test("traders can discover, like and reply to another trader's post", async (con
   assert.deepEqual((await timeline(thread))[1].agent, answer);
 });
 
+test("a public Agent follow-up receives the preceding turns by the same author and story", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-story-agent-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const trader = await chooseHandle(await signIn(wallet()), "story_trader");
+  const other = await chooseHandle(await signIn(wallet()), "other_trader");
+  const story = { url: "https://example.org/sports", title: "Rivals meet in the final", source: "Example",
+    category: "Sports", publishedAt: new Date().toISOString() };
+  const first = "@Odds is there a market for the final?";
+  const next = "@Odds can you prepare a long on that one?";
+  const answer = { title: "About the final", answer: "There is an open contract.", points: [], evidence: [], marketLookup: { query: "the final" } };
+  const supplied = [];
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    supplied.push(JSON.parse(options.body));
+    return Response.json(answer);
+  });
+  async function publish(account, body, article) {
+    const id = randomUUID();
+    const result = await POST(request({ action: "publish", id, draft: { type: "Post", body, story: article } }, account.cookie));
+    assert.equal(result.status, 200);
+    return id;
+  }
+  const question = await publish(trader, first, story);
+  assert.equal((await POST(request({ action: "ask", id: question }, trader.cookie))).status, 200);
+  await publish(other, "@Odds pick a different market", story);
+  await publish(trader, "@Odds what changed in crypto?", { ...story, url: "https://example.org/crypto" });
+  const followup = await publish(trader, next, story);
+  await publish(trader, "@Odds a later reply may not influence this ask", story);
+  assert.equal((await POST(request({ action: "ask", id: followup }, trader.cookie))).status, 200);
+  assert.equal(supplied[1].prompt, next);
+  assert.equal(supplied[1].previousLookup, "the final");
+  assert.deepEqual(supplied[1].history, [{ question: first, answer: answer.answer }]);
+});
+
+test("deleting a post clears its public content and reactions while preserving other people's replies", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-delete-post-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const owner = await chooseHandle(await signIn(wallet()), "delete_owner");
+  const reader = await chooseHandle(await signIn(wallet()), "delete_reader");
+  const root = randomUUID(), reply = randomUUID();
+  const mutate = (input, account) => POST(request(input, account?.cookie));
+  const read = async (query, account) => (await GET(request(undefined, account?.cookie, origin, "?" + query))).json();
+  const draft = { type: "Post", body: "This text will be removed." };
+  const replyText = "@Odds can you explain this post?";
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPYphmKFTEMpAQA/vY5wTFpfRAAAAAASUVORK5CYII=";
+  assert.equal((await mutate({ action: "publish", id: root, draft, image: photo }, owner)).status, 200);
+  assert.equal((await mutate({ action: "publish", id: reply, draft: { ...draft, body: replyText, replyTo: root } }, reader)).status, 200);
+  assert.equal((await mutate({ action: "like", id: root, wanted: true }, reader)).status, 200);
+  assert.equal((await mutate({ action: "delete-post", id: root })).status, 401);
+  assert.equal((await mutate({ action: "delete-post", id: root }, reader)).status, 404);
+  const started = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  context.mock.method(globalThis, "fetch", async () => {
+    started.resolve();
+    await finished.promise;
+    return Response.json({ title: "About this post", answer: draft.body, points: [], evidence: [] });
+  });
+  const pending = mutate({ action: "ask", id: reply }, reader);
+  await started.promise;
+  assert.equal((await mutate({ action: "delete-post", id: root }, owner)).status, 200);
+  finished.resolve();
+  assert.equal((await pending).status, 409);
+  assert.deepEqual((await read("timeline=1")).posts, []);
+  assert.deepEqual((await read("handle=delete_owner")).posts, []);
+  const { posts } = await read("timeline=1&thread=" + root);
+  assert.deepEqual(posts.map(({ id, body, author, deleted }) => [id, body, author, deleted]), [
+    [root, "", undefined, true], [reply, replyText, reader.profile.handle, undefined],
+  ]);
+  assert.equal(posts[1].agent, undefined);
+  assert.equal((await GET(request(undefined, "", origin, "?image=" + root))).status, 404);
+  assert.deepEqual((await read("notifications=1", owner)).items.map(({ kind, post }) => [kind, post]), [["reply", reply]]);
+  assert.equal((await mutate({ action: "like", id: root, wanted: true }, reader)).status, 404);
+  assert.equal((await mutate({ action: "publish", id: root, draft }, reader)).status, 409);
+  assert.equal((await mutate({ action: "delete-post", id: reply }, reader)).status, 200);
+  const remaining = (await read("timeline=1&thread=" + root)).posts;
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].replies, 0);
+  assert.deepEqual((await read("notifications=1", owner)).items, []);
+});
+
 test("public handle search finds new profiles without posts and respects the literal prefix", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-handle-search-test-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));

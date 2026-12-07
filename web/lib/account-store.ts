@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 import type { Draft, Engagement, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile } from "./community.ts";
 import type { AgentReply } from "./odds-agent.ts";
+import { mentionsOdds } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
 import type { AccountState, OddsProfile } from "./account-model.ts";
 import type { SocialVideo } from "./social-video-server.ts";
@@ -21,6 +22,15 @@ const videoStorageLimit = 128 * 1024 * 1024;
 const replyPost = "(json_extract(p.draft, '$.replyTo') IS NOT NULL OR json_extract(p.draft, '$.story.url') IS NOT NULL)";
 const sharedFill = "(json_extract(p.draft, '$.fill') IS NOT NULL OR json_extract(p.draft, '$.body') GLOB '*#fill=oddsfill1.[dl].[kp].*')";
 const postType = "json_extract(p.draft, '$.type')";
+const activePost = (alias: string) => `json_extract(${alias}.draft, '$.deleted') IS NOT 1`;
+const threadPost = `(${activePost("p")} OR EXISTS (
+  WITH RECURSIVE branches(id, draft) AS (
+    SELECT id, draft FROM posts WHERE json_extract(draft, '$.replyTo') = p.id
+    UNION ALL
+    SELECT c.id, c.draft FROM branches b JOIN posts c ON json_extract(c.draft, '$.replyTo') = b.id
+    WHERE NOT (${activePost("b")})
+  ) SELECT 1 FROM branches b WHERE ${activePost("b")}
+))`;
 const profileFilter: Record<ProfileActivity, string> = {
   posts: `NOT ${replyPost} AND ${postType} = 'Post' AND NOT ${sharedFill}`,
   replies: replyPost,
@@ -234,31 +244,36 @@ export class AccountStore {
 
   endSession(token: string) { this.db.prepare("DELETE FROM account_sessions WHERE token = ?").run(hash(token)); }
 
-  private posts(where: string, bindings: string[], viewer: string | null, limit = 80): Post[] {
+  private posts(where: string, bindings: string[], viewer: string | null, limit = 80, includeDeleted = false): Post[] {
     const rows = this.db.prepare(`SELECT p.id, p.draft, p.created, u.handle as author, a.reply as answer,
       avatar.id AS avatarId, photo.id AS imageId, video.post AS videoId,
       (SELECT count(*) FROM post_likes WHERE post = p.id) AS likes,
       EXISTS(SELECT 1 FROM post_likes WHERE post = p.id AND account = ?) AS liked,
-      (SELECT count(*) FROM posts r WHERE json_extract(r.draft, '$.replyTo') = p.id) AS replies
+      (SELECT count(*) FROM posts r WHERE json_extract(r.draft, '$.replyTo') = p.id AND ${activePost("r")}) AS replies
       FROM posts p JOIN profiles u ON u.id = p.account LEFT JOIN post_answers a ON a.post = p.id
       LEFT JOIN social_images avatar ON avatar.owner = u.id AND avatar.post IS NULL
       LEFT JOIN social_images photo ON photo.post = p.id
       LEFT JOIN social_videos video ON video.post = p.id
-      WHERE ${where} ORDER BY p.created DESC, p.id DESC LIMIT ?`).all(viewer, ...bindings, limit) as PostRow[];
-    return rows.map(({ id, draft, created, author, answer, likes, liked, replies, avatarId, imageId, videoId }) => ({
-      ...JSON.parse(draft) as Draft, id, createdAt: created, author, likes, liked: Boolean(liked), replies,
-      ...(avatarId ? { authorAvatarId: avatarId } : {}), ...(videoId ? { videoId } : imageId ? { imageId } : {}),
-      ...(answer ? { agent: JSON.parse(answer) as AgentReply } : {}),
-    }));
+      WHERE (${where}) ${includeDeleted ? "" : `AND ${activePost("p")}`} ORDER BY p.created DESC, p.id DESC LIMIT ?`)
+      .all(viewer, ...bindings, limit) as PostRow[];
+    return rows.map(({ id, draft, created, author, answer, likes, liked, replies, avatarId, imageId, videoId }) => {
+      const content = JSON.parse(draft) as Draft & { deleted?: true };
+      if (content.deleted) return { type: "Post", body: "", deleted: true, replyTo: content.replyTo,
+        deletedFromStory: content.story?.url, id, createdAt: created, replies };
+      return { ...content, id, createdAt: created, author, likes, liked: Boolean(liked), replies,
+        ...(avatarId ? { authorAvatarId: avatarId } : {}), ...(videoId ? { videoId } : imageId ? { imageId } : {}),
+        ...(answer ? { agent: JSON.parse(answer) as AgentReply } : {}) };
+    });
   }
 
   timeline(viewer: string | null, thread?: string, story?: string) {
     if (thread) {
-      const root = this.posts("p.id = ?", [thread], viewer, 1)[0];
-      const replies = this.posts("json_extract(p.draft, '$.replyTo') = ?", [thread], viewer);
+      const root = this.posts("p.id = ?", [thread], viewer, 1, true)[0];
+      const replies = this.posts(`json_extract(p.draft, '$.replyTo') = ? AND ${threadPost}`, [thread], viewer, 80, true);
       return root ? [root, ...replies] : [];
     }
-    if (story) return this.posts("json_extract(p.draft, '$.story.url') = ? AND json_extract(p.draft, '$.replyTo') IS NULL", [story], viewer);
+    if (story) return this.posts(`json_extract(p.draft, '$.story.url') = ? AND json_extract(p.draft, '$.replyTo') IS NULL AND ${threadPost}`,
+      [story], viewer, 80, true);
     return this.posts("json_extract(p.draft, '$.replyTo') IS NULL AND json_extract(p.draft, '$.story') IS NULL", [], viewer);
   }
 
@@ -270,8 +285,39 @@ export class AccountStore {
 
   hasPost(id: string) { return Boolean(this.db.prepare("SELECT 1 FROM posts WHERE id = ?").get(id)); }
 
+  publicAgentHistory(post: Post, account: string) {
+    const scope = post.replyTo ? "p.id = ? OR json_extract(p.draft, '$.replyTo') = ?" : post.story
+      ? "json_extract(p.draft, '$.story.url') = ? AND json_extract(p.draft, '$.replyTo') IS NULL" : null;
+    if (!scope) return [];
+    const keys = post.replyTo ? [post.replyTo, post.replyTo] : [post.story!.url];
+    return this.posts(`p.account = ? AND p.rowid < (SELECT rowid FROM posts WHERE id = ?) AND (${scope})
+      AND instr(lower(json_extract(p.draft, '$.body')), '@odds') > 0`, [account, post.id, ...keys], account, 12)
+      .filter(({ body }) => mentionsOdds(body)).slice(0, 3).reverse();
+  }
+
+  deleteOwnedPost(id: string, account: string) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const post = this.ownPost(id, account);
+      if (!post) return null;
+      this.db.prepare("DELETE FROM post_answers WHERE post = ?").run(id);
+      this.db.prepare("DELETE FROM post_likes WHERE post = ?").run(id);
+      this.db.prepare("DELETE FROM social_images WHERE post = ?").run(id);
+      this.db.prepare("DELETE FROM social_videos WHERE post = ?").run(id);
+      this.db.prepare("DELETE FROM social_notifications WHERE post = ?").run(id);
+      // Reserve the permalink and leave other authors' replies in their conversation.
+      const marker = { type: "Post", body: "", deleted: true, replyTo: post.replyTo, story: post.story && { url: post.story.url } };
+      this.db.prepare("UPDATE posts SET draft = ? WHERE id = ? AND account = ?").run(JSON.stringify(marker), id, account);
+      this.db.exec("COMMIT");
+      return { story: post.story?.url, replyTo: post.replyTo };
+    } finally {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+    }
+  }
+
   like(id: string, account: string, wanted: boolean) {
-    if (wanted) this.db.prepare("INSERT OR IGNORE INTO post_likes VALUES (?, ?)").run(id, account);
+    if (wanted) this.db.prepare(`INSERT OR IGNORE INTO post_likes SELECT p.id, ? FROM posts p
+      WHERE p.id = ? AND ${activePost("p")}`).run(account, id);
     else this.db.prepare("DELETE FROM post_likes WHERE post = ? AND account = ?").run(id, account);
   }
 
@@ -284,7 +330,8 @@ export class AccountStore {
     const read = this.db.prepare(`SELECT
       (SELECT count(*) FROM story_likes WHERE story = ?) AS likes,
       EXISTS(SELECT 1 FROM story_likes WHERE story = ? AND account = ?) AS liked,
-      (SELECT count(*) FROM posts WHERE json_extract(draft, '$.story.url') = ? AND json_extract(draft, '$.replyTo') IS NULL) AS replies`);
+      (SELECT count(*) FROM posts p WHERE json_extract(draft, '$.story.url') = ? AND json_extract(draft, '$.replyTo') IS NULL
+        AND ${activePost("p")}) AS replies`);
     return stories.map((key) => {
       const row = read.get(key, key, viewer, key)!;
       return { key, likes: Number(row.likes), replies: Number(row.replies), liked: Boolean(row.liked) };
@@ -296,8 +343,11 @@ export class AccountStore {
     return post && { kind: "post", key: id, likes: post.likes ?? 0, replies: post.replies ?? 0, liked: Boolean(post.liked) };
   }
 
-  answer(id: string, reply: AgentReply) {
-    this.db.prepare("INSERT INTO post_answers VALUES (?, ?) ON CONFLICT(post) DO UPDATE SET reply = excluded.reply").run(id, JSON.stringify(reply));
+  answer(id: string, reply: AgentReply, account: string, sources: string[]) {
+    return this.db.prepare(`INSERT INTO post_answers SELECT p.id, ? FROM posts p WHERE p.id = ? AND p.account = ? AND ${activePost("p")}
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(?) s WHERE NOT EXISTS (SELECT 1 FROM posts original WHERE original.id = s.value AND ${activePost("original")})
+      ) ON CONFLICT(post) DO UPDATE SET reply = excluded.reply`).run(JSON.stringify(reply), id, account, JSON.stringify(sources)).changes > 0;
   }
 
   publicProfile(handle: string, viewer: string | null, activity?: ProfileActivity): TraderProfile | null {
@@ -424,6 +474,7 @@ export class AccountStore {
     const { id, createdAt, ...draft } = post;
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      if (post.replyTo && !this.db.prepare(`SELECT 1 FROM posts p WHERE p.id = ? AND ${activePost("p")}`).get(post.replyTo)) return "missing-parent";
       const saved = this.db.prepare("INSERT INTO posts VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
         .run(id, account, JSON.stringify(draft), createdAt).changes > 0;
       if (!saved) return "duplicate";

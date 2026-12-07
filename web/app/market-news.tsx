@@ -31,14 +31,15 @@ export function HeadlineTicker({ stories, received, visible, label, empty, openS
 }) {
   const heading = useId();
   const stage = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState<string>();
-  const active = Math.max(0, stories.findIndex(({ url }) => url === selected));
+  const [slide, setSlide] = useState<{ selected: string; outgoing: Story }>();
+  const active = Math.max(0, stories.findIndex(({ url }) => url === slide?.selected));
   const current = stories[active];
   const rotates = stories.length > 1;
+  const outgoing = rotates && slide && current?.url === slide.selected ? slide.outgoing : null;
   const advance = useEffectEvent(() => {
-    if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches || stage.current?.matches(":focus-within") ||
-        (window.matchMedia("(hover: hover)").matches && stage.current?.matches(":hover"))) return;
-    setSelected(stories[(active + 1) % stories.length]?.url);
+    if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        stage.current?.querySelector(":focus-visible")) return;
+    setSlide({ selected: stories[(active + 1) % stories.length].url, outgoing: current });
   });
   useEffect(() => {
     if (!visible || !rotates) return;
@@ -68,7 +69,10 @@ export function HeadlineTicker({ stories, received, visible, label, empty, openS
       <h2 id={heading}><Radio size={15} aria-hidden="true"/>{label}</h2>
     </header>
     {current ? <div className="market-news-stage" data-loop={rotates || undefined} ref={stage}>
-      <div className="market-news-current" key={current.url}>{headlineItem(current)}</div>
+      {outgoing && <div key={outgoing.url} className="market-news-outgoing" aria-hidden="true">
+        <div className="market-news-story">{headline(outgoing)}</div>
+      </div>}
+      <div className="market-news-current" key={current.url} data-entering={Boolean(outgoing) || undefined}>{headlineItem(current)}</div>
       {rotates && <div className="market-news-list">{stories.map(headlineItem)}</div>}
     </div> : <div className="market-news-stage">{empty && <p className="market-news-empty fine">{empty}</p>}</div>}
   </section>;

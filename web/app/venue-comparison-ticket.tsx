@@ -136,7 +136,7 @@ export function VenueComparisonTicket({ market, initialOutcome }: { market: Mark
           markets={choices} onChange={(value) => { setChoice(value); setIdentifier(""); clearQuote(); }}/>}
       <div className="venue-order-actions">
         {directory.hasMore && <button className="text-button" type="button" disabled={busy || directory.loadingMore}
-          onClick={() => { void directory.loadMore(); }}>{directory.loadingMore ? "Loading…" : "More markets"}</button>}
+          onClick={() => { void directory.loadMore(!directory.canLoadMore); }}>{directory.loadingMore ? "Loading…" : "More markets"}</button>}
       </div>
       {!choice && <details>
         <summary>Enter market ID</summary>

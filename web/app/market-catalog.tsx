@@ -2,18 +2,20 @@
 
 import { ArrowDownRight, ArrowUpRight, Bitcoin, Bookmark, ChartNoAxesCombined, CircleDollarSign, CloudSun,
   FlaskConical, Landmark, Search, SlidersHorizontal, Trophy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Market, MarketCardDetails, Venue, VolumeSignal } from "../lib/types";
 import { marketEventKey, marketKey } from "../lib/types";
 import { compact, count } from "./display";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
+import type { useMarketDirectory } from "./use-market-directory";
 
 export type MarketFilters = { query: string; category: string; venue: Venue | "All"; watching: boolean };
 export const defaultMarketFilters: MarketFilters = { query: "", category: "All", venue: "All", watching: false };
 type Side = "up" | "down";
 const marketsPerPage = 12;
+type CatalogPagination = Pick<ReturnType<typeof useMarketDirectory>, "hasMore" | "canLoadMore" | "loadingMore" | "pageCount" | "pageError" | "loadMore">;
 
 const categoryIcons = { Crypto: Bitcoin, Economics: CircleDollarSign, Politics: Landmark,
   Sports: Trophy, Science: FlaskConical, Weather: CloudSun };
@@ -42,7 +44,7 @@ function Directions({ market, onReview, compactButtons }: {
   </div>;
 }
 
-export function MarketCatalog({ markets, cards, watching, signals, trending, filters, onFilter, onWatch, onOpen, href, onReview, loading, headlines, children }: {
+export function MarketCatalog({ markets, cards, watching, signals, trending, filters, onFilter, onWatch, onOpen, href, onReview, loading, headlines, pagination, children }: {
   markets: Market[];
   cards?: Record<string, MarketCardDetails>;
   watching: Market[];
@@ -55,12 +57,17 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
   href: (market: Market) => string;
   onReview: (market: Market, side: Side) => void;
   loading: boolean;
+  pagination: CatalogPagination;
   headlines?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const { category, query, venue } = filters;
   const [expanded, setExpanded] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const edge = useRef<HTMLDivElement>(null);
+  const [nearEdge, setNearEdge] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const filterKey = JSON.stringify(filters);
   const updateFilters = (next: MarketFilters) => { setPage(1); onFilter(next); };
   const current = new Map(markets.map((market) => [marketKey(market), market]));
   const artwork = new Map<string, string | null>();
@@ -90,6 +97,41 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
     if (!options.length && !matches(title, market.title, market.venue, market.category, market.id)) return [];
     return [{ market, card, title, options }];
   });
+  const localMore = results.length > page * marketsPerPage;
+  const canLoadMore = !filters.watching && pagination.canLoadMore;
+  const scanning = visible && nearEdge && !loading && !localMore && canLoadMore;
+  const scan = useRef({ filterKey, count: 0, emptyPages: 0 });
+  const requestPage = useEffectEvent(() => { void pagination.loadMore(); });
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setNearEdge(entry.isIntersecting), { rootMargin: "0px 0px 360px" });
+    if (edge.current) observer.observe(edge.current);
+    const updateVisibility = () => setVisible(!document.hidden);
+    updateVisibility();
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", updateVisibility);
+    };
+  }, []);
+  useEffect(() => {
+    const state = scan.current;
+    if (!nearEdge || state.filterKey !== filterKey || state.count !== results.length) {
+      scan.current = { filterKey, count: results.length, emptyPages: 0 };
+    }
+    if (!visible || !nearEdge || loading) return;
+    if (localMore) {
+      const timer = window.setTimeout(() => setPage((shown) => shown + 1), 100);
+      return () => window.clearTimeout(timer);
+    }
+    if (!canLoadMore || pagination.loadingMore) return;
+    // Keep scanning sparse filters at a slower pace while the end stays in view.
+    const delay = Math.min(4_000, 300 * 2 ** scan.current.emptyPages);
+    const timer = window.setTimeout(() => {
+      scan.current.emptyPages++;
+      requestPage();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [visible, nearEdge, filterKey, results.length, loading, localMore, page, canLoadMore, pagination.loadingMore, pagination.pageCount]);
 
   function watchButton(market: Market, label = market.title, full = false) {
     const saved = watched.has(marketKey(market));
@@ -141,8 +183,9 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
       label="Market categories" moreLabel="More market categories" className="catalog-topics"/>}
     {headlines}
     {loading && <LoadingMark label="Loading listed markets"/>}
-    {!loading && results.length === 0 && <p className="empty" role="status">{filters.watching && !watching.length
-      ? "Bookmark an outcome to find it here." : "No listed markets match these filters."}</p>}
+    {!loading && !scanning && !pagination.loadingMore && results.length === 0 && <p className="empty" role="status">{filters.watching && !watching.length
+      ? "Bookmark an outcome to find it here." : !filters.watching && pagination.hasMore
+        ? "No matches in the markets loaded so far." : "No listed markets match these filters."}</p>}
     <div className="catalog-grid">
       {results.slice(0, page * marketsPerPage).map(({ market, card, title, options }) => {
         const key = marketKey(market);
@@ -197,8 +240,11 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
         </article>;
       })}
     </div>
-    {results.length > page * marketsPerPage && <div className="catalog-pagination">
-      <button type="button" className="text-button" onClick={() => setPage((shown) => shown + 1)}>Show more markets</button>
+    <div ref={edge} className="catalog-page-edge" aria-hidden="true"/>
+    {!filters.watching && (scanning || pagination.loadingMore) && <LoadingMark compact label="Loading more markets"/>}
+    {!filters.watching && pagination.pageError && <div className="catalog-pagination">
+      <p role="status">{pagination.pageError}</p>
+      <button type="button" className="text-button" disabled={pagination.loadingMore} onClick={() => { void pagination.loadMore(true); }}>Retry</button>
     </div>}
   </>;
 }

@@ -2,7 +2,7 @@
 
 ## Timeline and discovery
 
-The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. The headline ticker scrolls upward. **Log in / Sign up** opens over the landing page and launches the desk after setup.
+The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. Headlines advance upward one at a time on the landing page, Home, Explore, and in the market views. **Log in / Sign up** opens over the landing page and launches the desk after setup.
 
 Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. The feed and story reader show photos and play video when the publisher supplies a supported clip. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Use **Entertainment** in Explore to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
@@ -12,11 +12,11 @@ Trader profiles show follower and following counts. **Posts** holds regular upda
 
 ## Accounts and conversation
 
-Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. **For you** orders headlines and trader posts by publish time. The feed removes entries that disappear from its sources and queues newer items behind the new-posts pill.
+Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. Open a post’s options menu to delete your own post or reply. Other traders’ replies stay in the conversation. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. **For you** orders headlines and trader posts by publish time. The feed removes entries that disappear from its sources and queues newer items behind the new-posts pill.
 
 ## Markets
 
-Browse events from both venues in a card grid. Fresh volume rushes and markets with high reported activity relative to other tracked markets on the same venue appear first. **For you** gives a qualifying new listing its own Odds Agent brief with observed activity and a check to make before trading. Use **More** for additional market categories. Search the loaded titles, outcomes or tickers, and use **Load more markets** for more results. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Choose **Long** or **Short** to open trading with that side selected. Bookmark a contract to find it under **Watching**.
+Browse open events from Kalshi and Polymarket in a card grid. Scroll to load more, including Kalshi’s publicly listed combinations. Fresh volume rushes and markets with high reported activity relative to other tracked markets on the same venue appear first. **For you** gives a qualifying new listing its own Odds Agent brief with observed activity and a check to make before trading. Use **More** for additional market categories. Search by title, outcome or ticker. Grouped cards show up to two outcomes by 24-hour volume with an option to expand. Choose **Long** or **Short** to open trading with that side selected. Bookmark a contract to find it under **Watching**.
 
 ### Embed a market chart
 
@@ -24,11 +24,11 @@ Open a Kalshi or Polymarket market in Odds. Select **Embed chart** below the tra
 
 ## Market and agent
 
-Trading shows separate outcome histories when the venue supplies them, with the chart above the outcome choices. Related headlines scroll alongside the trade view. On smaller screens **Order ticket** jumps to the trading controls. Enter a margin budget in test SOL for an Odds position. Kalshi takes USD and Polymarket takes pUSD.
+Trading shows separate outcome histories when the venue supplies them, with the chart above the outcome choices. Related headlines scroll alongside the trade view. On smaller screens **Trade** jumps to the order ticket. Enter a margin budget in test SOL for an Odds position. Kalshi takes USD and Polymarket takes pUSD.
 
 Market orders and limits reviewed against live depth offer a 1×–3× isolated leverage slider. The multiplier uses the position’s adverse price exposure before fees. At 1× the trader covers the full price exposure. At 2× or 3× the Solana vault holds a reserve for the rest. Resting limits and copy orders use 2×.
 
-Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In private chat, a follow-up like “but is there?” can continue a recent lookup. Choose **Use in chat** on a result to attach that contract to your next question.
+Reply to a headline with `@Odds is there a market for this?` to look for open contracts. Odds checks Polymarket search and Kalshi’s series index. It reports unavailable sources and links the contracts it finds. In a public thread, Odds reads your recent questions in that conversation. Ask it to prepare an order to review the terms before signing. If you mean publishing a market for other traders, Odds can open the community market setup. In private chat, choose **Use in chat** on a result to attach that contract to your next question.
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
@@ -42,7 +42,7 @@ For an attached market, Qwen reads the question and recent private turns before 
 
 Use **Set TP/SL** on an open position to set take profit, stop loss, or both in cents. Sign once to save the levels, and use **Edit TP/SL** to change or cancel them. The worker checks fresh marks while the position is open. The closed receipt shows the trigger, actual closing mark and protection paid.
 
-In the market or window ticket’s opening review, **Let Odds close if my thesis changes** starts off. Enable it, enter the thesis and review a new quote with the approval and its rent. Signing the opening grants permission for that exact position. Odds needs fresh qualifying reporting and a fresh venue mark to close. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
+In the market or window ticket’s opening review, **Let Odds close if my thesis changes** starts off. Enable it and enter the thesis. If Odds asks you to clarify, read the full wording of each option and choose an exit trigger. Review the selected trigger and a fresh quote with the approval and its rent. Signing the opening grants permission for that exact position. Odds needs fresh qualifying reporting and a fresh venue mark to close. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
 
 Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. **Review exit** requests a closing quote you can sign. Use **Edit thesis** to change the alert condition or stop the watch.
 
@@ -93,4 +93,4 @@ The follower signs a separate Odds position with test SOL. Two-wallet signing wa
 
 ## Remaining surfaces
 
-Reposts, lists, push notifications, private messages, and media attachments are planned surfaces.
+Reposts, lists, push notifications and private messages are planned.

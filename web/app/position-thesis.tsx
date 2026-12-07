@@ -137,7 +137,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
       <form className="position-thesis-form" onSubmit={event => { event.preventDefault(); void update("save"); }}>
         {scenario ? <p>{scenarioThesis}</p> : <label>What needs to stay true for this trade?
           <textarea rows={3} maxLength={thesisLimit} disabled={busy} required value={draft.text}
-            placeholder="Rates stay unchanged. Exit if the Fed announces a cut."
+            placeholder="Write what needs to stay true for this position."
             onChange={event => setDraft({ ...draft, text: event.target.value })}/>
         </label>}
         <p className="fine">Odds checks new reports from monitored publishers for changes to your thesis. You can review an exit from any alert.</p>

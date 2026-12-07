@@ -1,5 +1,5 @@
 import { marketKey } from "./types.ts";
-import type { Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail, Point, Venue, VolumeSignal } from "./types.ts";
+import type { CatalogSource, Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail, Point, Venue, VolumeSignal } from "./types.ts";
 import { discoveryCloseWindow, rankMarkets } from "./market-discovery.ts";
 import type { DiscoveryResult } from "./market-discovery.ts";
 import { findVolumeRush } from "./review.ts";
@@ -274,9 +274,20 @@ function addEvent(items: Market[], cards: Record<string, MarketCardDetails>, cho
 }
 
 const catalogLimit = 32;
-async function readCatalogVenue(name: Venue, cursor: string) {
+async function readCatalogVenue(name: CatalogSource, cursor: string) {
   const markets: Market[] = [];
   const cards: MarketCatalogPage["cards"] = {};
+  if (name === "Kalshi combos") {
+    const query = new URLSearchParams({ status: "open", mve_filter: "only", limit: String(catalogLimit) });
+    if (cursor) query.set("cursor", cursor);
+    const { value, delayed } = await jsonSource<{ markets: KalshiMarket[]; cursor: string }>(kalshi + "/markets?" + query, listingTtl, listingFallback);
+    for (const raw of value.markets) {
+      const market = raw.status === "active" ? kalshiMarket(raw, "Combos") : null;
+      if (market && active(market)) markets.push(market);
+    }
+    return { markets, cards, venue: { name, state: delayed ? "delayed" as const : "current" as const,
+      next: value.cursor && value.cursor !== cursor ? value.cursor : null } };
+  }
   if (name === "Kalshi") {
     const query = new URLSearchParams({ status: "open", with_nested_markets: "true", limit: String(catalogLimit) });
     if (cursor) query.set("cursor", cursor);
@@ -307,7 +318,7 @@ async function readCatalogVenue(name: Venue, cursor: string) {
     next: value.next_cursor && value.next_cursor !== cursor ? value.next_cursor : null } };
 }
 
-export async function readMarketCatalog(cursors: [Venue, string][]): Promise<MarketCatalogPage> {
+export async function readMarketCatalog(cursors: [CatalogSource, string][]): Promise<MarketCatalogPage> {
   const results = await Promise.all(cursors.map(async ([name, cursor]) => {
     try {
       return await readCatalogVenue(name, cursor);

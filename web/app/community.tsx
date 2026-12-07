@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bookmark, ExternalLink, Heart, ImagePlus, MessageCircle, Radio, UserRound, X } from "lucide-react";
+import { ArrowLeft, Bookmark, Ellipsis, ExternalLink, Heart, ImagePlus, MessageCircle, Radio, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { FormEvent, ReactNode, Ref } from "react";
 import { marketRef, validateDraft } from "../lib/community";
@@ -224,10 +224,10 @@ export function ReplyComposer({ context, editor, submit, author, avatarId }: {
   </form>;
 }
 
-export function PostRow({ post, author, now, liked, toggleLike, thread, openThread, askOdds, openMarket, openAuthor, saved, toggleSave, children }: {
+export function PostRow({ post, author, now, liked, toggleLike, thread, openThread, askOdds, openMarket, openAuthor, saved, toggleSave, remove, children }: {
   post: Post; author?: string; now: number; liked: boolean; toggleLike: () => void; thread: () => void;
   openThread?: () => void; askOdds?: () => void; openMarket: (market: MarketRef) => void; openAuthor?: () => void;
-  saved?: boolean; toggleSave?: () => void; children?: ReactNode;
+  saved?: boolean; toggleSave?: () => void; remove?: () => void; children?: ReactNode;
 }) {
   const attachment = post.attachment;
   const market = post.type === "Post" && (post.story || post.replyTo) ? undefined : post.market;
@@ -244,6 +244,13 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, openThre
         </button> : <time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>}
         {post.type === "Bet" && <span className="post-label">Self-reported bet</span>}
         {post.type === "Forecast" && <span className="post-label">Forecast</span>}
+        {remove && <details className="post-options">
+          <summary className="icon-button" aria-label="Post options" title="Post options"><Ellipsis size={18}/></summary>
+          <button className="post-delete" type="button" onClick={event => {
+            event.currentTarget.closest("details")!.open = false;
+            remove();
+          }}><Trash2 size={16} aria-hidden="true"/> Delete {post.replyTo || post.story ? "reply" : "post"}</button>
+        </details>}
       </div>
       {body && <p className="post-text">{body}</p>}
       {post.imageId && <Photo src={mediaUrl(post.imageId)} alt={author ? `Photo shared by @${author}` : "Shared photo"} className="post-photo"/>}
@@ -265,10 +272,13 @@ export function PostRow({ post, author, now, liked, toggleLike, thread, openThre
   </article>;
 }
 
-export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarket?: (market: MarketRef) => void }) {
+type OrderAction = { label: string; open: (market: MarketRef) => void };
+
+export function OddsAnswer({ answer, useMarket, order }: { answer: AgentReply; useMarket?: (market: MarketRef) => void; order?: OrderAction }) {
   return <>
     <strong>{answer.title}</strong>
     {answer.answer && <p className="agent-copy">{answer.answer}</p>}
+    {answer.communityCreate && <a className="outbound" href="/community-exchange?create=1">Open market setup</a>}
     {answer.storyAnalysis && answer.points.length === 1 ? <p className="agent-copy">{answer.points[0]}</p>
       : answer.points.length > 0 && <ul>{answer.points.map((point, index) => <li key={index}>{point}</li>)}</ul>}
     {answer.briefs && answer.briefs.length > 0 && <ul className="agent-market-results">
@@ -289,6 +299,8 @@ export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarke
         <small className="fine">{venue}</small>
         {useMarket && <button className="text-button" type="button" aria-label={"Use " + title + " in chat"}
           onClick={() => useMarket({ venue, id, title, outcome })}>Use in chat</button>}
+        {order && <button className="text-button" type="button" aria-label={order.label + " for " + title}
+          onClick={() => order.open({ venue, id, title, outcome })}>{order.label}</button>}
         {index === 0 && rule && <small className="agent-market-rule">“{rule}”</small>}
       </li>)}
     </ul>}
@@ -296,18 +308,25 @@ export function OddsAnswer({ answer, useMarket }: { answer: AgentReply; useMarke
   </>;
 }
 
-export function AgentThreadReply({ post, asking, retry }: {
-  post: Post; asking: boolean; retry?: () => void;
+export function AgentThreadReply({ post, asking, retry, failure, order }: {
+  post: Post; asking: boolean; retry?: () => void; failure?: string; order?: OrderAction;
 }) {
   const canRetryThesis = post.agent?.storyAnalysis === "unavailable" || post.agent?.title === "What I can check";
   const canRetrySearch = !post.agent?.storyAnalysis && (post.agent?.markets || wantsMarketLookup(post.body));
+  const draft = post.agent?.tradeIntent;
+  const oldDraft = draft?.kind === "draft" && !post.agent?.answer && !post.market && !post.agent?.markets?.length;
   if (asking) return <aside className="agent-reply" aria-label="Odds Agent reply"><AgentThinking/></aside>;
   return <aside className="agent-reply" aria-label="Odds Agent reply">
     <div className="post-meta"><Radio size={16}/><strong>Odds Agent</strong></div>
-    {post.agent ? <OddsAnswer answer={post.agent}/>
-      : retry ? <button className="text-button" type="button" onClick={retry}>Ask Odds Agent again</button>
-      : <p className="fine">Answer pending</p>}
-    {retry && post.agent && (canRetryThesis || canRetrySearch) &&
+    {post.agent && <OddsAnswer answer={post.agent} order={order}/>}
+    {oldDraft && <p className="fine">Reply with the event and outcome you want to trade.</p>}
+    {order && post.market && draft?.kind === "draft" && !draft.marketQuery && !(post.agent?.markets?.length) &&
+      <button className="text-button agent-continue" type="button" onClick={() => order.open(post.market!)}>{order.label}</button>}
+    {failure && <p className="fine" role="status">{failure}</p>}
+    {!post.agent && !retry && <p className="fine">No reply yet</p>}
+    {retry && (failure || !post.agent || oldDraft) && <button className="text-button" type="button" onClick={retry}>Ask Odds again</button>}
+    {retry && !failure && !oldDraft && post.agent && (canRetryThesis || canRetrySearch) &&
+      (!order || !post.agent.markets?.length) &&
       <button className="text-button agent-continue" type="button" onClick={retry}>{canRetryThesis ? "Ask Odds again" : "Search markets again"}</button>}
   </aside>;
 }

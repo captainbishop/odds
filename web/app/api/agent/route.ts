@@ -13,6 +13,7 @@ import { diverseBriefs, marketEventKey, signalLabels } from "../../../lib/types.
 import { interpretAgentRequest, modelQuestion } from "../../../lib/agent-trade-intent.ts";
 import type { AgentConversationTurn } from "../../../lib/agent-trade-intent.ts";
 import { agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-timing.ts";
+import { readBoundedText } from "../../../lib/position-access.ts";
 import { isAddress } from "@solana/kit";
 import { communityMarketLink, communityMarketUrl, communitySource, communityStates } from "../../../lib/community-market.ts";
 import { readCommunityMarket } from "../../../lib/community-market-chain.ts";
@@ -44,10 +45,8 @@ export async function POST(request: Request) {
     story?: unknown; headline?: unknown; previousLookup?: unknown; intentOnly?: unknown; history?: unknown; seenBriefEvents?: unknown;
     community?: unknown; exchange?: unknown; sharedFill?: unknown; previousUser?: unknown; postContext?: { id?: unknown; body?: unknown }; tradeContext?: Partial<TradeContext> } | null = null;
   try {
-    const declared = Number(request.headers.get("content-length"));
-    if (!Number.isFinite(declared) || declared > 8192) throw new Error("Request too long");
-    const body = await request.text();
-    if (body.length > 8192) throw new Error("Request too long");
+    const body = await readBoundedText(request, 32_768);
+    if (!body) throw new Error("Missing or oversized prompt");
     input = JSON.parse(body);
   } catch {
     return Response.json({ error: "Enter a valid prompt." }, { status: 400 });
@@ -66,7 +65,7 @@ export async function POST(request: Request) {
   const hasMarket = typeof id === "string" && id.length <= 160 && /^[a-z0-9][a-z0-9.:_-]*$/i.test(id) && (venue === "Kalshi" || venue === "Polymarket");
   const storyUrl = httpsLink(input?.story);
   const attachedHeadline = typeof input?.headline === "string" ? input.headline.slice(0, 600) : undefined;
-  const history = privateChat ? conversation(input?.history) : [];
+  const history = conversation(input?.history);
   const post = input?.postContext;
   const postContext = !privateChat && typeof post?.id === "string" && /^[0-9a-f-]{36}$/i.test(post.id) &&
     typeof post.body === "string" && post.body.trim() && post.body.length <= 500 ? { id: post.id, body: post.body } : null;
@@ -93,7 +92,7 @@ export async function POST(request: Request) {
     attachedMarket: hasMarket, attachedOrder: Boolean(trade), attachedStory: Boolean(storyUrl), attachedPost: Boolean(postContext),
     marketTitle: hasMarket && typeof marketTitle === "string" ? marketTitle.slice(0, 300) : undefined,
     sharedFill: input?.sharedFill === true, attachedCommunity: Boolean(community), attachedExchange: Boolean(exchange), headline: attachedHeadline, postText: postContext?.body, history,
-    previousLookup: privateChat && typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
+    previousLookup: typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
   }, Math.min(agentRoutingTimeout, deadline - Date.now()), onQuota);
   const routingEngine = route?.provider === "gemini" ? "gemini" : "qwen";
@@ -163,17 +162,29 @@ export async function POST(request: Request) {
       "A designated, separate resolver can report Yes, No, or Void over seven days after close. If unresolved after seven days, both stakes can be refunded.",
     ]);
   }
+  if (route.kind === "clarify-market") return Response.json({
+    title: "Which would you like to do?", answer: "Place a trade in an existing market, or publish a new community market for this story?",
+    points: [], evidence: [], routingEngine,
+  } satisfies AgentReply, { headers });
+  if (route.kind === "community-create") return Response.json({
+    title: "Create a community market",
+    answer: "Start with a question, a closing time, and a public source that can confirm the outcome. You can review the rules and sign in the community exchange.",
+    communityCreate: true, points: [], evidence: [], routingEngine,
+  } satisfies AgentReply, { headers });
   if (tradeIntent) {
-    const query = privateChat && tradeIntent.kind === "draft" ? tradeIntent.marketQuery : undefined;
+    const query = tradeIntent.kind === "draft" ? tradeIntent.marketQuery : undefined;
     const lookup = query && marketWords(query).length > 0 ? await discoverMarkets(query, attachedHeadline ?? "") : null;
     const answer = lookup ? lookup.matches.length ? "Choose the contract for this order. I’ll keep the terms you gave me."
-      : lookup.checked.length ? "I couldn’t find an open contract for “" + query + "”. Choose a market or give me a more specific name."
+      : lookup.checked.length ? "I couldn’t find an open contract for “" + query + "” on " + lookup.checked.join(" or ") + ". Reply with a more specific event or outcome."
         : "I couldn’t check the venues right now. Choose a market or try the search again."
-      : privateChat && tradeIntent.kind === "draft" && (!hasMarket || query) ? "Which market is this for? Name the contract or choose one below." : undefined;
+      : tradeIntent.kind === "draft" ? !hasMarket || query ? "Which market is this for? Give me the event name and outcome you want to trade."
+        : "Open the ticket to review the terms before signing."
+        : input?.sharedFill === true ? "Open the copy review to check the source fill and your entry price."
+          : "Share or reply to a verified fill so I can prepare a copy review.";
     return Response.json({
-      title: tradeIntent.kind === "copy" ? "Review a verified fill" : "Prepare an order",
-      points: [], evidence: [], tradeIntent, routingEngine,
-      ...(answer && { answer }), ...(lookup && { markets: lookup.matches }),
+      title: tradeIntent.kind === "copy" ? "Review a verified fill" : lookup?.matches.length ? "Open markets for this order" : "Trade request",
+      points: [], evidence: [], tradeIntent, routingEngine, answer,
+      ...(lookup && { markets: lookup.matches, marketLookup: { query: lookup.query, interpretedBy: routingEngine } }),
     } satisfies AgentReply, { headers });
   }
   if (privateChat && (route.kind === "portfolio" || route.kind === "scenario")) return Response.json({

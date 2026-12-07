@@ -23,7 +23,8 @@ export type Attachment = {
 };
 export type Draft = PostContext & { body: string; type: PostType; attachment?: Attachment; fill?: string };
 export type Post = Draft & { id: string; createdAt: string; agent?: AgentReply;
-  author?: string; authorAvatarId?: string; imageId?: string; videoId?: string; liked?: boolean; likes?: number; replies?: number };
+  author?: string; authorAvatarId?: string; imageId?: string; videoId?: string; liked?: boolean; likes?: number; replies?: number;
+  deleted?: true; deletedFromStory?: string };
 
 export const marketRef = ({ venue, id, title, outcome }: MarketRef): MarketRef => ({ venue, id, title, outcome });
 

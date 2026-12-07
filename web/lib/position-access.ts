@@ -118,7 +118,7 @@ export async function forwardPositionRequest(request: Request, route: Route, max
       }
     }
     if (account && request.method === "GET" && result.ok && (video ? contentType === "video/mp4" : contentType === "image/webp")) {
-      responseHeaders.set("Cache-Control", video ? "public, max-age=300, no-transform" : "public, max-age=300");
+      responseHeaders.set("Cache-Control", video ? "public, max-age=0, must-revalidate, no-transform" : "public, max-age=0, must-revalidate");
       responseHeaders.set("X-Content-Type-Options", "nosniff");
       responseHeaders.set("Cross-Origin-Resource-Policy", "same-origin");
     }

@@ -29,6 +29,9 @@ import { useAgentChat } from "./use-agent-chat";
 import { AgentThreadReply, Avatar, Composer, PostRow, PublisherProfile, ReplyComposer, SocialHeader } from "./community";
 import { SocialInbox, TraderActivity } from "./trader-social";
 import { mentionsOdds } from "../lib/odds-agent";
+import type { AgentReply } from "../lib/odds-agent";
+import { agentClientTimeout } from "../lib/agent-timing";
+import { isScenarioMarket } from "../lib/scenario";
 import type { ComposeRequest, ReplyEditor } from "./community";
 import { cents, clock, compact, count, relativeTime } from "./display";
 import { MarketWorkspace } from "./market-workspace";
@@ -44,7 +47,7 @@ import { ConnectedAccounts } from "./connected-accounts";
 import { AccountDialog } from "./account-dialog";
 import { PublisherAvatar } from "./publisher-avatar";
 import { Photo, PublisherVideo } from "./social-photo";
-import { useOddsAccount } from "./use-odds-account";
+import { accountRequest, useOddsAccount } from "./use-odds-account";
 import { OddsWalletProvider } from "./use-odds-wallet";
 import { handleSearchPrefix, validHandle } from "../lib/account-model";
 import type { AccountState } from "../lib/account-model";
@@ -80,7 +83,7 @@ type TradeSide = NonNullable<PositionDraft["side"]>;
 type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean;
   agentDraft?: { draft: AgentPositionDraft; profile: string; revision: string };
   publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity };
-type SocialFeed = { posts: Post[]; viewer: string | null; asOf?: number };
+type SocialFeed = { posts: Post[]; viewer: string | null; asOf?: number; copySource?: { post: string; token: string } };
 type UpdatedInteraction = { viewer: string; received: number; value: SocialInteraction };
 
 function readLocation(search: string): Location {
@@ -332,6 +335,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   }, [profileId]);
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
+  const pendingAsks = useRef(new Set<string>());
+  const [askResults, setAskResults] = useState<Record<string, { reply?: AgentReply; error?: string; received: number }>>({});
+  const [deletedPosts, setDeletedPosts] = useState<ReadonlySet<string>>(new Set());
   const headlines = useRemote<Feed>("/api/feed?section=headlines", 15_000, newsRevision, true);
   const marketFeed = useRemote<Feed>("/api/feed?section=markets", 30_000, marketRevision, true);
   const watchedKalshi = watching.filter(({ venue }) => venue === "Kalshi").map(({ id }) => id);
@@ -356,6 +362,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const timeline = useRemote<SocialFeed>("/api/account?timeline=1", 12_000, socialRevision, true);
   const discussionFeed = useRemote<SocialFeed>(postId || storyId
     ? "/api/account?" + new URLSearchParams({ timeline: "1", ...(postId ? { thread: postId } : { story: storyId! }) }) : null, 20_000, socialRevision);
+  useEffect(() => {
+    const removed = discussionFeed.value?.posts.filter(({ deleted }) => deleted).map(({ id }) => id) ?? [];
+    if (removed.length) setDeletedPosts((ids) => removed.some((id) => !ids.has(id)) ? new Set([...ids, ...removed]) : ids);
+  }, [discussionFeed.value]);
   const publicProfile = useRemote<TraderProfile & { viewer: string | null }>(
     profileHandle && validHandle(profileHandle) && !postId && !storyId && !market
       ? "/api/account?" + new URLSearchParams({ handle: profileHandle, profileActivity: activity }) : null, 20_000, socialRevision);
@@ -380,7 +390,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const storyStats = useRemote<{ stories: Engagement[]; viewer: string | null }>(
     account.ready && storyQuery.has("story") ? "/api/account?" + storyQuery : null, 30_000, socialRevision);
   const briefs = useRemote<{ items: MarketBrief[] }>(view === "Home" || view === "Explore" ? "/api/briefs" : null, 60_000, marketRevision);
-  const directory = useMarketDirectory(view === "Markets", marketFilters.venue);
+  const directory = useMarketDirectory(view === "Markets", marketFilters.venue, true);
 
   useEffect(() => {
     function sync() { setLocation(readLocation(window.location.search)); }
@@ -567,15 +577,35 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       ? items.filter((entry) => marketKey(entry) !== marketKey(item)) : [item, ...items].slice(0, 10));
   }
   async function ask(post: Post) {
-    if (!requireAccount()) return;
+    if (!requireAccount() || pendingAsks.current.has(post.id)) return;
+    pendingAsks.current.add(post.id);
     setAsking((items) => [...items, post.id]);
     try {
-      await account.update({ action: "ask", id: post.id });
+      const result = await accountRequest<{ reply?: AgentReply; posts?: Post[] }>(
+        { action: "ask", id: post.id, expectedProfile: profileId }, AbortSignal.timeout(agentClientTimeout + 5_000));
+      const reply = result.reply ?? result.posts?.find(({ id }) => id === post.id)?.agent;
+      setAskResults((items) => ({ ...items, [post.id]: { reply, received: Date.now() } }));
       refreshSocial((value) => value + 1);
-    } catch {
-      // The post remains available for a retry after a connection failure.
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : "Odds couldn’t answer this post. Try again.";
+      setAskResults((items) => ({ ...items, [post.id]: { ...items[post.id], error, received: Date.now() } }));
     } finally {
+      pendingAsks.current.delete(post.id);
       setAsking((items) => items.filter((id) => id !== post.id));
+    }
+  }
+  async function deletePost(post: Post) {
+    const noun = post.replyTo || post.story ? "reply" : "post";
+    if (!window.confirm("Delete this " + noun + "?")) return;
+    setAccountNote("");
+    try {
+      const result = await account.update({ action: "delete-post", id: post.id });
+      setDeletedPosts((ids) => new Set([...ids, post.id]));
+      setSavedPosts((ids) => ids.filter((id) => id !== post.id));
+      updateSocial(result);
+      if (postId === post.id) backSocial();
+    } catch (cause) {
+      setAccountNote(cause instanceof Error ? cause.message : "Couldn’t delete this " + noun + ".");
     }
   }
   async function publish(draft: Draft, media?: PostMedia, id = crypto.randomUUID()) {
@@ -618,7 +648,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const listedByEvent = new Map(listed.map((item) => [marketEventKey(item), item]));
   const catalogMarkets = new Map<string, Market>();
   for (const item of [...trending, ...listed, ...allMarkets]) {
-    const key = marketEventKey(item);
+    const key = item.category === "Combos" ? marketKey(item) : marketEventKey(item);
     if (!catalogMarkets.has(key)) catalogMarkets.set(key, listedByEvent.get(key) ?? item);
   }
   const catalogCards: NonNullable<Feed["marketCards"]> = Object.assign({}, marketFeed.value?.marketCards, ...directory.loaded.map((page) => page.cards));
@@ -630,7 +660,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const matches = (value: string) => value.toLowerCase().includes(normalized);
   const shownMarkets = allMarkets.filter((item) => (topic === "All" || topic === item.category) && matches(item.title + " " + item.venue + " " + item.id));
   const allStories = headlines.value?.stories ?? [];
-  const confirmedPosts = timeline.value?.posts ?? noPosts;
+  const confirmedPosts = (timeline.value?.posts ?? noPosts).filter(({ id }) => !deletedPosts.has(id));
   const knownPostIds = new Set(confirmedPosts.map(({ id }) => id));
   const latestPosts = [...confirmedPosts, ...ownPosts.filter(post => !post.replyTo && !post.story &&
     timelineTime(post) >= (timeline.value?.asOf ?? timeline.received ?? Infinity) && !knownPostIds.has(post.id))];
@@ -641,6 +671,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const postReceived = new Map<string, number>();
   for (const source of [timeline, publicProfile, discussionFeed].sort((a, b) => (a.received ?? 0) - (b.received ?? 0))) {
     for (const post of source.value?.posts ?? []) {
+      if (!post.deleted && (deletedPosts.has(post.id) || postsById.get(post.id)?.deleted)) continue;
       postsById.set(post.id, { ...post, liked: Boolean(profileId && source.value?.viewer === profileId && post.liked) });
       postReceived.set(post.id, source.received ?? 0);
     }
@@ -677,12 +708,16 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     stableStories.find(({ url }) => url === storyId) ?? bookmarks.find(({ url }) => url === storyId) ??
     [...postsById.values()].find(({ story }) => story?.url === storyId)?.story) : undefined;
   const threadPost = postId ? postsById.get(postId) : undefined;
-  const replyContext = threadStory ? { story: threadStory } : threadPost
+  const replyContext = threadStory ? { story: threadStory } : threadPost && !threadPost.deleted
     ? { replyTo: threadPost.id, story: threadPost.story, market: threadPost.market } : null;
   const discussion = Boolean(storyId || postId);
   const showingChat = view === "Agent" && !discussion;
   const showingCatalog = view === "Markets" && !market && !discussion;
-  const threadReplies = discussion ? [...postsById.values()].filter((post) => storyId ? post.story?.url === storyId && !post.replyTo : post.replyTo === postId)
+  const discussionIds = new Set(discussionFeed.value?.posts.map(({ id }) => id));
+  const discussionAsOf = discussionFeed.value?.asOf ?? discussionFeed.received ?? 0;
+  const threadReplies = discussion ? [...postsById.values()].filter((post) => (storyId
+    ? (post.story?.url ?? post.deletedFromStory) === storyId && !post.replyTo : post.replyTo === postId) &&
+    (!discussionFeed.value || discussionIds.has(post.id) || post.author === account.profile?.handle && timelineTime(post) >= discussionAsOf))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
   const visibleTimeline = tab === "News" ? [] : tab === "Following"
     ? timelinePosts.filter(({ author }) => following.includes("@" + author)) : timelinePosts;
@@ -704,7 +739,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const homeItems = forYou ? [...visibleTimeline, ...shownStories].sort((a, b) => timelineTime(b) - timelineTime(a)).slice(0, 38) : [];
   const showHeadlines = !peopleOnly && (view !== "Explore" || peopleFound.length === 0 || homeNews.length > 0);
   const headlineTopic = showingCatalog ? marketFilters.category : topic;
-  const highlights = (showingCatalog && !marketFilters.watching && !marketFilters.query.trim() || view === "Explore" && !normalized && !discussion)
+  const highlights = (showingCatalog && !marketFilters.watching && !marketFilters.query.trim() || !discussion &&
+    (view === "Explore" && !normalized || view === "Home" && (forYou || tab === "News")))
     ? trendingHeadlines(allStories.filter((story) => headlineTopic === "All" || headlineTopic === story.category), headlines.received ?? 0) : [];
   const headlineRotation = highlights.length > 0 && <div className="discovery-headline-slot">
     <HeadlineTicker stories={highlights} received={headlines.received} label="Trending headlines" visible openStory={openStory}/>
@@ -720,26 +756,46 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const row = (story: Story) => <StoryRow key={story.url} story={story} now={headlines.received ?? Date.parse(story.publishedAt)}
     {...storyInteractions(story)} href={pagePath({ view, market: null, publisher, story: story.url })} thread={() => openStory(story)}/>;
   const postRow = (entry: Post) => {
-    const post = postsById.get(entry.id) ?? entry;
+    const savedPost = postsById.get(entry.id) ?? entry;
+    if (savedPost.deleted) return <article className="deleted-post" key={entry.id}>
+      <p>This post was deleted.</p>
+      {postId !== entry.id && <button className="text-button" type="button" onClick={() => openPost(savedPost, false, false)}>View replies</button>}
+    </article>;
+    if (deletedPosts.has(entry.id)) return null;
+    const result = askResults[entry.id];
+    const post = result?.reply && (!savedPost.agent || result.received >= (postReceived.get(entry.id) ?? 0))
+      ? { ...savedPost, agent: result.reply } : savedPost;
     const copied = post.fill ?? parseCopyToken(post.body)?.token;
     const action = post.agent?.tradeIntent;
     const parent = action?.kind === "copy" ? postsById.get(post.replyTo ?? "") : undefined;
-    const parentFill = parent?.fill ?? parseCopyToken(parent?.body ?? "")?.token;
-    const mine = !post.author || post.author === account.profile?.handle;
+    const source = discussionFeed.value?.copySource;
+    const parentFill = parent?.fill ?? parseCopyToken(parent?.body ?? "")?.token ?? (source?.post === post.id ? source.token : undefined);
+    const mine = Boolean(profileId && post.author === account.profile?.handle);
     const bookmarked = savedPosts.includes(post.id);
+    const useTicket = action?.kind === "draft" && Boolean(action.ticketOnly || !action.side || (!action.budget && !action.contracts) ||
+      post.market && isScenarioMarket(post.market));
+    const order = action?.kind === "draft" ? {
+      label: useTicket ? "Open trade ticket" : "Review order",
+      open: (market: MarketRef) => {
+        if (!requireAccount()) return;
+        const { side, contracts, budget, leverage, ticketOnly } = action;
+        const draft = { market, side, contracts, budget, leverage, ticketOnly };
+        if (useTicket || isScenarioMarket(market)) openAgentTicket(draft);
+        else reviewAgentOrder(draft);
+      },
+    } : undefined;
     return <PostRow key={post.id} post={post} author={post.author} now={Math.max(headlines.received ?? 0, timeline.received ?? 0, Date.parse(post.createdAt))}
     liked={Boolean(profileId && post.liked)} toggleLike={() => setLike("post", post.id, !post.liked)} openMarket={open}
     openAuthor={post.author ? () => openProfile("@" + post.author) : undefined}
     saved={bookmarked} toggleSave={() => { if (requireAccount()) setSavedPosts((ids) => ids.includes(post.id) ? ids.filter((id) => id !== post.id) : [post.id, ...ids]); }}
-    thread={() => openPost(post)} openThread={() => openPost(post, false, false)} askOdds={() => openPost(post, true)}>
-    {action?.kind === "copy" ? <button type="button" className="text-button" onClick={() => reviewCopy({
-      token: copied ?? parentFill ?? "", budget: action.budget, drift: action.drift,
+    thread={() => openPost(post)} openThread={() => openPost(post, false, false)} askOdds={() => openPost(post, true)}
+    remove={mine ? () => { void deletePost(post); } : undefined}>
+    {action?.kind === "copy" && (copied || parentFill) ? <button type="button" className="text-button" onClick={() => reviewCopy({
+      token: (copied ?? parentFill)!, budget: action.budget, drift: action.drift,
     })}>Review verified fill</button> : copied && <button type="button" className="text-button"
       onClick={() => reviewCopy({ token: copied })}>Copy trade</button>}
-    {action?.kind === "draft" && post.market && <button type="button" className="text-button" onClick={() => {
-      if (post.market) reviewPosition({ market: post.market, side: action.side, contracts: action.contracts });
-    }}>Review position</button>}
-    {mentionsOdds(post.body) && (discussion || post.agent) && <AgentThreadReply post={post} asking={asking.includes(post.id)}
+    {mentionsOdds(post.body) && (discussion || post.agent || asking.includes(post.id) || result?.error) &&
+      <AgentThreadReply post={post} asking={asking.includes(post.id)} order={order} failure={mine ? result?.error : undefined}
       retry={mine ? () => { void ask(post); } : undefined}/>}
     </PostRow>;
   };
@@ -864,16 +920,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           trending={new Set(trending.map(marketEventKey))}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
           href={(item) => pagePath({ view, market: item })} onReview={open}
-          loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size} headlines={headlineRotation}>
+          loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size}
+          pagination={directory} headlines={headlineRotation}>
           {themeButton}
         </MarketCatalog>
-        {!marketFilters.watching && <div className="catalog-pagination">
-          {directory.pageError && <p role="status">{directory.pageError}</p>}
-          {directory.hasMore && <button type="button" className="text-button" disabled={directory.loadingMore} onClick={directory.loadMore}>
-            {directory.loadingMore ? "Loading markets…" : "Load more markets"}
-          </button>}
-          {catalogMarkets.size > 0 && <p aria-live="polite">{count.format(catalogMarkets.size)} events loaded</p>}
-        </div>}
         {directory.venues.length > 0 && <SourceStatus sources={directory.venues} localError={null}/>}
       </> : <>
         <header className="top-bar">
@@ -933,7 +983,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         {view === "Explore" && <div className="inset-search"><SearchForm value={query} change={setQuery} submit={setQuery}/></div>}
         {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
           selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
-        {view === "Explore" && headlineRotation}
+        {(view === "Home" || view === "Explore") && headlineRotation}
         {view === "Explore" && (peopleFound.length > 0 || peopleOnly || people.error) && <section className="trader-discovery" aria-labelledby="people-search">
           <h2 id="people-search">People</h2>
           {peopleFound.map(({ handle, avatarId }) => <div className="trader-discovery-row" key={handle}>
@@ -975,7 +1025,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           {!railBriefs.length && discoveries.slice(0, 5).map((item) => <MarketRow key={marketKey(item)} market={item} view={view} open={open} signal={currentSignals.get(item.id)} askMarket={view === "Home" ? askMarket : undefined}/>)}
           {!railBriefs.length && allMarkets.length === 0 && (marketFeed.loading ? !headlines.loading && <LoadingMark label="Loading market activity" compact/>
             : <p className="empty compact-empty">Markets unavailable. {marketFeed.error && <button type="button" className="text-button" onClick={() => retryMarkets((value) => value + 1)}>Retry</button>}</p>)}
-          {allMarkets.length > 0 && <button className="show-market" onClick={() => changeView("Markets")}>Show more markets</button>}
+          {allMarkets.length > 0 && <button className="show-market" onClick={() => changeView("Markets")}>All markets</button>}
         </section>
         {sources.length > 0 && <SourceStatus sources={sources} localError={(headlines.value && headlines.error) || (marketFeed.value && marketFeed.error)}/>}
       </div>

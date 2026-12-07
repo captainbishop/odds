@@ -1,6 +1,7 @@
 "use client";
 
 import type { TradeShare } from "../lib/community";
+import { ChevronRight } from "lucide-react";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { localScenariosEnabled, localThesisExitsEnabled, localPositionStatus, localTrader, requestLocalQuote } from "../lib/position-chain";
@@ -41,7 +42,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   const positionsHeading = useId();
   const [allowExit, setAllowExit] = useState(false);
   const [thesis, setThesis] = useState("");
-  const [thesisIntent, setThesisIntent] = useState<{ text: string; result: ThesisIntentReview | "unavailable" } | null>(null);
+  const [thesisIntent, setThesisIntent] = useState<{ text: string; result: ThesisIntentReview | "unavailable"; selected?: true } | null>(null);
   const [review, setReview] = useState<{ quote: PositionQuote; entryLimit?: number; budget: bigint | null;
     sizeByMargin: boolean; watch?: EntryWatchReference } | null>(null);
   const quote = review?.quote;
@@ -60,6 +61,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   const seconds = quote ? Math.max(0, Math.ceil((quote.reviewUntil - now) / 1000)) : 0;
   const wantedThesis = allowExit ? officialReleaseWatch ? scenarioThesis : thesis.trim() : undefined;
   const checkedIntent = thesisIntent?.text === wantedThesis ? thesisIntent?.result : undefined;
+  const selectedTrigger = checkedIntent && thesisIntent?.selected ? wantedThesis : undefined;
   const matchesApproval = quote?.thesisExit?.thesis === wantedThesis;
   const pending = records.some(({ state }) => state === "pending");
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
@@ -159,21 +161,27 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
           Let Odds close if my thesis changes
         </label>
         {allowExit && <>
-          {officialReleaseWatch ? <p className="fine">{scenarioThesis}</p> : <label>What needs to stay true, or what should trigger an exit?
+          {officialReleaseWatch ? <p className="fine">{scenarioThesis}</p> : selectedTrigger ? <div className="thesis-selected">
+            <strong>Your exit trigger</strong>
+            <button type="button" className="text-button" disabled={busy} onClick={() => setThesisIntent(null)}>Edit</button>
+            <p>{selectedTrigger}</p>
+          </div> : <label>What news would change your mind?
             <textarea value={thesis} rows={2} maxLength={thesisLimit} disabled={busy}
-              placeholder="Rates stay unchanged. Exit if the Fed announces a cut."
+              placeholder={detail.market.category === "Sports"
+                ? "Example: Exit if the team confirms a key player won’t play." : "Write a thesis or an exit condition for this market."}
               onChange={event => { setThesis(event.target.value); setThesisIntent(null); }}/>
           </label>}
           {checkedIntent === "unavailable" ? <p className="fine" role="status">Odds couldn’t check this wording. Retry, or place the order without delegating an exit.</p>
-            : checkedIntent?.kind === "clarify" ? <div className="position-thesis-form" aria-label="Clarify exit trigger">
-              <p role="status">{checkedIntent.question}</p>
-              {checkedIntent.choices.map(({ label, condition }) => <button key={condition} type="button" className="text-button"
-                disabled={busy} title={condition} onClick={() => {
+            : checkedIntent?.kind === "clarify" ? <section className="thesis-clarification" aria-label="Clarify exit trigger">
+              <p className="thesis-question" role="status">{checkedIntent.question}</p>
+              {checkedIntent.choices.map(({ label, condition }) => <button key={condition} type="button" className="thesis-choice"
+                disabled={busy} onClick={() => {
                   setThesis(condition);
-                  setThesisIntent({ text: condition, result: { kind: "clear", explanation: condition } });
-                }}>{label}</button>)}
-            </div> : checkedIntent?.kind === "clear" && checkedIntent.explanation !== wantedThesis ? <p role="status" className="fine">{checkedIntent.explanation}</p> : null}
-          <p className="fine">Your opening signature lets Odds close this position at a fresh venue mark when a newer report contradicts your thesis or confirms an explicit exit condition. You can revoke while the position is open.</p>
+                  setThesisIntent({ text: condition, result: { kind: "clear", explanation: condition }, selected: true });
+                  requestAnimationFrame(() => reviewAction.current?.focus({ preventScroll: true }));
+                }}><span><strong>{label}</strong><span>{condition}</span></span><ChevronRight size={16} aria-hidden="true"/></button>)}
+            </section> : checkedIntent?.kind === "clear" && checkedIntent.explanation !== wantedThesis ? <p role="status" className="fine">{checkedIntent.explanation}</p> : null}
+          <p className="fine">Signing lets Odds close this position at a fresh venue mark if new reporting meets your terms. Revoke from your open position.</p>
         </>}
       </div>}
       {orderChanged ? <p role="status" className="perp-blocked">The order or market terms changed. Close this review and review again.</p>

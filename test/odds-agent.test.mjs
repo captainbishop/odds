@@ -15,6 +15,50 @@ const ask = (input) => askAgent(new Request("https://odds.example/api/agent", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
 }));
 
+test("the public Agent distinguishes market creation from order preparation and carries the latest context to the model", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  const history = [{ question: "@Odds can we trade this final?", answer: "The winning team is the outcome." }];
+  const routes = ["clarify-market", "community-create", "draft"];
+  const model = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.hostname, "api.groq.com");
+    const input = JSON.parse(JSON.parse(options.body).messages[1].content);
+    assert.deepEqual(input.history, history);
+    assert.equal(typeof input.prompt, "string");
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ kind: routes.shift(), side: "up", contracts: 12 }) } }] });
+  });
+  const ambiguous = await ask({ prompt: "@Odds can you open a market for me?", history });
+  assert.equal(ambiguous.status, 200);
+  assert.match((await ambiguous.json()).answer, /existing market.*publish a new community market/);
+  const publish = await ask({ prompt: "@Odds I want to publish a new contract for other traders to trade", history });
+  assert.equal(publish.status, 200);
+  assert.equal((await publish.json()).communityCreate, true);
+  const draft = await ask({ prompt: "@Odds can you open a long for 12 units?", history });
+  assert.equal(draft.status, 200);
+  const order = await draft.json();
+  assert.equal(order.tradeIntent.contracts, 12);
+  assert.match(order.answer, /Which market is this for/);
+  assert.equal(model.mock.callCount(), 3);
+});
+
+test("public follow-ups accept a bounded history with multilingual text", async (t) => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  const history = Array.from({ length: 3 }, () => ({ question: "@Odds " + "赛".repeat(494), answer: "答".repeat(630) }));
+  const body = JSON.stringify({ prompt: "@Odds please open a market", history });
+  assert.ok(Buffer.byteLength(body) > 8192);
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.deepEqual(JSON.parse(JSON.parse(options.body).messages[1].content).history, history);
+    return Response.json({ choices: [{ message: { content: '{"kind":"clarify-market"}' } }] });
+  });
+  const response = await askAgent(new Request("https://odds.example/api/agent", { method: "POST", body,
+    headers: { "Content-Length": String(Buffer.byteLength(body)) } }));
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).answer, /existing market/);
+});
+
 test("the community trade interpreter checks an explicitly requested stake and needs attached market context", async (t) => {
   const key = process.env.GROQ_API_KEY;
   process.env.GROQ_API_KEY = "test-key";

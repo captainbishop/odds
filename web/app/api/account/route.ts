@@ -115,7 +115,7 @@ function readVideo(store: AccountStore, id: string, rangeHeader: string | null) 
   const bytes = store.videoBytes(id, start, end - start + 1);
   if (!bytes) return error("Video not found.", 404);
   return new Response(Uint8Array.from(bytes).buffer, { status: rangeHeader === null ? 200 : 206, headers: {
-    "Content-Type": "video/mp4", "Cache-Control": "public, max-age=300, no-transform",
+    "Content-Type": "video/mp4", "Cache-Control": "public, max-age=0, must-revalidate, no-transform",
     "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Accept-Ranges": "bytes",
     "Content-Length": String(bytes.length),
     ...(rangeHeader === null ? {} : { "Content-Range": `bytes ${start}-${end}/${size}` }),
@@ -152,7 +152,7 @@ async function handle(request: Request) {
       if (imageId !== null) {
         const image = mediaId.test(imageId) && store.socialImage(imageId);
         return image ? new Response(Uint8Array.from(image).buffer, { headers: {
-          "Content-Type": "image/webp", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff",
+          "Content-Type": "image/webp", "Cache-Control": "public, max-age=0, must-revalidate", "X-Content-Type-Options": "nosniff",
           "Cross-Origin-Resource-Policy": "same-origin",
         } }) : error("Photo not found.", 404);
       }
@@ -179,7 +179,11 @@ async function handle(request: Request) {
       if (params.get("timeline") === "1") {
         const thread = params.get("thread"), story = params.get("story");
         if (thread !== null && !postId.test(thread) || story !== null && (story.length > 2048 || !URL.canParse(story))) return error("Thread not found.", 404);
-        return json({ posts: store.timeline(current, thread ?? undefined, story ?? undefined), viewer: current, asOf: now });
+        const posts = store.timeline(current, thread ?? undefined, story ?? undefined);
+        const root = thread ? posts[0] : undefined;
+        const source = root?.agent?.tradeIntent?.kind === "copy" && root.replyTo ? store.findPost(root.replyTo) : null;
+        const fill = source?.fill ?? parseCopyToken(source?.body ?? "")?.token;
+        return json({ posts, viewer: current, asOf: now, ...(fill && root ? { copySource: { post: root.id, token: fill } } : {}) });
       }
       return json(store.state(current, session));
     }
@@ -337,14 +341,22 @@ async function handle(request: Request) {
       const post = { ...draft, id, createdAt: new Date(now).toISOString() };
       const saved = store.publish(current, post, photo, video);
       if (saved === "duplicate") return error("That post was already saved.", 409);
+      if (saved === "missing-parent") return error("This conversation is unavailable.", 404);
       if (saved === "video-storage-full") return error("Video storage is full.", 507);
       if (draft.replyTo) interaction = store.postInteraction(draft.replyTo, current);
       else if (draft.story) interaction = { kind: "story", ...store.storyEngagement([draft.story.url], current)[0] };
+    } else if (input.action === "delete-post") {
+      const id = text(input.id, 36);
+      const post = postId.test(id) ? store.deleteOwnedPost(id, current) : null;
+      if (!post) return error("Post unavailable.", 404);
+      if (post.replyTo) interaction = store.postInteraction(post.replyTo, current);
+      else if (post.story) interaction = { kind: "story", ...store.storyEngagement([post.story], current)[0] };
     } else if (input.action === "like") {
       const id = text(input.id, 36);
       if (!postId.test(id) || typeof input.wanted !== "boolean" || !store.hasPost(id)) return error("Post unavailable.", 404);
       store.like(id, current, input.wanted);
       interaction = store.postInteraction(id, current);
+      if (!interaction) return error("Post unavailable.", 404);
     } else if (input.action === "like-story") {
       const story = storyLink(input.story);
       if (!story || typeof input.wanted !== "boolean") return error("Choose a headline.");
@@ -355,16 +367,22 @@ async function handle(request: Request) {
       const post = postId.test(id) ? store.ownPost(id, current) : null;
       if (!post || !mentionsOdds(post.body)) return error("Tag @Odds in your post to ask.", 404);
       const parent = post.replyTo ? store.findPost(post.replyTo) : null;
+      const prior = store.publicAgentHistory(post, current);
       const response = await fetch(new URL("/api/agent", config.origin), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: post.body, market: post.market, story: post.story?.url, headline: post.story?.title,
           sharedFill: Boolean(post.fill || parent?.fill || parseCopyToken(post.body) || parseCopyToken(parent?.body ?? "")),
+          history: prior.map(({ body, agent }) => ({ question: body, answer: (agent?.answer ?? agent?.points.join(" "))?.slice(0, 630) })),
+          previousLookup: prior.flatMap(({ agent }) => agent?.marketLookup ? [agent.marketLookup.query] : []).at(-1),
           postContext: parent && { id: parent.id, body: parent.body } }),
-        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(agentClientTimeout) });
-      const reply = await response.json().catch(() => null) as AgentReply | null;
-      if (!response.ok || !reply || typeof reply.title !== "string" || !Array.isArray(reply.points) || !Array.isArray(reply.evidence)) {
-        return error("Odds Agent is unavailable. Try again.", 503);
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(agentClientTimeout) }).catch(() => null);
+      const reply = await response?.json().catch(() => null) as AgentReply | null;
+      if (!response?.ok || !reply || typeof reply.title !== "string" || !Array.isArray(reply.points) || !Array.isArray(reply.evidence)) {
+        return error(response?.headers.has("Retry-After") ? "Odds Agent is busy. Try again shortly." : "Odds couldn’t answer this post. Try again.", 503);
       }
-      store.answer(id, reply);
+      if (store.session(session, Date.now()) !== current) return error("Sign in to ask Odds.", 401);
+      const sources = [...prior.map((turn) => turn.id), ...(parent ? [parent.id] : [])];
+      if (!store.answer(id, reply, current, sources)) return error("The conversation changed while Odds was answering. Try again.", 409);
+      return json({ ...store.state(current, session), reply });
     } else return error("Choose an Odds account action.");
     return json({ ...store.state(current, session), ...(interaction ? { interaction } : {}) });
   } finally { store.close(); }

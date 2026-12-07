@@ -11,6 +11,8 @@ import { marketKey } from "../lib/types";
 import { cents, compact, count } from "./display";
 import { CategoryBar } from "./category-bar";
 import { HeadlineTicker } from "./market-news";
+import { LoadingMark } from "./loading-mark";
+import type { ReactNode } from "react";
 import { useRemote } from "./use-odds";
 
 const icons = { Crypto: Bitcoin, Sports: Trophy, Politics: Landmark, Economics: Landmark,
@@ -97,13 +99,13 @@ function FeaturedChart({ market, visible, preview }: { market: Market; visible: 
   </figure>;
 }
 
-function FeaturedMarket({ market, card, delayed, visible, preview, headlines }: {
-  market: Market; card?: MarketCardDetails; delayed: boolean; visible: boolean; preview?: Preview;
+function FeaturedMarket({ market, card, delayed, visible, preview, headlines, fallback }: {
+  market?: Market; card?: MarketCardDetails; delayed: boolean; visible: boolean; preview?: Preview; fallback?: ReactNode;
   headlines: { value: Feed | null; received: number | null; error: string | null };
 }) {
-  const title = card?.title ?? market.title;
-  return <article className="landing-featured" data-market-tone={market.category} aria-labelledby="landing-featured-title">
-    <header>
+  const title = card?.title ?? market?.title;
+  return <article className="landing-featured" data-market-tone={market?.category} aria-labelledby={market ? "landing-featured-title" : undefined}>
+    {market ? <><header>
       <MarketArt key={card?.imageUrl} market={market} imageUrl={card?.imageUrl}/>
       <div><p className="landing-market-meta">{market.venue} · {market.category}{delayed && " · Delayed"}</p>
         <h2 id="landing-featured-title"><Link href={marketHref(market)} prefetch={false}>{title}</Link></h2></div>
@@ -118,7 +120,7 @@ function FeaturedMarket({ market, card, delayed, visible, preview, headlines }: 
         <Link className="landing-primary" href={marketHref(market)} prefetch={false}>Open market <ArrowRight size={16} aria-hidden="true"/></Link>
       </div>
       <FeaturedChart key={marketKey(market)} market={market} visible={visible} preview={preview}/>
-    </div>
+    </div></> : fallback}
     <HeadlineTicker stories={trendingHeadlines(headlines.value?.stories ?? [], headlines.received ?? 0)} received={headlines.received} visible={visible}
       label="Trending headlines" empty={headlines.error ? "Headlines are temporarily unavailable." : undefined}/>
   </article>;
@@ -227,15 +229,16 @@ export function LandingMarkets() {
     <CategoryBar categories={categories} featured={primaryCategories} wideOnly={["Business", "World"]}
       selected={category} select={(category) => { setCategory(category); setSelection(undefined); setLookAhead(1); setRotation(0); }}
       label="Market categories" moreLabel="More market categories" className="landing-category-nav"/>
-    {loading ? <div className="landing-market-placeholder" role="status">Loading markets…</div> : error && !value ? <div className="landing-market-placeholder" role="status">
-      <p>Market prices are temporarily unavailable.</p><button type="button" className="text-button" onClick={() => setRetry((count) => count + 1)}>Try again</button>
-    </div> : null}
-    {featured && <div className="landing-discover-hero">
+    {(featured || loading || error && !value || !terms.length && Boolean(headlines.value?.stories.length)) &&
+      <div className="landing-discover-hero">
       <div className="landing-featured-slot" ref={hero}>
-        <FeaturedMarket market={featured} card={value?.marketCards?.[marketKey(featured)]} delayed={delayed(featured)}
-          visible={visible} headlines={headlines} preview={selection?.key === marketKey(featured) ? selection?.preview : undefined}/>
+        <FeaturedMarket market={featured} card={featured && value?.marketCards?.[marketKey(featured)]} delayed={Boolean(featured && delayed(featured))}
+          visible={visible} headlines={headlines} preview={featured && selection?.key === marketKey(featured) ? selection.preview : undefined}
+          fallback={loading ? <LoadingMark compact label="Loading markets"/> : error && !value ? <div className="landing-market-placeholder" role="status">
+            <p>Market prices are temporarily unavailable.</p><button type="button" className="text-button" onClick={() => setRetry((count) => count + 1)}>Try again</button>
+          </div> : null}/>
       </div>
-      {trending.length > 0 && <aside className="landing-activity" aria-labelledby="landing-activity-title" ref={activity}>
+      {featured && trending.length > 0 && <aside className="landing-activity" aria-labelledby="landing-activity-title" ref={activity}>
         <header><h2 id="landing-activity-title">Market activity</h2></header>
         <ul>{trending.map((market) => <li key={marketKey(market)}>
           <Link href={marketHref(market)} prefetch={false}><span><span className="landing-activity-title">{market.title}</span><small>{market.venue}</small></span>

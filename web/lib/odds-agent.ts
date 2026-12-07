@@ -26,6 +26,7 @@ export type AgentReply = {
   storyAnalysis?: "qwen" | "unavailable" | "insufficient";
   storyAnalysisProvider?: QwenProvider;
   tradeIntent?: AgentTradeIntent;
+  communityCreate?: true;
   clientAction?: "portfolio" | "scenario";
 };
 export const mentionsOdds = (text: string) => /(?:^|[^\w@])@odds(?:agent)?\b/i.test(text);

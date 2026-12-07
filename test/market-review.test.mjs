@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reviewDepth, findVolumeRush, referenceMark, positionReference } from "../web/lib/review.ts";
-import { polyDetail, readChartHistory } from "../web/lib/markets.ts";
+import { polyDetail, readChartHistory, readMarketCatalog } from "../web/lib/markets.ts";
 import { pointAtOrBefore } from "../web/lib/market-history.ts";
 import { rankTrendingMarkets } from "../web/lib/market-discovery.ts";
 import { openingCollateral } from "../web/lib/position-protocol.ts";
@@ -25,6 +25,30 @@ test("trending order updates with venue activity and ranks a verified rush first
   assert.deepEqual(rankTrendingMarkets(markets, new Map()).map(({ id }) => id), ["C", "B", "A", "D"]);
   assert.equal(rankTrendingMarkets(markets, new Map([["A", { ratio: 4 }]]))[0].id, "A");
   assert.equal(rankTrendingMarkets(markets.map((market) => market.id === "D" ? { ...market, volume24h: 500 } : market), new Map())[0].id, "D");
+});
+
+test("the Kalshi combo listing pages through active contracts and ignores finalized ones", async (t) => {
+  const row = { ticker: "KXCOMBO-TEST-A", event_ticker: "KXCOMBO-TEST", title: "A and B both win",
+    status: "active", last_price_dollars: "0.42", volume_24h_fp: "12", close_time: new Date(Date.now() + 86_400_000).toISOString() };
+  const requested = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    assert.equal(url.hostname, "api.elections.kalshi.com");
+    assert.ok(url.pathname.endsWith("/markets"));
+    assert.equal(url.searchParams.get("mve_filter"), "only");
+    assert.equal(url.searchParams.get("status"), "open");
+    const cursor = url.searchParams.get("cursor");
+    requested.push(cursor);
+    return Response.json(cursor === "pageTwo"
+      ? { markets: [{ ...row, ticker: "KXCOMBO-TEST-C" }], cursor: "pageTwo" }
+      : { markets: [row, { ...row, ticker: "KXCOMBO-TEST-B", status: "finalized" }], cursor: "pageTwo" });
+  });
+  const first = await readMarketCatalog([["Kalshi combos", ""]]);
+  assert.deepEqual(first.markets.map(({ venue, id, category }) => [venue, id, category]), [["Kalshi", row.ticker, "Combos"]]);
+  const second = await readMarketCatalog([["Kalshi combos", first.venues[0].next]]);
+  assert.deepEqual(second.markets.map(({ id }) => id), ["KXCOMBO-TEST-C"]);
+  assert.equal(second.venues[0].next, null);
+  assert.deepEqual(requested, [null, "pageTwo"]);
 });
 
 test("market chart aligns separate Kalshi histories on the same time range", async (t) => {
