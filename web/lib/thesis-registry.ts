@@ -8,18 +8,18 @@ import { gtaScenario } from "./scenario.ts";
 import type { ThesisState, ThesisWatch } from "./position-thesis.ts";
 
 type Record = ThesisWatch & { id: string; position: RegisteredPosition; fingerprint: string | null };
-type Row = Omit<Record, "position" | "alert"> & { position: string; alert: string | null };
-type Scan = Pick<Record, "state" | "alert" | "fingerprint">;
+type Row = Omit<Record, "position" | "alert" | "review"> & { position: string; alert: string | null; review: string | null };
+type Scan = Pick<Record, "state" | "alert" | "review" | "fingerprint">;
 const key = (token: string) => createHash("sha256").update(token).digest("hex");
 
-function deserialize({ position, alert, ...row }: Row): Record {
-  return { ...row, position: JSON.parse(position), alert: alert ? JSON.parse(alert) : null };
+function deserialize({ position, alert, review, ...row }: Row): Record {
+  return { ...row, position: JSON.parse(position), alert: alert ? JSON.parse(alert) : null, ...(review && { review: JSON.parse(review) }) };
 }
 
 function publicWatch(row?: Row): ThesisWatch | null {
   if (!row) return null;
-  const { thesis, revision, startedAt, checkedAt, state, alert } = deserialize(row);
-  return { thesis, revision, startedAt, checkedAt, state, alert };
+  const { thesis, revision, startedAt, checkedAt, state, alert, review } = deserialize(row);
+  return { thesis, revision, startedAt, checkedAt, state, alert, ...(review && { review }) };
 }
 
 export function thesisRegistry(path: string) {
@@ -31,19 +31,22 @@ export function thesisRegistry(path: string) {
       CREATE TABLE IF NOT EXISTS thesis_watches (
         id TEXT PRIMARY KEY, revision TEXT NOT NULL, genesis TEXT NOT NULL, vault TEXT NOT NULL,
         position TEXT NOT NULL, thesis TEXT NOT NULL, startedAt INTEGER NOT NULL,
-        checkedAt INTEGER, fingerprint TEXT, alert TEXT, evidenceAt INTEGER, state TEXT NOT NULL
+        checkedAt INTEGER, fingerprint TEXT, alert TEXT, evidenceAt INTEGER, review TEXT, state TEXT NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS thesis_watches_due ON thesis_watches(genesis, state, checkedAt);
       CREATE INDEX IF NOT EXISTS thesis_watches_vault ON thesis_watches(vault, genesis);
     `);
-    const hasEvidenceTime = () => db.prepare("PRAGMA table_info(thesis_watches)").all().some(({ name }) => name === "evidenceAt");
-    if (!hasEvidenceTime()) {
+    const columns = () => new Set(db.prepare("PRAGMA table_info(thesis_watches)").all().map(({ name }) => name));
+    const current = columns();
+    if (!current.has("evidenceAt") || !current.has("review")) {
       db.exec("BEGIN IMMEDIATE");
-      if (!hasEvidenceTime()) {
+      const actual = columns();
+      if (!actual.has("evidenceAt")) {
         db.exec("ALTER TABLE thesis_watches ADD COLUMN evidenceAt INTEGER");
         // Old alerts could have survived a clearing assessment. Require a new assessment after migration.
         db.exec("UPDATE thesis_watches SET fingerprint = NULL WHERE state = 'watching'");
       }
+      if (!actual.has("review")) db.exec("ALTER TABLE thesis_watches ADD COLUMN review TEXT");
       db.exec("COMMIT");
     }
   } catch (error) {
@@ -61,7 +64,7 @@ export function thesisRegistry(path: string) {
         ? db.prepare("INSERT INTO thesis_watches (id, revision, genesis, vault, position, thesis, startedAt, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
           .run(id, revision, position.genesis, position.vault, payload, thesis, startedAt, openingRevision ? "awaiting-open" : "waiting").changes
         : db.prepare(`UPDATE thesis_watches SET revision = ?, thesis = ?, startedAt = ?, checkedAt = NULL,
-            fingerprint = NULL, alert = NULL, evidenceAt = NULL, state = 'waiting' WHERE id = ? AND revision = ? AND genesis = ? AND vault = ?`)
+            fingerprint = NULL, alert = NULL, evidenceAt = NULL, review = NULL, state = 'waiting' WHERE id = ? AND revision = ? AND genesis = ? AND vault = ?`)
           .run(revision, thesis, startedAt, id, expected, position.genesis, position.vault).changes;
       return changed ? publicWatch(get(id)) : null;
     },
@@ -93,9 +96,11 @@ export function thesisRegistry(path: string) {
       const fingerprint = scan ? scan.fingerprint : watch.fingerprint;
       db.prepare(`UPDATE thesis_watches SET checkedAt = ?, state = ?, fingerprint = ?,
         alert = CASE WHEN ? THEN ? ELSE alert END,
+        review = CASE WHEN ? THEN ? ELSE review END,
         evidenceAt = CASE WHEN ? THEN ? ELSE evidenceAt END
         WHERE id = ? AND revision = ? AND (checkedAt IS NULL OR checkedAt <= ?)`).run(
         checkedAt, state, fingerprint, Number(scan?.state === "watching" || scan?.state === "no-reports"), scan?.alert ? JSON.stringify(scan.alert) : null,
+        Number(scan !== null), scan?.state === "watching" && !scan.alert && scan.review ? JSON.stringify(scan.review) : null,
         Number(scan !== null), scan?.state === "watching" && scan.alert ? checkedAt : null,
         watch.id, watch.revision, watch.checkedAt ?? 0,
       );

@@ -27,6 +27,7 @@ function watchStatus(watch: ThesisWatch, failed: boolean) {
   if (watch.state === "ended") return "Watch ended";
   if (watch.state === "waiting" || watch.state === "awaiting-open") return "Waiting for the first check";
   if (watch.state === "no-reports") return "No new related report in monitored sources";
+  if (watch.review && !watch.alert) return "Related report reviewed";
   return watch.alert ? "Report meets your thesis exit criteria" : "No qualifying change in the reports checked";
 }
 
@@ -104,6 +105,7 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
   const delegated = position.thesisExit?.state === "armed";
   const scenario = position.terms.id === gtaScenario.id;
   const alert = watch?.state === "watching" && !pollFailed ? watch.alert : null;
+  const report = alert ?? (watch?.state === "watching" && !pollFailed ? watch.review : null);
   return <>
     {delegated && <div className="position-thesis-permission">
       <span>Odds can close if your thesis changes</span>
@@ -118,12 +120,12 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
       </div>
       <p className="fine">Your thesis or exit condition</p>
       <p>{watch.thesis}</p>
-      {alert && <>
-        <p><strong>Odds’ read</strong> {alert.reason}</p>
-        <blockquote>“{alert.quote}”</blockquote>
-        <a className="outbound" href={alert.url} target="_blank" rel="noreferrer">{alert.title} · {alert.source}</a>
-        <time className="fine" dateTime={alert.publishedAt}>Published {clock(alert.publishedAt)}</time>
-        <details><summary>Settlement rule cited</summary><p>“{alert.rule}”</p></details>
+      {report && <>
+        <p><strong>Odds’ read</strong> {report.reason}</p>
+        <blockquote>“{report.quote}”</blockquote>
+        <a className="outbound" href={report.url} target="_blank" rel="noreferrer">{report.title} · {report.source}</a>
+        <time className="fine" dateTime={report.publishedAt}>Published {clock(report.publishedAt)}</time>
+        <details><summary>Settlement rule cited</summary><p>“{report.rule}”</p></details>
       </>}
     </section>}
     {children(delegated ? null : <button className="text-button position-watch-button" type="button" onClick={() => {

@@ -179,9 +179,10 @@ test("a thesis exit uses only new reporting for the approved position and thesis
       { state: "watching", fingerprint: "fresh-conflict", alert: newest });
     assert.ok(await registry.closeEvidence(position.vault, "local", commitment, correctedAt - 1));
     registry.record(registry.due("local", correctedAt)[0], correctedAt,
-      { state: "watching", fingerprint: "corrected", alert: null });
+      { state: "watching", fingerprint: "corrected", alert: null, review: newest });
     assert.equal(await registry.closeEvidence(position.vault, "local", commitment, correctedAt), null);
     assert.equal(registry.read(token)?.alert, null);
+    assert.deepEqual(registry.read(token)?.review, newest);
   } finally {
     registry.close();
     await unlink(path);
@@ -204,11 +205,13 @@ test("the thesis worker distinguishes no relevant coverage from a checked exit c
     url: "https://example.com/bitcoin-core", publishedAt: new Date(startedAt + 1_000).toISOString() };
   const earlier = { ...story, url: "https://example.com/earlier", publishedAt: new Date(startedAt - 1_000).toISOString() };
   const unrelated = { ...story, title: "Gold climbs on central bank demand", url: "https://example.com/gold" };
+  let evidence = story;
+  let resultShape = [0, story.title, rule, "The stated exit condition was met on the production network."];
   const model = t.mock.method(globalThis, "fetch", async (_url, request) => {
     const [system, input] = JSON.parse(request.body).messages;
     assert.match(system.content, /explicit exit condition/i);
-    assert.deepEqual(JSON.parse(input.content).reports.map(item => item.title), [story.title]);
-    return Response.json({ choices: [{ message: { content: JSON.stringify([0, story.title, rule, "The stated exit condition was met on the production network."]) } }] });
+    assert.deepEqual(JSON.parse(input.content).reports.map(item => item.title), [evidence.title]);
+    return Response.json({ choices: [{ message: { content: JSON.stringify(resultShape) } }] });
   });
   const result = await assessPositionThesis(watch, context, [{ state: "current", items: [earlier, unrelated] }]);
   assert.equal(result.state, "no-reports");
@@ -217,6 +220,13 @@ test("the thesis worker distinguishes no relevant coverage from a checked exit c
   const checked = await assessPositionThesis(watch, context, [{ state: "current", items: [story, earlier, unrelated] }]);
   assert.equal(checked.alert?.quote, story.title);
   assert.equal(model.mock.callCount(), 1);
+
+  evidence = { ...story, title: "Researchers send one quantum-safe Bitcoin transaction" };
+  resultShape = ["review", 0, evidence.title, rule, "The reported transaction shows a successful test. Protocol-wide activation still needs confirmation."];
+  const reviewed = await assessPositionThesis(watch, context, [{ state: "current", items: [evidence] }]);
+  assert.equal(reviewed.alert, null);
+  assert.equal(reviewed.review?.quote, evidence.title);
+  assert.match(reviewed.review?.reason, /activation still needs confirmation/);
 });
 
 test("Odds asks which event should trigger an exit when the trader’s words can mean two different milestones", async (t) => {

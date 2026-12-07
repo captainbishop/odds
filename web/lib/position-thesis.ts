@@ -16,6 +16,7 @@ export type ThesisWatch = {
   startedAt: number;
   checkedAt: number | null;
   alert: ThesisAlert | null;
+  review?: ThesisAlert;
   state: ThesisState;
 };
 
