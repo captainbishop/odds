@@ -1,4 +1,5 @@
 export const thesisLimit = 280;
+export const hasThesisPlaceholder = (text: string) => /\bTBD\b|\{\{[^{}\n]+\}\}|\[[^\]\n]*\b(?:name|date|time|player|team|price|threshold|source|insert)\b[^\]\n]*\]/i.test(text);
 
 export type ThesisAlert = {
   url: string;

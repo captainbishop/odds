@@ -21,18 +21,22 @@ export async function POST(request: Request) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return new Response(null, { status: 415 });
   if (Number(request.headers.get("content-length")) > 4096) return new Response(null, { status: 413 });
 
-  let input: { action?: unknown; token?: unknown; revision?: unknown; thesis?: unknown; position?: unknown } | null;
+  let input: { action?: unknown; token?: unknown; revision?: unknown; thesis?: unknown; position?: unknown; digest?: unknown } | null;
   try {
     const body = await request.text();
     input = body.length <= 4096 ? JSON.parse(body) : null;
   } catch { input = null; }
-  const { action, token, revision } = input ?? {};
+  const { action, token, revision, digest } = input ?? {};
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return reply("This watch could not be identified.", 400);
   const correctRevision = typeof revision === "string" && /^[a-f\d-]{36}$/.test(revision);
   try {
     const registry = thesisRegistry(config.settlementDb);
     try {
       if (action === "read") return Response.json({ watch: registry.read(token) }, { headers });
+      if (action === "read-exit") {
+        if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return reply("Choose a valid evidence digest.", 400);
+        return Response.json({ alert: await registry.readExitEvidence(token, digest) }, { headers });
+      }
       if (action === "stop" && correctRevision) {
         if (!registry.stop(token, revision)) return reply("The thesis changed. Open it again.", 409);
         return Response.json({ watch: null }, { headers });

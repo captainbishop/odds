@@ -14,12 +14,17 @@ import { clock } from "./display";
 import { PositionReviewDialog } from "./position-review-dialog";
 import "./position-thesis.css";
 
-async function watchRequest(body: object, signal = AbortSignal.timeout(12_000)): Promise<ThesisWatch | null> {
+async function thesisRequest<T>(body: object, signal = AbortSignal.timeout(12_000)): Promise<T> {
   const response = await fetch("/api/local-position/thesis", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body), signal });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error ?? "Thesis monitoring is unavailable.");
-  return result.watch;
+  return result;
+}
+
+async function watchRequest(body: object, signal?: AbortSignal) {
+  const { watch } = await thesisRequest<{ watch: ThesisWatch | null }>(body, signal);
+  return watch;
 }
 
 function watchStatus(watch: ThesisWatch, failed: boolean) {
@@ -152,19 +157,20 @@ export function PositionThesisControl({ position, enabled, onChange, children }:
 }
 
 export function ThesisExitEvidence({ position }: { position: LocalPosition }) {
-  const [article, setArticle] = useState<ThesisAlert | null>(null);
+  const [article, setArticle] = useState<{ digest: string; alert: ThesisAlert } | null>(null);
   const evidence = position.settlement?.thesisExit?.evidence;
   const token = position.thesisToken;
   useEffect(() => {
     if (!evidence || !token) return;
     const controller = new AbortController();
-    void watchRequest({ action: "read", token }, controller.signal).then(async (watch) => {
-      const alert = watch?.alert;
-      if (alert && await thesisEvidenceDigest(alert) === evidence && !controller.signal.aborted) setArticle(alert);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+    void thesisRequest<{ alert: ThesisAlert | null }>({ action: "read-exit", token, digest: evidence }, signal).then(async ({ alert }) => {
+      if (alert && await thesisEvidenceDigest(alert) === evidence && !signal.aborted) setArticle({ digest: evidence, alert });
     }).catch(() => undefined);
     return () => controller.abort();
   }, [evidence, token]);
-  return <span>Closed by Odds · Thesis changed{article && <>{" "}
-    <a className="outbound" href={article.url} target="_blank" rel="noreferrer">{article.title} · {article.source}</a>
+  const report = article && article.digest === evidence ? article.alert : null;
+  return <span>Closed by Odds · Thesis changed{report && <>{" "}
+    <a className="outbound" href={report.url} target="_blank" rel="noreferrer">{report.title} · {report.source}</a>
   </>}</span>;
 }

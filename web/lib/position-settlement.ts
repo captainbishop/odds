@@ -163,7 +163,7 @@ export async function settleLocalPositions(
           registry.release(vault, attempt);
         } else if (!status) {
           if (canReplaySettlement(attempt, phase, observedAt)) {
-            if (thesisExit && (!approval || await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== attempt.thesisEvidence)) {
+            if (thesisExit && (!approval || await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now(), attempt.thesisEvidence) !== attempt.thesisEvidence)) {
               registry.release(vault, attempt);
             } else {
               await broadcastTransfer(attempt.wire, attempt.signature);
@@ -229,7 +229,8 @@ export async function settleLocalPositions(
         scenarioResolution: final !== undefined || undefined, perpExit: perpExit?.reason };
       const sendAt = await chainClock();
       if (positionPhase(terms.expires, sendAt) !== requiredPhase || !fresh(mark, sendAt) || !registry.reserve(vault, reserved)) return;
-      if (final === undefined && thesisEvidence && approval && await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now()) !== thesisEvidence) {
+      if (final === undefined && thesisEvidence && approval &&
+          await theses?.closeEvidence(vault, genesis, approval.commitment, Date.now(), thesisEvidence) !== thesisEvidence) {
         registry.release(vault, reserved);
         return;
       }

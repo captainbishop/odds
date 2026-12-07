@@ -190,6 +190,45 @@ test("a thesis exit uses only new reporting for the approved position and thesis
   }
 });
 
+test("a closed thesis receipt can still retrieve the exact report after its watch is pruned", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "odds-thesis-receipt-"));
+  const path = join(directory, "watches.sqlite");
+  let registry = thesisRegistry(path);
+  const token = "c".repeat(64);
+  const revision = "d0847007-d09e-4b6f-a627-d8181421bc3f";
+  const thesis = "Exit if the league confirms the final has moved outside December.";
+  const position = { vault: "11111111111111111111111111111111", genesis: "local", terms };
+  const commitment = await thesisExitCommitment(await thesisTokenId(token), revision, thesis);
+  const openedAt = Date.now() + 2_000;
+  const checkedAt = openedAt + 2_000;
+  const alert = { title: "The league publishes a new final date", url: "https://example.com/final", source: "League",
+    quote: "The final will take place in January.", rule: "Only the December final counts.", reason: "The league confirmed the move.",
+    publishedAt: new Date(openedAt + 1_000).toISOString() };
+  try {
+    registry.save(token, position, thesis, null, revision);
+    registry.activate(registry.due("local", openedAt)[0], openedAt);
+    registry.record(registry.due("local", checkedAt)[0], checkedAt, { state: "watching", fingerprint: "report", alert });
+    const digest = await thesisEvidenceDigest(alert);
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, checkedAt, "d".repeat(64)), null);
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, checkedAt, digest), digest);
+    registry.record(registry.due("local", checkedAt + 1_000)[0], checkedAt + 1_000,
+      { state: "watching", fingerprint: "reports-changed", alert: null });
+    registry.record(registry.due("local", checkedAt + 2_000)[0], checkedAt + 2_000, { state: "ended", fingerprint: null, alert: null });
+    registry.prune(checkedAt + 86_400_000);
+    assert.equal(registry.read(token), null);
+    registry.close();
+    registry = thesisRegistry(path);
+    assert.deepEqual(await registry.readExitEvidence(token, digest), alert);
+    assert.equal(await registry.readExitEvidence("e".repeat(64), digest), null);
+    assert.equal(await registry.readExitEvidence(token, "d".repeat(64)), null);
+    assert.equal(await registry.closeEvidence(position.vault, "local", commitment, checkedAt + 3_000, digest), null);
+  } finally {
+    registry.close();
+    await unlink(path);
+    await rmdir(directory);
+  }
+});
+
 test("the thesis worker distinguishes no relevant coverage from a checked exit condition", async (t) => {
   const previous = process.env.ODDS_QWEN_URL;
   process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
@@ -253,4 +292,25 @@ test("Odds asks which event should trigger an exit when the trader’s words can
   assert.deepEqual(await reviewThesisIntent(thesis, market), answer);
   response = { ...answer, choices: [answer.choices[0], answer.choices[0]] };
   assert.equal(await reviewThesisIntent(thesis, market), null);
+});
+
+test("a missing participant asks for a detail without offering a signable placeholder", async (t) => {
+  const previous = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
+  t.after(() => {
+    if (previous === undefined) delete process.env.ODDS_QWEN_URL;
+    else process.env.ODDS_QWEN_URL = previous;
+  });
+  const question = "Which striker must the club confirm is out?";
+  let response = { kind: "clarify", question, choices: [] };
+  const thesis = "Bail if the striker is out";
+  const market = "Will Milan win the league final?";
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] }));
+  assert.deepEqual(await reviewThesisIntent(thesis, market), { kind: "clarify", question, choices: [] });
+  response = { ...response, choices: [
+    { label: "Specific player", condition: "Exit if [Specific Player Name] is confirmed out." },
+    { label: "Any striker", condition: "Exit if any starting striker is confirmed out." },
+  ] };
+  assert.deepEqual(await reviewThesisIntent(thesis, market), { kind: "clarify", question, choices: [] });
 });

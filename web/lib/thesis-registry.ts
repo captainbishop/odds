@@ -5,7 +5,7 @@ import type { Address } from "@solana/kit";
 import type { RegisteredPosition } from "./settlement-registry.ts";
 import { thesisEvidenceDigest, thesisExitCommitment } from "./position-thesis.ts";
 import { gtaScenario } from "./scenario.ts";
-import type { ThesisState, ThesisWatch } from "./position-thesis.ts";
+import type { ThesisAlert, ThesisState, ThesisWatch } from "./position-thesis.ts";
 
 type Record = ThesisWatch & { id: string; position: RegisteredPosition; fingerprint: string | null };
 type Row = Omit<Record, "position" | "alert" | "review"> & { position: string; alert: string | null; review: string | null };
@@ -35,6 +35,9 @@ export function thesisRegistry(path: string) {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS thesis_watches_due ON thesis_watches(genesis, state, checkedAt);
       CREATE INDEX IF NOT EXISTS thesis_watches_vault ON thesis_watches(vault, genesis);
+      CREATE TABLE IF NOT EXISTS thesis_exit_evidence (
+        watch TEXT NOT NULL, digest TEXT NOT NULL, alert TEXT NOT NULL, PRIMARY KEY(watch, digest)
+      ) STRICT;
     `);
     const columns = () => new Set(db.prepare("PRAGMA table_info(thesis_watches)").all().map(({ name }) => name));
     const current = columns();
@@ -56,6 +59,13 @@ export function thesisRegistry(path: string) {
   const get = (id: string) => db.prepare("SELECT * FROM thesis_watches WHERE id = ?").get(id) as Row | undefined;
   return {
     read(token: string) { return publicWatch(get(key(token))); },
+    async readExitEvidence(token: string, digest: string): Promise<ThesisAlert | null> {
+      const id = key(token);
+      const archived = db.prepare("SELECT alert FROM thesis_exit_evidence WHERE watch = ? AND digest = ?").get(id, digest);
+      if (typeof archived?.alert === "string") return JSON.parse(archived.alert);
+      const alert = publicWatch(get(id))?.alert;
+      return alert && await thesisEvidenceDigest(alert) === digest ? alert : null;
+    },
     save(token: string, position: RegisteredPosition, thesis: string, expected: string | null, openingRevision?: string) {
       const id = key(token), revision = openingRevision ?? randomUUID();
       const payload = JSON.stringify(position);
@@ -75,14 +85,24 @@ export function thesisRegistry(path: string) {
       db.prepare(`UPDATE thesis_watches SET state = 'waiting', startedAt = ?, checkedAt = NULL
         WHERE id = ? AND revision = ? AND state = 'awaiting-open'`).run(Math.ceil(now / 1000) * 1000, watch.id, watch.revision);
     },
-    async closeEvidence(vault: Address, genesis: string, commitment: string, now: number) {
+    async closeEvidence(vault: Address, genesis: string, commitment: string, now: number, expectedDigest?: string) {
       const rows = db.prepare(`SELECT * FROM thesis_watches WHERE vault = ? AND genesis = ?
         AND state = 'watching' AND evidenceAt BETWEEN ? AND ? AND alert IS NOT NULL`).all(vault, genesis, now - 60_000, now) as Row[];
       for (const row of rows) {
         const watch = deserialize(row);
         if (!watch.alert || await thesisExitCommitment(watch.id, watch.revision, watch.thesis) !== commitment) continue;
         const publishedAt = Date.parse(watch.alert.publishedAt);
-        if (publishedAt >= watch.startedAt && publishedAt <= now) return thesisEvidenceDigest(watch.alert);
+        if (!(publishedAt >= watch.startedAt && publishedAt <= now)) continue;
+        const digest = await thesisEvidenceDigest(watch.alert);
+        if (expectedDigest === undefined) return digest;
+        if (digest !== expectedDigest) return null;
+        // Save the exact report before broadcast and recheck that the watch still authorizes it.
+        const retained = db.prepare(`INSERT INTO thesis_exit_evidence (watch, digest, alert)
+          SELECT id, ?, alert FROM thesis_watches WHERE id = ? AND revision = ? AND alert = ?
+            AND state = 'watching' AND evidenceAt BETWEEN ? AND ?
+          ON CONFLICT(watch, digest) DO UPDATE SET digest = excluded.digest RETURNING digest`)
+          .get(digest, watch.id, watch.revision, row.alert, now - 60_000, now);
+        return retained ? digest : null;
       }
       return null;
     },

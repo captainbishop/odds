@@ -13,7 +13,7 @@ import { serverWalletRpc as rpc, verifiedServerGenesis as verifiedGenesis } from
 import { localPositionConfig, readPositionOracles, readPositionSigners } from "./local-position-config";
 import { settlementRegistry } from "./settlement-registry";
 import { observePositionMark } from "./position-settlement";
-import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
+import { hasThesisPlaceholder, thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
 import { thesisRegistry } from "./thesis-registry";
 import { verifyPositionVault } from "./position-vault";
 import { copySize } from "./copy-fill";
@@ -30,7 +30,7 @@ export function localPositionRequest(value: unknown): PositionQuoteRequest | nul
       typeof outcome !== "string" || !outcome || outcome.length > 180 || typeof rulesVersion !== "string" || !/^[a-f0-9]{64}$/.test(rulesVersion) ||
       typeof trader !== "string" || !isAddress(trader) || (side !== "up" && side !== "down") ||
       typeof contracts !== "number" || !Number.isInteger(contracts) || contracts < 1 || contracts > 100_000) return null;
-  if (thesis !== undefined && (typeof thesis !== "string" || !thesis.trim() || thesis.length > thesisLimit)) return null;
+  if (thesis !== undefined && (typeof thesis !== "string" || !thesis.trim() || thesis.length > thesisLimit || hasThesisPlaceholder(thesis))) return null;
   if (entryWatch !== undefined && (!entryWatch || typeof entryWatch.token !== "string" || !/^[a-f0-9]{64}$/.test(entryWatch.token) ||
       typeof entryWatch.revision !== "string" || !/^[a-f0-9-]{36}$/.test(entryWatch.revision) ||
       !Number.isInteger(entryWatch.limit) || entryWatch.limit < 1 || entryWatch.limit >= 10_000)) return null;

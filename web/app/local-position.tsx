@@ -174,6 +174,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
           {checkedIntent === "unavailable" ? <p className="fine" role="status">Odds couldn’t check this wording. Retry, or place the order without delegating an exit.</p>
             : checkedIntent?.kind === "clarify" ? <section className="thesis-clarification" aria-label="Clarify exit trigger">
               <p className="thesis-question" role="status">{checkedIntent.question}</p>
+              {checkedIntent.choices.length === 0 && <p className="fine">Add that detail to your instruction above.</p>}
               {checkedIntent.choices.map(({ label, condition }) => <button key={condition} type="button" className="thesis-choice"
                 disabled={busy} onClick={() => {
                   setThesis(condition);
