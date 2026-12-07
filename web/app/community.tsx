@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Bookmark, Ellipsis, ExternalLink, Heart, ImagePlus, MessageCircle, Radio, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { FormEvent, ReactNode, Ref } from "react";
+import type { FormEvent, MouseEvent, ReactNode, Ref } from "react";
 import { marketRef, validateDraft } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -224,24 +224,35 @@ export function ReplyComposer({ context, editor, submit, author, avatarId }: {
   </form>;
 }
 
-export function PostRow({ post, author, now, liked, toggleLike, thread, openThread, askOdds, openMarket, openAuthor, saved, toggleSave, remove, children }: {
+export function PostRow({ post, author, now, liked, toggleLike, thread, conversation, askOdds, openMarket, openAuthor, saved, toggleSave, remove, children }: {
   post: Post; author?: string; now: number; liked: boolean; toggleLike: () => void; thread: () => void;
-  openThread?: () => void; askOdds?: () => void; openMarket: (market: MarketRef) => void; openAuthor?: () => void;
+  conversation?: { href: string; open: () => void }; askOdds?: () => void; openMarket: (market: MarketRef) => void; openAuthor?: () => void;
   saved?: boolean; toggleSave?: () => void; remove?: () => void; children?: ReactNode;
 }) {
   const attachment = post.attachment;
   const market = post.type === "Post" && (post.story || post.replyTo) ? undefined : post.market;
   const body = post.body.replace(/https?:\/\/[^\s]+#fill=oddsfill1\.[^\s]+/g, "").trim();
-  return <article className="timeline-row community-post" aria-label={author ? `Post by @${author}` : "Post"}>
+  const time = <time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>;
+  function openCard(event: MouseEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!(event.target instanceof Element) || event.target.closest("a, button, details, input, textarea, video, audio, [contenteditable]")) return;
+    const selection = window.getSelection();
+    if (selection?.anchorNode && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+    conversation?.open();
+  }
+  return <article className="timeline-row community-post" aria-label={author ? `Post by @${author}` : "Post"}
+    data-conversation={Boolean(conversation) || undefined} onClick={conversation ? openCard : undefined}>
     {openAuthor ? <button type="button" className="avatar-button" aria-label={`Open @${author} profile`} onClick={openAuthor}>
       <Avatar name={author} imageId={post.authorAvatarId}/>
     </button> : <Avatar name={author} imageId={post.authorAvatarId}/>}
     <div className="post-body">
       <div className="post-meta">
         {openAuthor ? <button type="button" className="identity-link" onClick={openAuthor}>@{author}</button> : <strong>{author ? "@" + author : "You"}</strong>}
-        <span>·</span>{openThread ? <button type="button" className="identity-link" aria-label="Open post conversation" onClick={openThread}>
-          <time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>
-        </button> : <time dateTime={post.createdAt} title={clock(post.createdAt)}>{relativeTime(post.createdAt, now)}</time>}
+        <span>·</span>{conversation ? <a href={conversation.href} className="identity-link" aria-label="Open post conversation" onClick={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          conversation.open();
+        }}>{time}</a> : time}
         {post.type === "Bet" && <span className="post-label">Self-reported bet</span>}
         {post.type === "Forecast" && <span className="post-label">Forecast</span>}
         {remove && <details className="post-options">

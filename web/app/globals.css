@@ -220,6 +220,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .post-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 0 4px; min-height: 20px; color: var(--muted); line-height: 1.25; font-size: 14px; }
 .post-meta strong { color: var(--ink); font-size: 15px; font-weight: 730; }
 .post-meta .identity-link { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+.community-post[data-conversation] { cursor: pointer; }
 .post-options { position: relative; margin-inline-start: auto; }
 .post-options > summary { list-style: none; }
 .post-options > summary::-webkit-details-marker { display: none; }
@@ -719,7 +720,25 @@ dialog::backdrop { background: #0008; }
 .profile-intro h2 { font-size: 23px; margin-top: 6px; }
 .profile-counts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 9px; color: var(--muted); font-size: 14px; }
 .profile-counts strong { color: var(--ink); font-variant-numeric: tabular-nums; }
-.profile-own-tools { margin-top: 7px; }
+.profile-own-tools { width: min(100%, 360px); margin-top: 12px; }
+.profile-tool-row {
+  display: grid; grid-template-columns: 19px minmax(0,1fr) 16px; align-items: center; gap: 9px;
+  width: 100%; min-height: 44px; padding: 0 4px; border-top: 1px solid var(--line);
+  text-align: start; font-size: 14px; font-weight: 620;
+}
+.profile-tool-row svg { color: var(--muted); }
+.profile-following > summary { cursor: pointer; list-style: none; }
+.profile-following > summary::-webkit-details-marker { display: none; }
+.profile-following[open] .profile-tool-chevron { transform: rotate(180deg); }
+.profile-following > ul { display: grid; gap: 2px; margin: 0 0 6px; padding-inline: 24px 0; list-style: none; }
+.profile-following-link {
+  display: grid; grid-template-columns: 28px minmax(0,1fr); align-items: center;
+  gap: 9px; width: 100%; min-height: 44px; padding-inline: 4px; text-align: start; overflow-wrap: anywhere;
+}
+.profile-following-link .source-avatar { width: 28px; height: 28px; font-size: 12px; }
+@media (hover: hover) {
+  :is(.profile-tool-row, .profile-following-link):hover { color: var(--link); }
+}
 .profile-tabs { border-bottom: 1px solid var(--line); }
 .inbox-actions { display: flex; justify-content: flex-end; align-items: center; min-height: 46px; padding-inline: 18px; border-bottom: 1px solid var(--line); }
 .social-inbox { margin: 0; padding: 0; list-style: none; }
@@ -736,9 +755,6 @@ dialog::backdrop { background: #0008; }
 @media (hover: hover) { .notification-row:hover { background: var(--hover); } }
 .follow-profile { border: 1px solid var(--outline); border-radius: 99px; background: var(--ink); color: var(--paper); font-weight: 700; padding: 7px 16px; margin-top: 21px; }
 .follow-profile[aria-pressed="true"] { background: var(--paper); color: var(--ink); }
-.profile-following { margin-top: 9px; }
-.profile-following summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.profile-following div { display: flex; gap: 3px; flex-wrap: wrap; padding: 4px 0; }
 .trader-discovery { display: grid; gap: 7px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .trader-discovery h2 { font-size: 16px; letter-spacing: -.01em; }
 .trader-discovery-grid {

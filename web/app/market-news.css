@@ -31,9 +31,8 @@
   block-size: var(--headline-height);
   overflow: clip;
 }
-.market-news-list, .market-news-outgoing {
-  display: none;
-}
+.market-news-list { display: grid; }
+.market-news-repeat { display: none; }
 .market-news-story {
   cursor: pointer;
   display: grid;
@@ -60,28 +59,20 @@
 .market-news-empty { padding: 5px 14px 15px; }
 @media (hover: hover) { .market-news-story:hover .market-news-title { color: var(--link); } }
 @media (prefers-reduced-motion: no-preference) {
-  .market-news-current[data-entering], .market-news-outgoing {
-    animation-duration: 280ms;
-    animation-timing-function: ease-in-out;
-    animation-fill-mode: both;
+  .market-news-stage[data-loop] .market-news-track {
+    animation: market-headlines-scroll calc(8s * var(--headline-count)) linear infinite;
   }
-  .market-news-current[data-entering] { animation-name: market-headline-enter; }
-  .market-news-outgoing {
-    display: block;
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    animation-name: market-headline-exit;
+  .market-news-repeat { display: block; }
+  .market-news-track[data-idle], .market-news-stage:active .market-news-track { animation-play-state: paused; }
+  .market-news-stage[data-loop]:has(:focus-visible) { overflow-y: auto; }
+  .market-news-stage[data-loop]:has(:focus-visible) .market-news-track { animation-name: none; }
+  .market-news-stage:has(:focus-visible) .market-news-repeat { display: none; }
+  @keyframes market-headlines-scroll {
+    to { transform: translateY(calc(var(--headline-height) * var(--headline-count) * -1)); }
   }
-  @keyframes market-headline-enter {
-    from { transform: translateY(100%); }
-  }
-  @keyframes market-headline-exit { to { transform: translateY(-100%); } }
 }
 @media (prefers-reduced-motion: reduce) {
   .market-news-stage[data-loop] { overflow-y: auto; }
-  .market-news-stage[data-loop] .market-news-current { display: none; }
-  .market-news-list { display: grid; }
 }
 .discovery-headline-slot { margin: 12px 16px; }
 .market-catalog .discovery-headline-slot { margin: 0 0 16px; }

@@ -344,12 +344,13 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const signalUrl = "/api/signals" + (watchedKalshi.length ? "?" + new URLSearchParams(watchedKalshi.map((id) => ["watch", id])).toString() : "");
   const signals = useRemote<VolumeSignal[]>(marketFeed.value ? signalUrl : null, 60_000, marketRevision);
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
-  const socialOrigin = useRef<{ location: Location; scroll: number } | null>(null);
+  const socialOrigins = useRef(new Map<string, { location: Location; scroll: number }>());
   const { view, market, publisher, story: storyId, post: postId, user } = location;
   const activity = location.activity ?? "posts";
   const profileHandle = view === "Profile" && !publisher ? user ?? account.profile?.handle : undefined;
   const [profileSummary, setProfileSummary] = useState<Omit<TraderProfile, "posts"> | null>(null);
   const [inboxRevision, refreshInbox] = useState(0);
+  const [readThrough, setReadThrough] = useState<{ viewer: string; id: number } | null>(null);
   const handlePrefix = view === "Explore" && !market && !storyId && !postId ? handleSearchPrefix(query) : null;
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedHandle(handlePrefix), 250);
@@ -377,7 +378,14 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const shownProfile = publicProfile.value ?? (profileSummary?.handle === profileHandle ? profileSummary : null);
   const inboxFeed = useRemote<NotificationInbox>(profileId ? "/api/account?notifications=1" : null,
     view === "Notifications" ? 12_000 : 25_000, inboxRevision + socialRevision);
-  const inbox = inboxFeed.value?.viewer === profileId ? inboxFeed.value : null;
+  const receivedInbox = inboxFeed.value?.viewer === profileId ? inboxFeed.value : null;
+  const readThroughId = readThrough?.viewer === profileId ? readThrough?.id ?? 0 : 0;
+  const inbox = receivedInbox && readThroughId > 0 ? {
+    ...receivedInbox,
+    items: receivedInbox.items.map((item) => item.id <= readThroughId && !item.read ? { ...item, read: true } : item),
+    unread: (receivedInbox.items.at(-1)?.id ?? Infinity) <= readThroughId
+      ? receivedInbox.items.filter((item) => item.id > readThroughId && !item.read).length : receivedInbox.unread,
+  } : receivedInbox;
   const unread = inbox?.unread ?? 0;
   const news = reconcileFeed(visibleNews, headlines.value?.stories ?? [], ({ url }) => url);
   const storyQuery = new URLSearchParams({ storyStats: "1" });
@@ -491,32 +499,43 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     }
     if (next !== view) { setQuery(""); setTopic("All"); }
     origin.current = null;
-    socialOrigin.current = null;
+    socialOrigins.current.clear();
     navigate({ view: next, market: null });
   }
+  function openSocial(next: Location) {
+    const path = socialPath(next);
+    if (path === socialPath(location)) return;
+    socialOrigins.current.set(path, { location, scroll: window.scrollY });
+    navigate(next);
+  }
   function openProfile(source: string) {
-    socialOrigin.current = { location, scroll: window.scrollY };
-    navigate(source.startsWith("@")
+    openSocial(source.startsWith("@")
       ? { view: "Profile", market: null, user: source.slice(1) }
       : { view: "Profile", market: null, publisher: source === "You" ? undefined : source });
   }
   function openStory(story: Story) {
     if (storyId === story.url) return;
     setOpenedStory(story);
-    socialOrigin.current = { location, scroll: window.scrollY };
-    navigate({ view, market: null, publisher, story: story.url });
+    openSocial({ view, market: null, publisher, story: story.url });
+  }
+  function postLocation(id: string): Location {
+    return { view, market: null, publisher, user, activity: location.activity, post: id };
   }
   function openPost(post: Post, mention = false, focusReply = true) {
     if (mention && !requireAccount()) return;
     if (postId === post.id) { if (focusReply) replyEditor.current?.focus(mention); return; }
     if (focusReply) replyTarget.current = { id: post.id, mention };
-    socialOrigin.current = { location, scroll: window.scrollY };
-    navigate({ view, market: null, publisher, post: post.id });
+    openSocial(postLocation(post.id));
   }
   function backSocial() {
-    const previous = socialOrigin.current;
-    socialOrigin.current = null;
-    navigate(previous?.location ?? { view: view === "Profile" && !discussion ? "Home" : view, market: null, publisher }, true);
+    const path = socialPath(location);
+    const previous = socialOrigins.current.get(path);
+    socialOrigins.current.delete(path);
+    const parentStory = threadPost?.story?.url ?? threadPost?.deletedFromStory;
+    const fallback = threadPost?.replyTo ? postLocation(threadPost.replyTo) : parentStory
+      ? { view, market: null, publisher, story: parentStory }
+      : { view: view === "Profile" && !discussion ? "Home" as const : view, market: null, publisher, user, activity: location.activity };
+    navigate(previous?.location ?? fallback, true);
     if (previous) requestAnimationFrame(() => window.scrollTo(0, previous.scroll));
   }
   function updateSocial(result?: AccountState) {
@@ -541,15 +560,18 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       .then(() => refreshSocial((value) => value + 1)).catch((error) => setAccountNote(error.message));
   }
   function markNotifications(marker: { id: number } | { through: number }) {
-    void account.update({ action: "read-notifications", ...marker })
-      .then(() => refreshInbox((value) => value + 1)).catch((error) => setAccountNote(error.message));
+    const pending = profileId && "through" in marker ? { viewer: profileId, id: marker.through } : null;
+    if (pending) setReadThrough((prior) => prior?.viewer === pending.viewer && prior.id >= pending.id ? prior : pending);
+    void account.update({ action: "read-notifications", ...marker }).then(() => refreshInbox((value) => value + 1))
+      .catch((error) => {
+        if (pending) setReadThrough((current) => current === pending ? null : current);
+        setAccountNote(error.message);
+      });
   }
   function openNotification(item: SocialNotification) {
     if (!item.read) markNotifications({ id: item.id });
-    if (item.post) {
-      socialOrigin.current = { location, scroll: window.scrollY };
-      navigate({ view: "Notifications", market: null, post: item.post });
-    } else openProfile("@" + item.actor);
+    if (item.post) openSocial({ view: "Notifications", market: null, post: item.post });
+    else openProfile("@" + item.actor);
   }
   function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number, leverage?: PositionLeverage) {
     if (!requireAccount()) return;
@@ -739,8 +761,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const homeItems = forYou ? [...visibleTimeline, ...shownStories].sort((a, b) => timelineTime(b) - timelineTime(a)).slice(0, 38) : [];
   const showHeadlines = !peopleOnly && (view !== "Explore" || peopleFound.length === 0 || homeNews.length > 0);
   const headlineTopic = showingCatalog ? marketFilters.category : topic;
-  const highlights = (showingCatalog && !marketFilters.watching && !marketFilters.query.trim() || !discussion &&
-    (view === "Explore" && !normalized || view === "Home" && (forYou || tab === "News")))
+  const highlights = (showingCatalog && !marketFilters.watching && !marketFilters.query.trim() || view === "Explore" && !normalized && !discussion)
     ? trendingHeadlines(allStories.filter((story) => headlineTopic === "All" || headlineTopic === story.category), headlines.received ?? 0) : [];
   const headlineRotation = highlights.length > 0 && <div className="discovery-headline-slot">
     <HeadlineTicker stories={highlights} received={headlines.received} label="Trending headlines" visible openStory={openStory}/>
@@ -788,7 +809,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     liked={Boolean(profileId && post.liked)} toggleLike={() => setLike("post", post.id, !post.liked)} openMarket={open}
     openAuthor={post.author ? () => openProfile("@" + post.author) : undefined}
     saved={bookmarked} toggleSave={() => { if (requireAccount()) setSavedPosts((ids) => ids.includes(post.id) ? ids.filter((id) => id !== post.id) : [post.id, ...ids]); }}
-    thread={() => openPost(post)} openThread={() => openPost(post, false, false)} askOdds={() => openPost(post, true)}
+    thread={() => openPost(post)} askOdds={() => openPost(post, true)}
+    conversation={postId === post.id ? undefined : { href: pagePath(postLocation(post.id)), open: () => openPost(post, false, false) }}
     remove={mine ? () => { void deletePost(post); } : undefined}>
     {action?.kind === "copy" && (copied || parentFill) ? <button type="button" className="text-button" onClick={() => reviewCopy({
       token: (copied ?? parentFill)!, budget: action.budget, drift: action.drift,
@@ -880,7 +902,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         {replyContext && (account.profile ? <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor}
           submit={publish} author={account.profile.handle} avatarId={account.profile.avatarId}/>
           : <button type="button" className="text-button" onClick={() => setAuthOpen(true)}>Sign in to reply</button>)}
-        {threadReplies.map(postRow)}
+        <section aria-label="Replies">
+          {discussionFeed.error && <p className="notice" role="status">Replies couldn’t load. <button className="text-button" type="button"
+            onClick={() => refreshSocial((value) => value + 1)}>Try again</button></p>}
+          {discussionFeed.loading && Boolean(threadPost?.replies) && <LoadingMark compact label="Loading replies"/>}
+          {threadReplies.map(postRow)}
+        </section>
         {threadStory && <StoryMarkets key={threadStory.url} story={threadStory} wallet={account.profile ? polyAccount?.address ?? polyWallet : ""}
           openPosition={(matched) => reviewPosition({ market: marketRef(matched), side: null, contracts: null })}
           askPositions={() => { privateChat.start({ story: threadStory }, "What does this change for my positions?"); changeView("Agent"); }}/>}
@@ -888,7 +915,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         openPortfolio={() => changeView("Portfolio")} openTestWallet={openWallet}/>
       : view === "Notifications" ? <>
         <SocialHeader title="Notifications" back={() => changeView("Home")}/>
-        <SocialInbox inbox={inbox} error={inboxFeed.error} now={inboxFeed.received ?? 0} opening={openNotification}
+        <SocialInbox key={profileId} inbox={inbox} error={inboxFeed.error} now={inboxFeed.received ?? 0} opening={openNotification}
           markAll={through => markNotifications({ through })} retry={() => refreshInbox((value) => value + 1)}/>
       </> : view === "Profile" && publisher ? <>
         <SocialHeader title={publisher} back={backSocial}/>
@@ -983,7 +1010,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         {view === "Explore" && <div className="inset-search"><SearchForm value={query} change={setQuery} submit={setQuery}/></div>}
         {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
           selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
-        {(view === "Home" || view === "Explore") && headlineRotation}
+        {view === "Explore" && headlineRotation}
         {view === "Explore" && (peopleFound.length > 0 || peopleOnly || people.error) && <section className="trader-discovery" aria-labelledby="people-search">
           <h2 id="people-search">People</h2>
           {peopleFound.map(({ handle, avatarId }) => <div className="trader-discovery-row" key={handle}>
@@ -1085,3 +1112,5 @@ function pagePath({ view, market, side, contracts, trade, publisher, story, post
   if (view === "Profile" && activity && activity !== "posts") params.set("activity", activity);
   return "/?" + params.toString();
 }
+
+const socialPath = (location: Location) => pagePath({ ...location, activity: undefined });

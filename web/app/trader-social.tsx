@@ -1,7 +1,7 @@
 "use client";
 
-import { Camera, Heart, MessageCircle, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { Camera, ChevronDown, ChevronRight, Heart, Link2, MessageCircle, UserPlus, UsersRound } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { accountProfilePath } from "../lib/account-model";
 import { profileActivities } from "../lib/community";
@@ -10,6 +10,7 @@ import { Avatar } from "./community";
 import { count, clock, relativeTime } from "./display";
 import { LoadingMark } from "./loading-mark";
 import { MediaPicker } from "./social-photo";
+import { PublisherAvatar } from "./publisher-avatar";
 
 const labels: Record<ProfileActivity, string> = { posts: "Posts", replies: "Replies", theses: "Theses", bets: "Bets" };
 
@@ -41,10 +42,18 @@ export function TraderActivity({ profile, activity, select, own, followed, toggl
       </div>
       {own && <div className="profile-own-tools">
         {following.length > 0 && <details className="profile-following">
-          <summary>Followed accounts and publishers</summary>
-          <div>{following.map((source) => <button type="button" className="text-button" key={source} onClick={() => openProfile(source)}>{source}</button>)}</div>
+          <summary className="profile-tool-row"><UsersRound size={17} aria-hidden="true"/><span>Following list</span>
+            <ChevronDown size={16} className="profile-tool-chevron" aria-hidden="true"/></summary>
+          <ul aria-label="Following list">{following.map((source) => <li key={source}>
+            <button type="button" className="profile-following-link" onClick={() => openProfile(source)}>
+              {source.startsWith("@") ? <Avatar name={source}/> : <PublisherAvatar source={source}/>}
+              <span>{source}</span>
+            </button>
+          </li>)}</ul>
         </details>}
-        <button className="text-button" type="button" onClick={openAccounts}>Connected accounts</button>
+        <button className="profile-tool-row" type="button" onClick={openAccounts}>
+          <Link2 size={17} aria-hidden="true"/><span>Connected accounts</span><ChevronRight size={16} aria-hidden="true"/>
+        </button>
         {profile.avatarId && <button className="text-button" type="button" disabled={photoBusy} onClick={async () => {
           setPhotoBusy(true); setPhotoError("");
           try { await saveAvatar(null); }
@@ -72,6 +81,14 @@ export function SocialInbox({ inbox, error, now, opening, markAll, retry }: {
   inbox: NotificationInbox | null; error: string | null; now: number;
   opening: (item: SocialNotification) => void; markAll: (id: number) => void; retry: () => void;
 }) {
+  const opened = useRef(false);
+  const readOnOpen = useEffectEvent((through: number) => markAll(through));
+  useEffect(() => {
+    if (!inbox || opened.current) return;
+    opened.current = true;
+    if (inbox.unread && inbox.items[0]) readOnOpen(inbox.items[0].id);
+  }, [inbox]);
+
   function open(event: MouseEvent<HTMLAnchorElement>, item: SocialNotification) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

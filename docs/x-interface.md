@@ -2,17 +2,17 @@
 
 ## Timeline and discovery
 
-The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. Headlines advance upward one at a time on the landing page, Home, Explore, and in the market views. **Log in / Sign up** opens over the landing page and launches the desk after setup.
+The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. The headline ticker scrolls slowly upward on the landing page, Explore, and the market views. **Log in / Sign up** opens over the landing page and launches the desk after setup.
 
 Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. The feed and story reader show photos and play video when the publisher supplies a supported clip. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Use **Entertainment** in Explore to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 Find accounts in the **Traders** card grid or search a handle from **Explore**. Start an Explore search with `@` to see only people. On mobile, open **Explore** from the account menu. **Agent** and **Wallet** sit at the right edge of the bottom bar. Tap the moon to cycle through System, Light and Dark.
 
-Trader profiles show follower and following counts. **Posts** holds regular updates, **Replies** includes post and headline conversations, **Theses** holds public forecasts, and **Bets** holds shared fills and self-reported bets. Open **Notifications** from the bell to see who followed you, liked your post, or replied. Select a notification to open its post or profile and mark it as read.
+Trader profiles show follower and following counts. Your profile’s **Following list** opens the traders and publishers you follow. **Posts** holds regular updates, **Replies** includes post and headline conversations, **Theses** holds public forecasts, and **Bets** holds shared fills and self-reported bets. Open **Notifications** from the bell to clear the unread badge and see who followed you, liked your post, or replied. Select an alert to open its post or profile.
 
 ## Accounts and conversation
 
-Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. Open a post’s options menu to delete your own post or reply. Other traders’ replies stay in the conversation. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. **For you** orders headlines and trader posts by publish time. The feed removes entries that disappear from its sources and queues newer items behind the new-posts pill.
+Trader and publisher profiles show posts and a follow control. You can like, bookmark and discuss headlines and trader posts. Select a post to browse its replies. Each reply opens its own conversation, and you can continue your own post by replying to it. Use a post’s options menu to delete your own post or reply. Other traders’ replies stay in the conversation. The composer supports a post, a probability forecast and a **Bet** mode that opens a trade ticket. Search by title, ticker or venue to attach a market. Forecasts retain the contract, tracked outcome and version of the rules. A confirmed Odds position can be shared from its receipt. Signed-in posts, replies and Odds answers appear in the public feed. **For you** orders headlines and trader posts by publish time. The feed removes entries that disappear from its sources and queues newer items behind the new-posts pill.
 
 ## Markets
 
