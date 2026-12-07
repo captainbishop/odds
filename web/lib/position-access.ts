@@ -84,7 +84,8 @@ export async function forwardPositionRequest(request: Request, route: Route, max
     let body: string | undefined;
     if (request.method === "GET") {
       if (route !== "/api/wallet/faucet" && !account) return new Response(null, { status: 405, headers: cache });
-      for (const field of video ? ["video"] : account ? ["handle", "profileActivity", "profileSearch", "notifications", "timeline", "thread", "storyStats", "story", "image"] : ["owner"]) {
+      for (const field of video ? ["video"] : account ? ["handle", "profileActivity", "connections", "after", "profileSearch", "notifications",
+        "timeline", "thread", "storyStats", "story", "image"] : ["owner"]) {
         if (field === "story" && original.get("storyStats") === "1") {
           const stories = original.getAll(field);
           if (stories.length > 64 || original.toString().length > 8_192) return new Response(null, { status: 414, headers: cache });

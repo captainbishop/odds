@@ -10,8 +10,13 @@ export const profileActivities = ["posts", "replies", "theses", "bets"] as const
 export type ProfileActivity = typeof profileActivities[number];
 export const readProfileActivity = (value: string | null) => profileActivities.find((activity) => activity === value);
 export type TraderProfile = { handle: string; avatarId?: string; followers: number; following: number; posts: Post[] };
+export const profileConnectionLists = ["followers", "following"] as const;
+export type ProfileConnectionList = typeof profileConnectionLists[number];
+export const readProfileConnectionList = (value: string | null) => profileConnectionLists.find((list) => list === value);
+export type ProfileConnection = { source: string; avatarId?: string };
+export type ProfileConnections = { items: ProfileConnection[]; next: string | null };
 export type SocialNotification = { id: number; kind: "follow" | "like" | "reply"; actor: string; post: string | null;
-  excerpt?: string; createdAt: string | null; read: boolean };
+  actorAvatarId?: string; excerpt?: string; createdAt: string | null; read: boolean };
 export type NotificationInbox = { viewer: string; unread: number; items: SocialNotification[] };
 export type PostContext = { story?: Story; replyTo?: string; market?: MarketRef };
 export type Attachment = {

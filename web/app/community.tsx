@@ -3,6 +3,7 @@
 import { ArrowLeft, Bookmark, Ellipsis, ExternalLink, Heart, ImagePlus, MessageCircle, Radio, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode, Ref } from "react";
+import { accountProfilePath } from "../lib/account-model";
 import { marketRef, validateDraft } from "../lib/community";
 import { wantsMarketLookup } from "../lib/market-discovery";
 import { mentionsOdds } from "../lib/odds-agent";
@@ -184,8 +185,16 @@ export function Avatar({ name, imageId, className = "" }: { name?: string; image
   </span>;
 }
 
-export function ReplyComposer({ context, editor, submit, author, avatarId }: {
-  context: PostContext; editor: Ref<ReplyEditor>; submit: (draft: Draft) => Promise<void>; author?: string; avatarId?: string;
+export function ProfileAvatarLink({ name, imageId, open }: { name: string; imageId?: string; open: () => void }) {
+  return <a className="avatar-button" href={accountProfilePath(name)} aria-label={`Open @${name} profile`} onClick={(event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    open();
+  }}><Avatar name={name} imageId={imageId}/></a>;
+}
+
+export function ReplyComposer({ context, editor, submit, author, avatarId, openAuthor }: {
+  context: PostContext; editor: Ref<ReplyEditor>; submit: (draft: Draft) => Promise<void>; author: string; avatarId?: string; openAuthor: () => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState("");
@@ -216,7 +225,7 @@ export function ReplyComposer({ context, editor, submit, author, avatarId }: {
   }
 
   return <form className="thread-compose" aria-label="Write a reply" onSubmit={reply}>
-    <Avatar name={author} imageId={avatarId}/>
+    <ProfileAvatarLink name={author} imageId={avatarId} open={openAuthor}/>
     <textarea ref={input} autoComplete="off" name="reply" aria-label="Your reply" rows={1} maxLength={500}
       placeholder="Post your reply" value={body} disabled={pending} onChange={(event) => { setBody(event.target.value); setError(""); }}/>
     <button type="submit" className="primary-button" disabled={pending || !body.trim()}>Reply</button>

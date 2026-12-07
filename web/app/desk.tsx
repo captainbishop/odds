@@ -11,10 +11,11 @@ import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "
 import { diverseBriefs, marketEventKey, marketKey, signalLabels } from "../lib/types";
 import { rankTrendingMarkets } from "../lib/market-discovery";
 import { trendingHeadlines } from "../lib/market-headlines";
-import { marketRef, readProfileActivity } from "../lib/community";
+import { marketRef, readProfileActivity, readProfileConnectionList } from "../lib/community";
 import { feedSnapshot, reconcileFeed, timelineTime } from "../lib/timeline";
 import type { FeedSnapshot } from "../lib/timeline";
-import type { Draft, Engagement, MarketRef, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile, TradeShare } from "../lib/community";
+import type { Draft, Engagement, MarketRef, NotificationInbox, Post, ProfileActivity, ProfileConnectionList, SocialInteraction,
+  SocialNotification, TraderProfile, TradeShare } from "../lib/community";
 import type { AgentPositionDraft, PositionDraft } from "../lib/position-intent";
 import type { PositionLeverage } from "../lib/position-protocol";
 import { previewContracts } from "../lib/position-intent";
@@ -26,8 +27,8 @@ import { AgentOrderReview } from "./agent-order-review";
 import { CategoryBar } from "./category-bar";
 import { LoadingMark } from "./loading-mark";
 import { useAgentChat } from "./use-agent-chat";
-import { AgentThreadReply, Avatar, Composer, PostRow, PublisherProfile, ReplyComposer, SocialHeader } from "./community";
-import { SocialInbox, TraderActivity } from "./trader-social";
+import { AgentThreadReply, Avatar, Composer, PostRow, ProfileAvatarLink, PublisherProfile, ReplyComposer, SocialHeader } from "./community";
+import { SocialInbox, TraderActivity, TraderConnections } from "./trader-social";
 import { mentionsOdds } from "../lib/odds-agent";
 import type { AgentReply } from "../lib/odds-agent";
 import { agentClientTimeout } from "../lib/agent-timing";
@@ -82,7 +83,7 @@ const noSavedPosts: string[] = [];
 type TradeSide = NonNullable<PositionDraft["side"]>;
 type Location = { view: View; market: Selection | null; side?: TradeSide; contracts?: number | null; trade?: boolean;
   agentDraft?: { draft: AgentPositionDraft; profile: string; revision: string };
-  publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity };
+  publisher?: string; story?: string; post?: string; user?: string; activity?: ProfileActivity; connections?: ProfileConnectionList };
 type SocialFeed = { posts: Post[]; viewer: string | null; asOf?: number; copySource?: { post: string; token: string } };
 type UpdatedInteraction = { viewer: string; received: number; value: SocialInteraction };
 
@@ -101,6 +102,7 @@ function readLocation(search: string): Location {
     publisher: params.get("publisher")?.slice(0, 80) || undefined, story: params.get("story")?.slice(0, 2048),
     post: params.get("post")?.slice(0, 60), user: params.get("user")?.slice(0, 20),
     activity: readProfileActivity(params.get("activity")),
+    connections: view === "Profile" ? readProfileConnectionList(params.get("connections")) : undefined,
   };
 }
 
@@ -345,10 +347,10 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const signals = useRemote<VolumeSignal[]>(marketFeed.value ? signalUrl : null, 60_000, marketRevision);
   const origin = useRef<{ location: Location; scroll: number } | null>(null);
   const socialOrigins = useRef(new Map<string, { location: Location; scroll: number }>());
-  const { view, market, publisher, story: storyId, post: postId, user } = location;
+  const { view, market, publisher, story: storyId, post: postId, user, connections } = location;
   const activity = location.activity ?? "posts";
   const profileHandle = view === "Profile" && !publisher ? user ?? account.profile?.handle : undefined;
-  const [profileSummary, setProfileSummary] = useState<Omit<TraderProfile, "posts"> | null>(null);
+  const [profileSummary, setProfileSummary] = useState<(Omit<TraderProfile, "posts"> & { viewer: string | null }) | null>(null);
   const [inboxRevision, refreshInbox] = useState(0);
   const [readThrough, setReadThrough] = useState<{ viewer: string; id: number } | null>(null);
   const handlePrefix = view === "Explore" && !market && !storyId && !postId ? handleSearchPrefix(query) : null;
@@ -368,14 +370,16 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     if (removed.length) setDeletedPosts((ids) => removed.some((id) => !ids.has(id)) ? new Set([...ids, ...removed]) : ids);
   }, [discussionFeed.value]);
   const publicProfile = useRemote<TraderProfile & { viewer: string | null }>(
-    profileHandle && validHandle(profileHandle) && !postId && !storyId && !market
+    profileHandle && validHandle(profileHandle) && !connections && !postId && !storyId && !market
       ? "/api/account?" + new URLSearchParams({ handle: profileHandle, profileActivity: activity }) : null, 20_000, socialRevision);
+  const currentProfile = publicProfile.value?.viewer === (profileId ?? null) ? publicProfile.value : null;
   useEffect(() => {
-    if (!publicProfile.value) return;
-    const { handle, avatarId, followers, following } = publicProfile.value;
-    setProfileSummary({ handle, avatarId, followers, following });
-  }, [publicProfile.value]);
-  const shownProfile = publicProfile.value ?? (profileSummary?.handle === profileHandle ? profileSummary : null);
+    if (!currentProfile) return;
+    const { handle, avatarId, followers, following, viewer } = currentProfile;
+    setProfileSummary({ handle, avatarId, followers, following, viewer });
+  }, [currentProfile]);
+  const shownProfile = currentProfile ?? (profileSummary?.handle === profileHandle && profileSummary?.viewer === (profileId ?? null)
+    ? profileSummary : null);
   const inboxFeed = useRemote<NotificationInbox>(profileId ? "/api/account?notifications=1" : null,
     view === "Notifications" ? 12_000 : 25_000, inboxRevision + socialRevision);
   const receivedInbox = inboxFeed.value?.viewer === profileId ? inboxFeed.value : null;
@@ -513,6 +517,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       ? { view: "Profile", market: null, user: source.slice(1) }
       : { view: "Profile", market: null, publisher: source === "You" ? undefined : source });
   }
+  function openOwnProfile() {
+    if (account.profile) openProfile("@" + account.profile.handle);
+  }
   function openStory(story: Story) {
     if (storyId === story.url) return;
     setOpenedStory(story);
@@ -532,7 +539,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     const previous = socialOrigins.current.get(path);
     socialOrigins.current.delete(path);
     const parentStory = threadPost?.story?.url ?? threadPost?.deletedFromStory;
-    const fallback = threadPost?.replyTo ? postLocation(threadPost.replyTo) : parentStory
+    const fallback = connections && !discussion ? { ...location, connections: undefined }
+      : threadPost?.replyTo ? postLocation(threadPost.replyTo) : parentStory
       ? { view, market: null, publisher, story: parentStory }
       : { view: view === "Profile" && !discussion ? "Home" as const : view, market: null, publisher, user, activity: location.activity };
     navigate(previous?.location ?? fallback, true);
@@ -568,9 +576,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         setAccountNote(error.message);
       });
   }
-  function openNotification(item: SocialNotification) {
+  function openNotification(item: SocialNotification, actorOnly = false) {
     if (!item.read) markNotifications({ id: item.id });
-    if (item.post) openSocial({ view: "Notifications", market: null, post: item.post });
+    if (item.post && !actorOnly) openSocial({ view: "Notifications", market: null, post: item.post });
     else openProfile("@" + item.actor);
   }
   function askMarket(item: MarketRef, side?: PositionDraft["side"], contracts?: number | null, marginBudget?: string, entryLimit?: number, leverage?: PositionLeverage) {
@@ -900,7 +908,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           : threadPost ? postRow(threadPost) : (storyId ? headlines.loading || discussionFeed.loading : discussionFeed.loading) ? <LoadingMark label="Opening conversation"/>
           : <p role="status" className="empty">{storyId ? "This headline is no longer available here." : "This post is unavailable."}</p>}
         {replyContext && (account.profile ? <ReplyComposer key={storyId ?? postId} context={replyContext} editor={replyEditor}
-          submit={publish} author={account.profile.handle} avatarId={account.profile.avatarId}/>
+          submit={publish} author={account.profile.handle} avatarId={account.profile.avatarId} openAuthor={openOwnProfile}/>
           : <button type="button" className="text-button" onClick={() => setAuthOpen(true)}>Sign in to reply</button>)}
         <section aria-label="Replies">
           {discussionFeed.error && <p className="notice" role="status">Replies couldn’t load. <button className="text-button" type="button"
@@ -916,7 +924,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
       : view === "Notifications" ? <>
         <SocialHeader title="Notifications" back={() => changeView("Home")}/>
         <SocialInbox key={profileId} inbox={inbox} error={inboxFeed.error} now={inboxFeed.received ?? 0} opening={openNotification}
-          markAll={through => markNotifications({ through })} retry={() => refreshInbox((value) => value + 1)}/>
+          openActor={item => openNotification(item, true)} markAll={through => markNotifications({ through })}
+          retry={() => refreshInbox((value) => value + 1)}/>
       </> : view === "Profile" && publisher ? <>
         <SocialHeader title={publisher} back={backSocial}/>
         <PublisherProfile source={publisher} followed={following.includes(publisher)} toggleFollow={() => toggleFollow(publisher)}>
@@ -924,17 +933,22 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           {!allStories.some((story) => story.source === publisher) && (headlines.loading
             ? <LoadingMark label="Loading publisher posts"/> : <p className="empty">No current posts from this publisher.</p>)}
         </PublisherProfile>
+      </> : view === "Profile" && connections && profileHandle && validHandle(profileHandle) ? <>
+        <SocialHeader title={"@" + profileHandle} back={backSocial}/>
+        <TraderConnections handle={profileHandle} list={connections} viewer={profileId} revision={socialRevision}
+          select={list => { if (list !== connections) navigate({ ...location, connections: list }, true); }} openProfile={openProfile}/>
       </> : view === "Profile" ? <>
         <SocialHeader title={shownProfile ? "@" + shownProfile.handle : "Profile"} back={backSocial}/>
         {shownProfile ? <TraderActivity key={shownProfile.handle} profile={shownProfile.handle === account.profile?.handle
           ? { ...shownProfile, avatarId: account.profile.avatarId } : shownProfile} activity={activity} select={tab => navigate({ ...location, activity: tab })}
           own={shownProfile.handle === account.profile?.handle} followed={following.includes("@" + shownProfile.handle)}
-          toggleFollow={() => toggleFollow("@" + shownProfile.handle)} following={following} openProfile={openProfile}
+          toggleFollow={() => toggleFollow("@" + shownProfile.handle)}
+          openConnections={list => openSocial({ ...location, user: shownProfile.handle, connections: list })}
           openPortfolio={() => changeView("Portfolio")} openAccounts={() => changeView("Accounts")} saveAvatar={saveAvatar}>
           {publicProfile.error ? <p className="notice" role="status">Activity couldn’t refresh. <button type="button" className="text-button"
             onClick={() => refreshSocial((value) => value + 1)}>Try again</button></p>
-            : publicProfile.loading ? <LoadingMark label="Loading profile activity" compact/>
-            : publicProfile.value?.posts.length ? publicProfile.value.posts.map(postRow) : <p className="empty">No {activity} yet.</p>}
+            : publicProfile.loading || !currentProfile ? <LoadingMark label="Loading profile activity" compact/>
+            : currentProfile.posts.length ? currentProfile.posts.map(postRow) : <p className="empty">No {activity} yet.</p>}
         </TraderActivity> : !profileHandle || !validHandle(profileHandle) || publicProfile.error ? <p className="empty">Profile unavailable.</p>
           : <LoadingMark label="Opening profile"/>}
       </> : view === "Portfolio" ? <Portfolio wallet={polyWallet} openAccounts={() => changeView("Accounts")} back={() => changeView("Profile")} onOpen={open} onPostTrade={postTrade}
@@ -975,7 +989,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         </div>}
         {view === "Home" && (tab === "For you" || tab === "Traders") && <>
           <div className="inline-compose">
-            <Avatar name={account.profile?.handle} imageId={account.profile?.avatarId}/>
+            {account.profile ? <ProfileAvatarLink name={account.profile.handle} imageId={account.profile.avatarId} open={openOwnProfile}/> : <Avatar/>}
             <button type="button" className="compose-trigger" onClick={() => compose({ type: "Post" })}>What are you seeing?</button>
             <button type="button" className="primary-button" onClick={() => compose({ type: "Post" })}>Post</button>
           </div>
@@ -1061,7 +1075,9 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     <dialog ref={profileDrawer} className="account-drawer" aria-labelledby="account-drawer-title"
       onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="account-drawer-body">
-        <div className="account-drawer-head"><Avatar name={account.profile?.handle} imageId={account.profile?.avatarId}/>
+        <div className="account-drawer-head">
+          {account.profile ? <ProfileAvatarLink name={account.profile.handle} imageId={account.profile.avatarId}
+            open={() => { profileDrawer.current?.close(); openOwnProfile(); }}/> : <Avatar/>}
           <button type="button" className="icon-button" aria-label="Close account menu" onClick={() => profileDrawer.current?.close()}><X size={21}/></button></div>
         <h2 id="account-drawer-title" ref={drawerTitle} tabIndex={-1}>{account.profile?.handle ? "@" + account.profile.handle : "Your account"}</h2>
         <nav aria-label="Account menu">
@@ -1096,7 +1112,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   </OddsWalletProvider>;
 }
 
-function pagePath({ view, market, side, contracts, trade, publisher, story, post, user, activity }: Location) {
+function pagePath({ view, market, side, contracts, trade, publisher, story, post, user, activity, connections }: Location) {
   const params = new URLSearchParams({ view: view.toLowerCase() });
   if (market) {
     params.set("venue", market.venue);
@@ -1110,7 +1126,9 @@ function pagePath({ view, market, side, contracts, trade, publisher, story, post
   if (post) params.set("post", post);
   if (user) params.set("user", user);
   if (view === "Profile" && activity && activity !== "posts") params.set("activity", activity);
+  if (view === "Profile" && connections) params.set("connections", connections);
   return "/?" + params.toString();
 }
 
-const socialPath = (location: Location) => pagePath({ ...location, activity: undefined });
+const socialPath = (location: Location) => pagePath({ ...location, activity: undefined,
+  connections: location.connections && "followers" });

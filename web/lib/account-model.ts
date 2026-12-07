@@ -1,4 +1,4 @@
-import type { Post, SocialInteraction } from "./community.ts";
+import type { Post, ProfileConnectionList, SocialInteraction } from "./community.ts";
 
 export type OddsProfile = { id: string; handle: string; avatarId?: string };
 export type AccountState = { profile: OddsProfile | null; posts: Post[]; following: string[]; wallet?: string; walletProvider?: "privy";
@@ -12,7 +12,8 @@ export const handleSearchPrefix = (value: string) => {
 };
 export const validHandle = (value: string) => /^[a-z][a-z0-9_]{2,19}$/.test(value) &&
   !["admin", "odds", "oddsagent", "support", "system", "official", "you"].includes(value);
-export const accountProfilePath = (handle: string) => "/?view=profile&user=" + encodeURIComponent(handle);
+export const accountProfilePath = (handle: string, connections?: ProfileConnectionList) =>
+  "/?" + new URLSearchParams({ view: "profile", user: handle, ...(connections && { connections }) });
 
 export function deskReturnPath(value: string | undefined) {
   const fallback = "/?view=home";

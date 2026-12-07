@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
-import type { Draft, Engagement, NotificationInbox, Post, ProfileActivity, SocialInteraction, SocialNotification, TraderProfile } from "./community.ts";
+import type { Draft, Engagement, NotificationInbox, Post, ProfileActivity, ProfileConnectionList, ProfileConnections,
+  SocialInteraction, SocialNotification, TraderProfile } from "./community.ts";
 import type { AgentReply } from "./odds-agent.ts";
 import { mentionsOdds } from "./odds-agent.ts";
 import { emptyAccount } from "./account-model.ts";
@@ -37,6 +38,13 @@ const profileFilter: Record<ProfileActivity, string> = {
   theses: `NOT ${replyPost} AND ${postType} = 'Forecast'`,
   bets: `NOT ${replyPost} AND (${postType} = 'Bet' OR (${postType} = 'Post' AND ${sharedFill}))`,
 };
+const followerRows = `FROM follows f JOIN profiles p ON p.id = f.account
+  WHERE f.source = '@' || ? AND f.account <> ? AND p.handle NOT GLOB '${pendingHandlePrefix}*'`;
+const followingRows = `FROM follows f LEFT JOIN profiles p ON f.source GLOB '@*' AND p.handle = substr(f.source, 2)
+    AND p.handle NOT GLOB '${pendingHandlePrefix}*'
+  WHERE f.account = ? AND (p.id <> f.account OR (? = 1 AND f.source NOT GLOB '@*'))`;
+const profileAvatar = "(SELECT id FROM social_images WHERE owner = p.id AND post IS NULL) AS avatarId";
+const connectionsPageSize = 30;
 
 export class AccountStore {
   private db: DatabaseSync;
@@ -350,21 +358,40 @@ export class AccountStore {
       ) ON CONFLICT(post) DO UPDATE SET reply = excluded.reply`).run(JSON.stringify(reply), id, account, JSON.stringify(sources)).changes > 0;
   }
 
-  publicProfile(handle: string, viewer: string | null, activity?: ProfileActivity): TraderProfile | null {
+  private findPublicProfile(handle: string) {
     const profile = this.db.prepare("SELECT id, handle FROM profiles WHERE handle = ?").get(handle) as OddsProfile | undefined;
-    if (!profile || profile.handle.startsWith(pendingHandlePrefix)) return null;
+    return profile && !profile.handle.startsWith(pendingHandlePrefix) ? profile : null;
+  }
+
+  publicProfile(handle: string, viewer: string | null, activity?: ProfileActivity): TraderProfile | null {
+    const profile = this.findPublicProfile(handle);
+    if (!profile) return null;
     const totals = this.db.prepare(`SELECT
-      (SELECT count(*) FROM follows WHERE source = ? AND account <> ?) AS followers,
-      (SELECT count(*) FROM follows f JOIN profiles p ON f.source = '@' || p.handle WHERE f.account = ? AND p.id <> f.account) AS following`)
-      .get("@" + profile.handle, profile.id, profile.id)!;
+      (SELECT count(*) ${followerRows}) AS followers,
+      (SELECT count(*) ${followingRows}) AS following`)
+      .get(profile.handle, profile.id, profile.id, Number(profile.id === viewer))!;
     const avatarId = this.avatar(profile.id);
     return { handle: profile.handle, ...(avatarId ? { avatarId } : {}), followers: Number(totals.followers), following: Number(totals.following),
       posts: this.posts(`p.account = ? AND (${activity ? profileFilter[activity] : "NOT " + replyPost})`, [profile.id], viewer) };
   }
 
+  profileConnections(handle: string, viewer: string | null, list: ProfileConnectionList, after: string): ProfileConnections | null {
+    const profile = this.findPublicProfile(handle);
+    if (!profile) return null;
+    const limit = connectionsPageSize + 1;
+    const rows = list === "followers"
+      ? this.db.prepare(`SELECT '@' || p.handle AS source, ${profileAvatar} ${followerRows}
+          AND p.handle > ? ORDER BY p.handle LIMIT ?`).all(profile.handle, profile.id, after.slice(1), limit)
+      : this.db.prepare(`SELECT f.source, ${profileAvatar} ${followingRows}
+          AND f.source > ? ORDER BY f.source LIMIT ?`).all(profile.id, Number(profile.id === viewer), after, limit);
+    const items = rows.slice(0, connectionsPageSize).map(({ source, avatarId }) => ({ source: String(source),
+      ...(typeof avatarId === "string" ? { avatarId } : {}) }));
+    return { items, next: rows.length > connectionsPageSize ? items.at(-1)!.source : null };
+  }
+
   notifications(account: string): NotificationInbox {
     const { total } = this.db.prepare("SELECT count(*) AS total FROM social_notifications WHERE recipient = ? AND read = 0").get(account)!;
-    const rows = this.db.prepare(`SELECT n.id, n.kind, p.handle AS actor, n.post, n.created, n.read,
+    const rows = this.db.prepare(`SELECT n.id, n.kind, p.handle AS actor, n.post, n.created, n.read, ${profileAvatar},
       json_extract(t.draft, '$.body') AS body, json_extract(t.draft, '$.market.title') AS market
       FROM social_notifications n JOIN profiles p ON p.id = n.actor LEFT JOIN posts t ON t.id = n.post
       WHERE n.recipient = ? ORDER BY n.id DESC LIMIT 50`).all(account);
@@ -372,6 +399,7 @@ export class AccountStore {
       const note = typeof row.body === "string" ? row.body.replace(/https?:\/\/[^\s]+#fill=oddsfill1\.[^\s]+/g, "").trim() : "";
       const excerpt = note || (typeof row.market === "string" ? row.market : "");
       return { id: Number(row.id), kind: row.kind as SocialNotification["kind"], actor: String(row.actor),
+        ...(typeof row.avatarId === "string" ? { actorAvatarId: row.avatarId } : {}),
         post: row.post ? String(row.post) : null, excerpt: excerpt ? excerpt.slice(0, 165) : undefined,
         createdAt: row.created ? String(row.created) : null, read: Boolean(row.read) };
     }) };

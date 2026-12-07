@@ -4,11 +4,13 @@
 
 The landing page lets visitors browse, rotates featured markets and refreshes their charts as venue data arrives. The headline ticker scrolls slowly upward on the landing page, Explore, and the market views. **Log in / Sign up** opens over the landing page and launches the desk after setup.
 
-Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. The feed and story reader show photos and play video when the publisher supplies a supported clip. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Use **Entertainment** in Explore to find stories from BBC Entertainment & Arts, Variety, and Deadline.
+Odds uses X’s timeline and conversation layout to bring market discussion, news and trade receipts into the same feed. Home has **For you**, **Following**, **Traders**, and **News**. Tap **Home** again to refresh all of them at once. Background updates wait behind the new-posts pill. The feed and story reader show photos and play video when the publisher supplies a supported clip. Open a headline to read and reply inside Odds, or tap the publisher's avatar or name to visit its profile. When supported, the reader preserves publisher text, links and lists. When Odds has an excerpt, **Read full story** opens the source. Use **Entertainment** in Explore to find stories from BBC Entertainment & Arts, Variety, and Deadline.
 
 Find accounts in the **Traders** card grid or search a handle from **Explore**. Start an Explore search with `@` to see only people. On mobile, open **Explore** from the account menu. **Agent** and **Wallet** sit at the right edge of the bottom bar. Tap the moon to cycle through System, Light and Dark.
 
-Trader profiles show follower and following counts. Your profile’s **Following list** opens the traders and publishers you follow. **Posts** holds regular updates, **Replies** includes post and headline conversations, **Theses** holds public forecasts, and **Bets** holds shared fills and self-reported bets. Open **Notifications** from the bell to clear the unread badge and see who followed you, liked your post, or replied. Select an alert to open its post or profile.
+Select the **Following** or **Followers** count on a trader’s profile to open that list. Switch between the two tabs and select an avatar or name to open the account. Public profiles show trader follows. Your own **Following** count and list also include your publisher subscriptions. **Posts** holds regular updates, **Replies** includes post and headline conversations, **Theses** holds public forecasts, and **Bets** holds shared fills and self-reported bets.
+
+Open **Notifications** from the bell to clear the unread badge. The avatar on a notification opens the trader’s profile. The text opens the related post or reply, or the profile after a follow. On mobile, tap the Home avatar to open the account menu and tap your avatar inside it to visit your profile.
 
 ## Accounts and conversation
 
@@ -32,7 +34,7 @@ Reply to a headline with `@Odds is there a market for this?` to look for open co
 
 Reply `@Odds what’s your take?` under a story for a conditional take based on the publisher’s headline and excerpt. The reply links to the original. Ask whether there’s a market to search the venues.
 
-For an attached market, Qwen reads the question and recent private turns before Odds checks the relevant data. Ask Odds to draft a short with a test SOL margin budget and leverage. **Review order** retrieves a Devnet quote. **Open ticket for thesis protection** carries your side, sizing and leverage into the full order ticket, where you can add a thesis exit. If you request an advanced order in chat, **Open trade ticket** takes you straight there with the draft. The ticket’s **Ask Odds** opens a private conversation with the current order context.
+In private chat, ask Odds to draft a short with a test SOL margin budget and leverage. Attach a market or select the intended outcome if Odds finds several matches. The Agent uses your current request and recent conversation to understand the direction and size. **Review order** retrieves a Devnet quote against fresh depth. **Open ticket for thesis protection** carries your side, sizing and leverage into the full ticket, where you can add a thesis exit. If you request an advanced order in chat, **Open trade ticket** takes you there with the draft. The ticket’s **Ask Odds** opens a private conversation with the current order context. [Agent technical flow](architecture.md#from-a-headline-to-an-order)
 
 ## Agent-protected positions
 
@@ -44,7 +46,7 @@ Use **Set TP/SL** on an open position to set take profit, stop loss, or both in 
 
 In the market or window ticket’s opening review, **Let Odds close if my thesis changes** starts off. Enable it and enter the thesis. If Odds asks you to clarify, read the full wording of each option and choose an exit trigger. Review the selected trigger and a fresh quote with the approval and its rent. Signing the opening grants permission for that exact position. Odds needs fresh qualifying reporting and a fresh venue mark to close. **Sign to revoke** ends the permission while the position is open. A confirmed thesis exit records the mark, payout and evidence digest.
 
-Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. **Review exit** requests a closing quote you can sign. Use **Edit thesis** to change the alert condition or stop the watch.
+Use **Watch thesis** on an open Odds position and write the condition your trade depends on. The thesis worker checks new reporting after you save. An alert shows the publisher passage, the relevant venue rule and the reason for review. A related report may appear with the confirmation that is still needed. **Review exit** requests a closing quote you can sign. Use **Edit thesis** to change the alert condition or stop the watch. [Watch and exit requirements](architecture.md#watches-and-exits)
 
 Use **Close position** to review a fresh mark, payout, reserve used and network fee, then sign to close the full position. **Funded protection** shows how the reserve moves the liquidation price for a leveraged position. Liquidation can occur if its marked equity falls below maintenance even with the reserve. A previously signed timed position can use **Claim refund** if its own settlement window expires.
 
@@ -70,7 +72,7 @@ Wallet opens inside the desk. Email and Google sign-in set up a Privy Solana wal
 
 Connect a venue from **Accounts**. **Track a public wallet** shows Polymarket holdings and activity for an address. When configured, **Sign in to Kalshi** authorizes read-only access to positions, recent fills and settlements. Open **Portfolio** from the sidebar or your profile and use the source filters to see one account at a time.
 
-In a story or post, **Ask Odds** adds `@Odds` to the reply field. Submit a question to get an answer in the thread. **Open a position** opens a draft for a related contract. Odds shows **Ask privately about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions and stays in memory for the current session.
+In a story or post, **Ask Odds** adds `@Odds` to the reply field. Submit a question to get an answer in the thread. **Open a position** opens a draft for a related contract. Odds shows **Ask privately about my positions** when the venue and contract ID match a holding on the first page of a tracked account. The private answer checks price history and settlement rules for those positions. Private chats are saved in the current browser under your Odds profile.
 
 For Kalshi sign-in, configure `ODDS_KALSHI_PUBLIC_ORIGIN` as the Odds HTTPS origin and `ODDS_KALSHI_SESSION_KEY` as a private 32-byte base64url key. The app serves the client metadata at `/api/portfolio/kalshi/client`. You can also configure registered `ODDS_KALSHI_CLIENT_ID` and `ODDS_KALSHI_CLIENT_SECRET` values. The current preview keeps connections in this browser and asks users to reconnect when authorization expires.
 
@@ -93,4 +95,4 @@ The follower signs a separate Odds position with test SOL. Two-wallet signing wa
 
 ## Remaining surfaces
 
-Reposts, lists, push notifications and private messages are planned.
+Reposts, custom feed lists, push notifications and private messages are planned.

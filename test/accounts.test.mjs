@@ -685,6 +685,43 @@ test("trader profiles show durable counts and separate public activity", async (
   assert.equal((await profile("renamed_trader","posts")).followers,0);
 });
 
+test("profile connection lists match their counts and keep publisher subscriptions private", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "odds-profile-connections-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  configure(context, { ODDS_ACCOUNT_DB: join(directory, "accounts.sqlite"), ODDS_ACCOUNT_ORIGIN: origin, ODDS_POSITION_SERVER_URL: "", ODDS_POSITION_SERVER_TOKEN: "" });
+  const trader = await chooseHandle(await signIn(wallet()), "profile_trader");
+  const fan = await chooseHandle(await signIn(wallet()), "profile_fan");
+  const follow = (actor, source, following = true) => POST(request({ action: "follow", source, following }, actor.cookie));
+  const read = (params = {}, viewer) => GET(request(undefined, viewer?.cookie ?? "", origin,
+    "?" + new URLSearchParams({ handle: "profile_trader", ...params })));
+
+  assert.equal((await follow(fan, "@profile_trader")).status, 200);
+  assert.equal((await follow(trader, "@profile_fan")).status, 200);
+  const publishers = Array.from({ length: 30 }, (_, index) => `Publisher ${String(index).padStart(2, "0")}`);
+  for (const publisher of publishers) assert.equal((await follow(trader, publisher)).status, 200);
+
+  const followers = await read({ connections: "followers" });
+  assert.equal(followers.status, 200);
+  assert.equal(followers.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await followers.json(), { items: [{ source: "@profile_fan" }], next: null });
+  for (const viewer of [undefined, fan]) {
+    assert.equal((await (await read({}, viewer)).json()).following, 1);
+    assert.deepEqual(await (await read({ connections: "following" }, viewer)).json(),
+      { items: [{ source: "@profile_fan" }], next: null });
+  }
+  assert.equal((await (await read({}, trader)).json()).following, 31);
+  const first = await (await read({ connections: "following" }, trader)).json();
+  assert.equal(first.items.length, 30);
+  assert.deepEqual(first.items.map(({ source }) => source), ["@profile_fan", ...publishers.slice(0, 29)]);
+  assert.equal(first.next, "Publisher 28");
+  assert.deepEqual(await (await read({ connections: "following", after: first.next }, trader)).json(),
+    { items: [{ source: "Publisher 29" }], next: null });
+  assert.equal((await read({ connections: "other" })).status, 400);
+  assert.equal((await read({ connections: "followers", after: "x".repeat(81) })).status, 400);
+  assert.equal((await follow(fan, "@profile_trader", false)).status, 200);
+  assert.deepEqual(await (await read({ connections: "followers" })).json(), { items: [], next: null });
+});
+
 test("follows, likes and replies reach only the recipient’s notification inbox", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "odds-notifications-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -699,6 +736,11 @@ test("follows, likes and replies reach only the recipient’s notification inbox
     return id;
   };
   const post = await publish("Market note",trader);
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPYphmKFTEMpAQA/vY5wTFpfRAAAAAASUVORK5CYII=";
+  const avatar = await mutate({ action: "profile-photo", image: photo }, fan);
+  assert.equal(avatar.status, 200);
+  const { profile: { avatarId } } = await avatar.json();
+  assert.ok(avatarId);
   const follow = {action:"follow",source:"@notice_trader",following:true};
   const like = {action:"like",id:post,wanted:true};
   for (let repeat=0; repeat<2; repeat++) {
@@ -717,6 +759,7 @@ test("follows, likes and replies reach only the recipient’s notification inbox
   assert.equal(notice.unread,3);
   assert.deepEqual(notice.items.map(({kind,actor,post})=>[kind,actor,post]),
     [["reply","notice_fan",reply],["like","notice_fan",post],["follow","notice_fan",null]]);
+  assert.ok(notice.items.every(({ actorAvatarId }) => actorAvatarId === avatarId));
   assert.deepEqual((await accountInbox(fan)).items,[]);
   const readThrough = notice.items[0].id;
   const newReply = await publish("Here’s the exact date.",fan,post);
@@ -806,6 +849,8 @@ test("the account relay passes profile cookies alone and protects position reque
   assert.deepEqual([...upstream.mock.calls[4].arguments[0].searchParams], [["handle","first_trader"],["profileActivity","bets"]]);
   await forwardPositionRequest(request(undefined, supplied, origin, "?notifications=1"), "/api/account");
   assert.deepEqual([...upstream.mock.calls[5].arguments[0].searchParams], [["notifications","1"]]);
+  await forwardPositionRequest(request(undefined, supplied, origin, "?handle=first_trader&connections=following&after=BBC&unexpected=1"), "/api/account");
+  assert.deepEqual([...upstream.mock.calls[6].arguments[0].searchParams], [["handle", "first_trader"], ["connections", "following"], ["after", "BBC"]]);
   const position = await forwardPositionRequest(request({ action: "review" }, supplied), "/api/local-position");
   assert.deepEqual(position.headers.getSetCookie(), []);
 });

@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://tryodds.vercel.app"><img src="https://img.shields.io/badge/Solana-Devnet-593d8c?style=flat-square&amp;logo=solana" alt="Odds on Solana Devnet"></a>
+  <a href="#social-trading"><img src="https://img.shields.io/badge/Social-X--style%20timeline-394149?style=flat-square" alt="X-style social timeline"></a>
   <a href="#odds-agent-and-protected-trading"><img src="https://img.shields.io/badge/Odds%20Agent-Qwen-394149?style=flat-square" alt="Odds Agent with Qwen"></a>
   <a href="docs/x-interface.md#agent-protected-positions"><img src="https://img.shields.io/badge/Protection-funded%20reserve%20%2B%20thesis%20exit-246047?style=flat-square" alt="Funded reserve and optional thesis exits"></a>
   <a href="#what-each-integration-does"><img src="https://img.shields.io/badge/Live%20markets-Kalshi%20%2B%20Polymarket-394149?style=flat-square" alt="Live Kalshi and Polymarket markets"></a>
@@ -13,6 +14,7 @@
 
 <p align="center">
   <a href="#try-the-demo">Demo</a> ·
+  <a href="#social-trading">Social trading</a> ·
   <a href="#odds-agent-and-protected-trading">Odds Agent</a> ·
   <a href="#what-you-can-do-today">Capabilities</a> ·
   <a href="#why-solana">Why Solana</a> ·
@@ -25,11 +27,11 @@
 
 # Odds
 
-When news breaks, prediction-market traders have to find the contract it affects, read what counts under its rules, and find out what price their size can actually get. After opening, they have to keep watching the evidence behind the trade, even when the price alone says little about whether the thesis still holds.
+When news breaks, prediction-market traders jump between feeds, venue rules and order books to find what the story affects and whether their size can trade at the quoted price. Once the trade is open, they have to keep watching the evidence behind it. A change in price tells them little about whether their original reason for trading still holds.
 
-Odds is an **agentic prediction trading desk with agent-protected positions**. Tag **@Odds** under a headline or ask privately. The Agent can find the relevant market, cite the rules and draft a trade you can review and sign. An open position can also watch the premise you traded on. If you grant a revocable approval at entry, the Odds worker can close that specific position when qualifying new reporting contradicts the approved thesis or confirms its explicit exit condition.
+Odds adopts X’s social interface for prediction trading. Real headlines, trader forecasts and shared fills sit in one timeline. Replies can carry a conversation from a headline to the contract it affects. Tag **@Odds** in the thread for a sourced answer, or move to private chat to size a trade and review it. Once an Odds position is open, its vault can hold funded protection and the Agent can watch the thesis behind it.
 
-**Odds positions use test SOL on Solana Devnet.** On a Kalshi or Polymarket contract, the same ticket can route a limit order using a connected account's balance. The venue reports orders and fills.
+**Odds positions use test SOL on Solana Devnet.** The Kalshi and Polymarket books supply reference prices and market rules. The ticket can also route a venue limit order using a connected account’s balance, with orders and fills reported by that venue.
 
 ## Try the demo
 
@@ -47,19 +49,39 @@ Browse markets and news on the [Odds preview](https://tryodds.vercel.app). **Log
 - A trader asked Odds to prepare a community trade, reviewed the offer and signed. The trade settled after its published Solana block-height condition was met. [Match transaction](https://explorer.solana.com/tx/3DRZroFTUx129gVgUqp32tD8N5GWK54AZpZZ8qzYmPqAw2oUHQgtuDf111uT4pvPRhBaytDDn98UwPe4qfbyJnbV?cluster=devnet) · [Payout transaction](https://explorer.solana.com/tx/3Vum8vRdRuUAP2cmmrBeN2S9hJNcShTDwSDHCy4Pp3M3d3SuAzeMqi1hdPwuQSGgJVNmghteuNATfaBGWeR36xf2?cluster=devnet)
 - In the community exchange, the second and third resolver wallets recorded matching votes. The winning holder redeemed 0.00024 test SOL. [Market in Odds](https://tryodds.vercel.app/community-exchange?market=57Yd5H7shqHHt69wLH5ui9PdgosL6r22f96E4pBuZqx1) · [Second vote](https://explorer.solana.com/tx/5iPsUkt9krpNR7c4k9Dr7CZ94fHDXogeUFMAb3GgoZ77xCM1hWQQg7fngxNvjD2NrK5Rw1hTKSMUx1j1S9RGLdxV?cluster=devnet) · [Payout transaction](https://explorer.solana.com/tx/4fULGpzx13Qrjk9jmv9E71KFnPYoBF6hE4hVWrEfmK98ivnSc5iTJUJtVAN5QKznufbF7E4KHtugpLxYR2LH2AC4?cluster=devnet)
 
+## Social trading
+
+Home has **For you**, **Following**, **Traders** and **News**. The new-posts pill lets you stay where you are reading until you choose to bring in the latest posts. Open a post to read its replies, reply to any message in the conversation or extend your own thread. Headlines open in the Odds reader with publisher media and a source link. [Timeline walkthrough](docs/x-interface.md#timeline-and-discovery)
+
+Click an avatar to open its profile, then select **Following** or **Followers** to browse the accounts behind the count. Trader profiles keep posts, replies, public theses and bets in their own tabs. In Notifications, the avatar opens the profile and the notification text takes you to the related conversation. A shared Odds fill carries a receipt that another trader can verify and use to quote a separate order at their own size and price. [Copy a verified fill](docs/x-interface.md#copy-a-verified-odds-fill)
+
 ## Odds Agent and protected trading
 
-A trader can ask **@Odds** which contract a headline affects, then ask what would invalidate the trade. Odds brings the publisher’s evidence and the venue’s rule into the answer. In order review it uses the selected market and size to check an alternative window. For example, a deadline contract can count an event that happens in March, while a window trade can pay only for April through June. The trader reviews the window’s own price and terms before signing.
+### From evidence to a signed order
 
-Use **Watch thesis** for alerts on an open position. Odds shows the publisher passage, venue rule and how the report affects the signed thesis or the alert-only watch. A related report can be shown with the confirmation still needed. To permit execution, select **Let Odds close if my thesis changes** before signing the opening. The approval binds the exact thesis and position. The worker needs current qualifying evidence and a fresh venue mark. A newer assessment can clear an earlier alert. The trader can revoke permission while the position is open. [Thesis controls](docs/x-interface.md#agent-protected-positions)
+Ask **@Odds** under a headline which contract the report affects and what counts under its resolution rules. The Agent uses the story and recent turns in that conversation to find the relevant market and cite the available publisher evidence and venue terms. In private chat, you can follow up on that market, ask how a headline affects a matching position, or request a draft with a direction, size and leverage. Qwen handles intent and answers, with Gemini available for eligible failures. Private chat history is stored in the current browser, and recent turns are sent with the request for context. [Agent technical flow](docs/architecture.md#from-a-headline-to-an-order)
 
-The funded reserve is locked in the Solana vault at opening. It counts toward maintenance margin and covers losses beyond the trader’s own price margin. A closed receipt shows how much protection was used and what the position returned after fees. A trader can still lose all their price margin and pay applicable fees.
+An Agent draft carries the selected outcome and trade terms into **Review order**. Odds checks the actual book at that size and shows the quoted entry, margin, fees and liquidation price where applicable. If two contracts fit, you can select the intended outcome before review. Your wallet verifies and signs the reviewed transaction. On compatible deadlines, Odds can also quote a window trade. A contract that asks whether an event happens by June counts earlier dates, while the April–June window pays only inside the window. [Interface walkthrough](docs/x-interface.md#market-and-agent) · [Window pricing](docs/architecture.md#finding-and-pricing-a-window)
+
+The Agent also surfaces changes worth investigating. A market brief might show how the latest hour’s Kalshi volume compares with its recent baseline or link a selected ranked trader’s public Polymarket fill. New listings and trending markets come with observed activity and a check to make before trading. [Market briefs](web/lib/market-briefs.ts)
+
+### Funded protection on Solana
+
+At entry, the trader funds isolated price margin. The maker funds its side, and a protection provider escrows the remaining price exposure for a leveraged position. The reserve is locked in that position’s Solana vault and counts toward marked equity. It can absorb losses after the trader’s price margin is used up and moves the liquidation threshold farther from entry. At 1× the trader funds the full adverse price exposure. [Vault and margin rules](contracts/README.md)
+
+A leveraged position can still liquidate if its marked equity falls below maintenance after accounting for the reserve. Market and portfolio views show the liquidation price where applicable. A closed receipt reports the closing mark, price P&L, any protection paid and the applicable fees. SOL held as account rent is shown separately from trading P&L. [Receipt accounting](docs/architecture.md#from-payout-to-receipt)
+
+### Thesis alerts and delegated exits
+
+A thesis is the premise you want Odds to monitor for a specific position. For example, a trader in a deadline market might write, “Exit if the electoral commission announces an election date after the contract cutoff.” The watcher checks new reporting against the exact event, outcome and venue rule. A related story can appear for review with the missing confirmation called out. A qualifying assessment includes a passage from the report, the relevant rule and an explanation of how the evidence meets the condition. [Thesis assessment](web/lib/position-thesis-agent.ts)
+
+Use **Watch thesis** on an open position for alerts you act on yourself. To delegate the exit, use **Let Odds close if my thesis changes** at entry, confirm the wording and sign the per-position approval with the opening. The worker can then submit a close for that vault when current qualifying evidence supports the approved condition and the venue supplies a fresh mark. Newer assessments can clear stale evidence. **Sign to revoke** ends the approval while the position is open. A confirmed delegated exit records the closing mark, payout and evidence digest. [Thesis controls](docs/x-interface.md#agent-protected-positions) · [Approval checks](contracts/odds-position/src/thesis_exit.rs)
 
 ## What you can do today
 
 | Area | Available in Odds |
 | --- | --- |
-| News and social | View publisher photos and videos in Odds. Follow traders and publishers, share photos, videos or forecasts, and see follows, likes and replies in Notifications. |
+| News and social | Read publisher stories, post photos or video, and carry conversations into nested replies. Open profiles through avatars, browse Followers and Following, and catch up through Notifications. |
 | Markets and discovery | Browse both venues and inspect charts, depth and resolution rules. Odds surfaces observed volume changes, trending markets, new listings and selected ranked-wallet fills. |
 | Market chart embeds | Share an interactive outcome chart on a site that accepts iframes. The chart links back to the exact Odds market. [Embed a chart](docs/x-interface.md#embed-a-market-chart) |
 | Odds Agent | Tag `@Odds` in a reply or ask privately. Attach a story or contract for market lookup, analysis, a size-aware order draft or a window-trade check. |
@@ -71,7 +93,7 @@ The funded reserve is locked in the Solana vault at opening. It counts toward ma
 | Wallet and portfolio | Use the Privy Solana wallet provisioned at email or Google sign-in, or connect an existing wallet such as Solflare. Request starter test SOL and see Odds receipts alongside connected venue positions, orders and fills. |
 | Venue orders | Connect a Polymarket signer or a Kalshi trading key. Review the outcome, size, limit and venue balance, then place an order or cancel its unfilled quantity. [Connection requirements](docs/x-interface.md#trading-with-a-venue-account) |
 
-Odds stores public posts, replies and reactions on the account service. Private chat history stays in the current browser under your profile. Odds sends recent turns to Qwen, or to the configured Gemini fallback when Qwen is unavailable. Choose **Odds** in the ticket for protected positions and window trades.
+Choose **Odds** in the ticket for protected positions and window trades.
 
 ## Architecture
 

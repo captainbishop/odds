@@ -7,7 +7,7 @@ import { challengeCookie, sessionCookie } from "../../../lib/account-cookies.ts"
 import { AccountStore, accountToken, challengeSeconds, sessionSeconds } from "../../../lib/account-store.ts";
 import type { Challenge } from "../../../lib/account-store.ts";
 import { handleSearchPrefix, normalizeHandle, validHandle } from "../../../lib/account-model.ts";
-import { readProfileActivity, validateDraft } from "../../../lib/community.ts";
+import { readProfileActivity, readProfileConnectionList, validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef, SocialInteraction } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
 import { agentClientTimeout } from "../../../lib/agent-timing.ts";
@@ -160,9 +160,21 @@ async function handle(request: Request) {
         ? json(store.notifications(current)) : error("Sign in to see notifications.", 401);
       const handle = params.get("handle");
       if (handle !== null) {
+        if (!validHandle(handle)) return error("Profile not found.", 404);
+        const viewer = current && !store.needsHandle(current) ? current : null;
+        const connections = params.get("connections");
+        if (connections !== null) {
+          const list = readProfileConnectionList(connections);
+          const after = params.get("after") ?? "";
+          if (!list || after.length > 80 || (list === "followers" && after && !/^@[a-z][a-z0-9_]{2,19}$/.test(after))) {
+            return error("Choose a valid profile list.");
+          }
+          const page = store.profileConnections(handle, viewer, list, after);
+          return page ? json(page) : error("Profile not found.", 404);
+        }
         const activity = readProfileActivity(params.get("profileActivity"));
-        const value = validHandle(handle) ? store.publicProfile(handle, current, activity) : null;
-        return value ? json({ ...value, viewer: current }) : error("Profile not found.", 404);
+        const value = store.publicProfile(handle, viewer, activity);
+        return value ? json({ ...value, viewer }) : error("Profile not found.", 404);
       }
       const search = params.get("profileSearch");
       if (search !== null) {

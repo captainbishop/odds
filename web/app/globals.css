@@ -718,41 +718,47 @@ dialog::backdrop { background: #0008; }
 }
 .profile-photo-edit svg { box-sizing: content-box; padding: 6px; border: 1px solid var(--outline); border-radius: 50%; background: var(--paper); }
 .profile-intro h2 { font-size: 23px; margin-top: 6px; }
-.profile-counts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 9px; color: var(--muted); font-size: 14px; }
+.profile-counts { display: flex; flex-wrap: wrap; column-gap: 18px; color: var(--muted); font-size: 14px; }
+.profile-counts a { display: inline-flex; align-items: center; gap: .32em; min-height: 44px; }
 .profile-counts strong { color: var(--ink); font-variant-numeric: tabular-nums; }
-.profile-own-tools { width: min(100%, 360px); margin-top: 12px; }
+.profile-own-tools { width: min(100%, 360px); }
 .profile-tool-row {
   display: grid; grid-template-columns: 19px minmax(0,1fr) 16px; align-items: center; gap: 9px;
   width: 100%; min-height: 44px; padding: 0 4px; border-top: 1px solid var(--line);
   text-align: start; font-size: 14px; font-weight: 620;
 }
 .profile-tool-row svg { color: var(--muted); }
-.profile-following > summary { cursor: pointer; list-style: none; }
-.profile-following > summary::-webkit-details-marker { display: none; }
-.profile-following[open] .profile-tool-chevron { transform: rotate(180deg); }
-.profile-following > ul { display: grid; gap: 2px; margin: 0 0 6px; padding-inline: 24px 0; list-style: none; }
-.profile-following-link {
-  display: grid; grid-template-columns: 28px minmax(0,1fr); align-items: center;
-  gap: 9px; width: 100%; min-height: 44px; padding-inline: 4px; text-align: start; overflow-wrap: anywhere;
+.profile-connections { list-style: none; margin: 0; padding: 0; }
+.profile-connections a {
+  display: grid; grid-template-columns: 42px minmax(0,1fr); align-items: center; gap: 11px;
+  min-height: 64px; padding: 10px 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
 }
-.profile-following-link .source-avatar { width: 28px; height: 28px; font-size: 12px; }
+.profile-connections .source-avatar { width: 42px; height: 42px; }
+.profile-connections-more { margin: 12px 18px; min-height: 44px; }
 @media (hover: hover) {
-  :is(.profile-tool-row, .profile-following-link):hover { color: var(--link); }
+  .profile-tool-row:hover { color: var(--link); }
+  :is(.profile-counts a, .profile-connections a):hover { text-decoration: underline; }
 }
 .profile-tabs { border-bottom: 1px solid var(--line); }
 .inbox-actions { display: flex; justify-content: flex-end; align-items: center; min-height: 46px; padding-inline: 18px; border-bottom: 1px solid var(--line); }
 .social-inbox { margin: 0; padding: 0; list-style: none; }
 .social-inbox li { border-bottom: 1px solid var(--line); }
 .social-inbox li[data-unread] { background: color-mix(in srgb, var(--topic-mint) 7%, transparent); }
-.notification-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 13px; padding: 14px 18px; overflow-wrap: anywhere; }
+.notification-row { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 13px; padding: 14px 18px; overflow-wrap: anywhere; }
 .notification-row > svg { margin-top: 5px; color: var(--topic-mint); }
 .notification-row[data-kind="like"] > svg { color: var(--topic-rose); }
 .notification-row[data-kind="reply"] > svg { color: var(--topic-violet); }
 .notification-meta { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 7px; }
-.notification-meta .account-avatar { width: 28px; height: 28px; font-size: 12px; }
+.notification-meta .avatar-button { position: relative; z-index: 1; min-width: 44px; min-height: 44px; margin: -5px 0 -5px -5px; }
+.notification-meta .account-avatar { width: 34px; height: 34px; font-size: 14px; }
+.notification-target { display: block; }
+.notification-target::after { content: ""; position: absolute; inset: 0; }
 .notification-row p { margin: 0; }
 .notification-row .notification-preview { margin-top: 4px; color: var(--muted); }
-@media (hover: hover) { .notification-row:hover { background: var(--hover); } }
+@media (hover: hover) {
+  .notification-target:hover strong { text-decoration: underline; }
+  .notification-row:hover { background: var(--hover); }
+}
 .follow-profile { border: 1px solid var(--outline); border-radius: 99px; background: var(--ink); color: var(--paper); font-weight: 700; padding: 7px 16px; margin-top: 21px; }
 .follow-profile[aria-pressed="true"] { background: var(--paper); color: var(--ink); }
 .trader-discovery { display: grid; gap: 7px; padding: 14px 16px; border-bottom: 1px solid var(--line); }

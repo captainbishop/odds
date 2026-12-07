@@ -1,23 +1,32 @@
 "use client";
 
-import { Camera, ChevronDown, ChevronRight, Heart, Link2, MessageCircle, UserPlus, UsersRound } from "lucide-react";
+import { Camera, ChevronRight, Heart, Link2, MessageCircle, UserPlus } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { accountProfilePath } from "../lib/account-model";
-import { profileActivities } from "../lib/community";
-import type { NotificationInbox, ProfileActivity, SocialNotification, TraderProfile } from "../lib/community";
-import { Avatar } from "./community";
+import { profileActivities, profileConnectionLists } from "../lib/community";
+import type { NotificationInbox, ProfileActivity, ProfileConnection, ProfileConnectionList, ProfileConnections,
+  SocialNotification, TraderProfile } from "../lib/community";
+import { Avatar, ProfileAvatarLink } from "./community";
 import { count, clock, relativeTime } from "./display";
 import { LoadingMark } from "./loading-mark";
 import { MediaPicker } from "./social-photo";
 import { PublisherAvatar } from "./publisher-avatar";
+import { useRemote } from "./use-odds";
 
 const labels: Record<ProfileActivity, string> = { posts: "Posts", replies: "Replies", theses: "Theses", bets: "Bets" };
+const connectionLabels: Record<ProfileConnectionList, string> = { followers: "Followers", following: "Following" };
 
-export function TraderActivity({ profile, activity, select, own, followed, toggleFollow, following, openProfile, openPortfolio, openAccounts, saveAvatar, children }: {
+function openLink(event: MouseEvent<HTMLAnchorElement>, open: () => void) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  open();
+}
+
+export function TraderActivity({ profile, activity, select, own, followed, toggleFollow, openConnections, openPortfolio, openAccounts, saveAvatar, children }: {
   profile: Pick<TraderProfile, "handle" | "avatarId" | "followers" | "following">;
   activity: ProfileActivity; select: (activity: ProfileActivity) => void;
-  own: boolean; followed: boolean; toggleFollow: () => void; following: string[]; openProfile: (source: string) => void;
+  own: boolean; followed: boolean; toggleFollow: () => void; openConnections: (list: ProfileConnectionList) => void;
   openPortfolio: () => void; openAccounts: () => void; saveAvatar: (image: string | null) => Promise<void>; children: ReactNode;
 }) {
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -37,20 +46,12 @@ export function TraderActivity({ profile, activity, select, own, followed, toggl
       </div>
       <h2>@{profile.handle}</h2>
       <div className="profile-counts">
-        <span><strong>{count.format(profile.following)}</strong> Following</span>
-        <span><strong>{count.format(profile.followers)}</strong> {profile.followers === 1 ? "Follower" : "Followers"}</span>
+        {(["following", "followers"] as const).map((list) => <a key={list} href={accountProfilePath(profile.handle, list)}
+          onClick={(event) => openLink(event, () => openConnections(list))}>
+          <strong>{count.format(profile[list])}</strong> {list === "followers" && profile.followers === 1 ? "Follower" : connectionLabels[list]}
+        </a>)}
       </div>
       {own && <div className="profile-own-tools">
-        {following.length > 0 && <details className="profile-following">
-          <summary className="profile-tool-row"><UsersRound size={17} aria-hidden="true"/><span>Following list</span>
-            <ChevronDown size={16} className="profile-tool-chevron" aria-hidden="true"/></summary>
-          <ul aria-label="Following list">{following.map((source) => <li key={source}>
-            <button type="button" className="profile-following-link" onClick={() => openProfile(source)}>
-              {source.startsWith("@") ? <Avatar name={source}/> : <PublisherAvatar source={source}/>}
-              <span>{source}</span>
-            </button>
-          </li>)}</ul>
-        </details>}
         <button className="profile-tool-row" type="button" onClick={openAccounts}>
           <Link2 size={17} aria-hidden="true"/><span>Connected accounts</span><ChevronRight size={16} aria-hidden="true"/>
         </button>
@@ -71,15 +72,63 @@ export function TraderActivity({ profile, activity, select, own, followed, toggl
   </>;
 }
 
+export function TraderConnections({ handle, list, select, viewer, revision, openProfile }: {
+  handle: string; list: ProfileConnectionList; select: (list: ProfileConnectionList) => void; viewer?: string;
+  revision: number; openProfile: (source: string) => void;
+}) {
+  return <>
+    <nav className="tabs profile-tabs" aria-label="Profile connections">
+      {profileConnectionLists.map((tab) => <button key={tab} type="button" aria-pressed={tab === list}
+        onClick={() => select(tab)}><span>{connectionLabels[tab]}</span></button>)}
+    </nav>
+    <ConnectionRows key={`${handle}:${list}:${viewer ?? ""}:${revision}`} handle={handle} list={list} openProfile={openProfile}/>
+  </>;
+}
+
+function ConnectionRows({ handle, list, openProfile }: {
+  handle: string; list: ProfileConnectionList; openProfile: (source: string) => void;
+}) {
+  const [previous, setPrevious] = useState<ProfileConnection[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [attempt, retry] = useState(0);
+  const query = new URLSearchParams({ handle, connections: list, ...(cursor && { after: cursor }) });
+  const response = useRemote<ProfileConnections>("/api/account?" + query, null, attempt);
+  const page = Array.isArray(response.value?.items) ? response.value : null;
+  const items = [...previous, ...(page?.items ?? [])];
+  const next = page?.next;
+  return <>
+    {items.length > 0 && <ul className="profile-connections" aria-label={connectionLabels[list]}>
+      {items.map(({ source, avatarId }) => {
+        const trader = source.startsWith("@");
+        const href = trader ? accountProfilePath(source.slice(1)) : "/?" + new URLSearchParams({ view: "profile", publisher: source });
+        return <li key={source}>
+          <a href={href} onClick={(event) => openLink(event, () => openProfile(source))}>
+            {trader ? <Avatar name={source} imageId={avatarId}/> : <PublisherAvatar source={source}/>}
+            <strong>{source}</strong>
+          </a>
+        </li>;
+      })}
+    </ul>}
+    {response.loading ? <LoadingMark label={`Loading ${list}`} compact/>
+      : response.error || !page ? <p className="notice" role="status">This list couldn’t load. <button type="button" className="text-button"
+        onClick={() => retry((value) => value + 1)}>Try again</button></p>
+        : items.length === 0 ? <p className="empty">{list === "followers" ? "No followers yet." : "No accounts followed yet."}</p> : null}
+    {next && <button type="button" className="text-button profile-connections-more" onClick={() => {
+      setPrevious(items);
+      setCursor(next);
+    }}>Load more</button>}
+  </>;
+}
+
 const notificationDetails = {
   follow: { Icon: UserPlus, action: "followed you" },
   like: { Icon: Heart, action: "liked your post" },
   reply: { Icon: MessageCircle, action: "replied to you" },
 } as const;
 
-export function SocialInbox({ inbox, error, now, opening, markAll, retry }: {
+export function SocialInbox({ inbox, error, now, opening, openActor, markAll, retry }: {
   inbox: NotificationInbox | null; error: string | null; now: number;
-  opening: (item: SocialNotification) => void; markAll: (id: number) => void; retry: () => void;
+  opening: (item: SocialNotification) => void; openActor: (item: SocialNotification) => void; markAll: (id: number) => void; retry: () => void;
 }) {
   const opened = useRef(false);
   const readOnOpen = useEffectEvent((through: number) => markAll(through));
@@ -88,12 +137,6 @@ export function SocialInbox({ inbox, error, now, opening, markAll, retry }: {
     opened.current = true;
     if (inbox.unread && inbox.items[0]) readOnOpen(inbox.items[0].id);
   }, [inbox]);
-
-  function open(event: MouseEvent<HTMLAnchorElement>, item: SocialNotification) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    opening(item);
-  }
 
   return <>
     {error && <p className="notice" role="status">Notifications couldn’t refresh. <button className="text-button" type="button" onClick={retry}>Try again</button></p>}
@@ -107,16 +150,18 @@ export function SocialInbox({ inbox, error, now, opening, markAll, retry }: {
           {inbox.items.map(item => {
             const { Icon, action } = notificationDetails[item.kind];
             const href = item.post ? "/?view=home&post=" + encodeURIComponent(item.post) : accountProfilePath(item.actor);
-            return <li key={item.id} data-unread={!item.read || undefined}>
-              <a href={href} className="notification-row" data-kind={item.kind} onClick={event => open(event, item)}>
-                <Icon size={20} aria-hidden="true"/>
-                <div>
-                  <div className="notification-meta"><Avatar name={item.actor}/>{item.createdAt && <time
-                    dateTime={item.createdAt} title={clock(item.createdAt)}>{relativeTime(item.createdAt, now)}</time>}</div>
+            return <li key={item.id} className="notification-row" data-kind={item.kind} data-unread={!item.read || undefined}>
+              <Icon size={20} aria-hidden="true"/>
+              <div>
+                <div className="notification-meta">
+                  <ProfileAvatarLink name={item.actor} imageId={item.actorAvatarId} open={() => openActor(item)}/>
+                  {item.createdAt && <time dateTime={item.createdAt} title={clock(item.createdAt)}>{relativeTime(item.createdAt, now)}</time>}
+                </div>
+                <a href={href} className="notification-target" onClick={(event) => openLink(event, () => opening(item))}>
                   <p><strong>@{item.actor}</strong> {action}{!item.read && <span className="loading-announcement"> · Unread</span>}</p>
                   {item.excerpt && <p className="notification-preview">{item.excerpt}</p>}
-                </div>
-              </a>
+                </a>
+              </div>
             </li>;
           })}
         </ul>}
