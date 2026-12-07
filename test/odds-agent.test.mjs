@@ -427,6 +427,76 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
   assert.deepEqual(budgets.slice(-3), [5_400, 6_600, 4_400]);
 });
 
+test("a separate Groq key keeps the same Agent turn on Qwen after a quota error", async (t) => {
+  for (const [key, value] of Object.entries({ GROQ_API_KEY: "test-primary", GROQ_BACKUP_API_KEY: "test-reserve", GEMINI_API_KEY: "test-gemini" })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  let wallTime = now;
+  t.mock.method(Date, "now", () => wallTime);
+  let primaryStatus = 429;
+  let reserveStatus = 200;
+  let geminiStatus = 200;
+  let primaryLatency = 0;
+  const calls = [];
+  const answer = "Your margin takes the first loss. The funded reserve can cover the rest up to the amount in the vault.";
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const request = JSON.parse(init.body);
+    if (new URL(input).hostname === "api.groq.com") {
+      const isPrimary = init.headers.Authorization === "Bearer test-primary";
+      assert.equal(init.headers.Authorization, isPrimary ? "Bearer test-primary" : "Bearer test-reserve");
+      calls.push(isPrimary ? "primary" : "reserve");
+      if (isPrimary) wallTime += primaryLatency;
+      const status = isPrimary ? primaryStatus : reserveStatus;
+      if (status !== 200) return new Response(null, { status, headers: { "Retry-After": isPrimary ? "120" : "35" } });
+      const user = JSON.parse(request.messages[1].content);
+      const content = user.prompt ? { kind: "protection" } : { answer, factIds: [1, 2] };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(content) } }] });
+    }
+    assert.equal(new URL(input).hostname, "generativelanguage.googleapis.com");
+    assert.equal(init.headers["x-goog-api-key"], "test-gemini");
+    calls.push("gemini");
+    if (geminiStatus !== 200) return new Response(null, { status: geminiStatus, headers: { "Retry-After": "3600" } });
+    const user = JSON.parse(request.contents[0].parts[0].text);
+    const content = user.prompt ? { kind: "protection" } : { answer, factIds: [1, 2] };
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(content) }] } }] });
+  });
+
+  const askProtection = () => ask({ mode: "private", prompt: "What does funded protection cover?" });
+  const recovered = await askProtection();
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.headers.get("X-Odds-Trade-Intent"), "qwen");
+  assert.equal((await recovered.json()).answer, answer);
+  assert.deepEqual(calls.splice(0), ["primary", "reserve", "reserve"]);
+
+  primaryStatus = 503;
+  assert.equal((await askProtection()).status, 200);
+  assert.deepEqual(calls.splice(0), ["primary", "gemini", "gemini"]);
+
+  primaryStatus = 429;
+  reserveStatus = 429;
+  assert.equal((await askProtection()).status, 200);
+  assert.deepEqual(calls.splice(0), ["primary", "reserve", "gemini", "gemini"]);
+
+  geminiStatus = 429;
+  const busy = await askProtection();
+  assert.equal(busy.status, 503);
+  assert.equal(busy.headers.get("Retry-After"), "35");
+  assert.deepEqual(calls.splice(0), ["primary", "reserve", "gemini"]);
+
+  geminiStatus = 200;
+  reserveStatus = 200;
+  primaryLatency = 4_700;
+  assert.equal((await askProtection()).status, 200);
+  assert.deepEqual(calls.splice(0), ["primary", "gemini", "gemini"]);
+
+  primaryLatency = 0;
+  process.env.GROQ_BACKUP_API_KEY = "test-primary";
+  assert.equal((await askProtection()).status, 200);
+  assert.deepEqual(calls, ["primary", "gemini", "gemini"]);
+});
+
 test("Qwen receives the attached public post before composing a cited public reply", async (t) => {
   const original = process.env.GROQ_API_KEY;
   t.after(() => { if (original === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = original; });

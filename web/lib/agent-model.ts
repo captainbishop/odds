@@ -5,8 +5,9 @@ export type AgentModelReply = { content: unknown; provider: QwenProvider | "gemi
 type ModelAttempt<Provider extends AgentModelReply["provider"]> = {
   reply: { content: unknown; provider: Provider } | null;
   retryAt?: number | null;
+  usedGroqReserve?: true;
 };
-export type AgentModelTurn = { prefersGemini?: boolean };
+export type AgentModelTurn = { preferred?: "qwen" | "groq-reserve" | "gemini"; primaryGroqRetryAt?: number | null };
 export type AgentModelOptions = { turn?: AgentModelTurn; onQuota?: (seconds: number | null) => void };
 type ModelSelection<T> = AgentModelOptions & { select: (reply: AgentModelReply) => T | null };
 
@@ -34,13 +35,42 @@ async function quotaReset(response: Response) {
   return typeof delay === "string" && /^\d{1,9}(?:\.\d{1,9})?s$/.test(delay) ? now + Number(delay.slice(0, -1)) * 1000 : null;
 }
 
-async function queryQwen(system: string, input: object | string, timeout: number, maxTokens: number, jsonObject: boolean): Promise<ModelAttempt<QwenProvider>> {
+function earliestReset(...resets: (number | null | undefined)[]) {
+  const known = resets.filter(reset => typeof reset === "number");
+  if (known.length) return Math.min(...known);
+  return resets.includes(null) ? null : undefined;
+}
+
+async function queryQwen(system: string, input: object | string, timeout: number, maxTokens: number, jsonObject: boolean,
+  reserve?: { key: string; turn?: AgentModelTurn }): Promise<ModelAttempt<QwenProvider>> {
   const unavailable = { reply: null };
   if (timeout < minimumTimeout) return unavailable;
+  const deadline = Date.now() + timeout;
   const signal = AbortSignal.timeout(timeout);
   const keyFile = process.env.ODDS_GROQ_API_KEY_FILE;
   const groqKey = process.env.GROQ_API_KEY?.trim() || (keyFile ? (await readFile(keyFile, { encoding: "utf8", signal }).catch(() => "")).trim() : "");
   if (signal.aborted) return unavailable;
+  const send = (key: string) => requestQwen(system, input, signal, maxTokens, jsonObject, key);
+  const reserveKey = groqKey && reserve?.key !== groqKey ? reserve?.key : undefined;
+  const turn = reserve?.turn;
+
+  if (reserveKey && turn?.preferred === "groq-reserve") {
+    const attempt = await send(reserveKey);
+    return { ...attempt, usedGroqReserve: true, retryAt: earliestReset(turn.primaryGroqRetryAt, attempt.retryAt) };
+  }
+
+  const primary = await send(groqKey);
+  if (!reserveKey || primary.retryAt === undefined) return primary;
+  if (turn) turn.primaryGroqRetryAt = primary.retryAt;
+  if (signal.aborted || deadline - Date.now() < minimumTimeout) return primary;
+
+  const backup = await send(reserveKey);
+  return { ...backup, usedGroqReserve: true, retryAt: earliestReset(primary.retryAt, backup.retryAt) };
+}
+
+async function requestQwen(system: string, input: object | string, signal: AbortSignal, maxTokens: number,
+  jsonObject: boolean, groqKey: string): Promise<ModelAttempt<QwenProvider>> {
+  const unavailable = { reply: null };
   const address = groqKey ? "https://api.groq.com/openai/v1/chat/completions" : process.env.ODDS_QWEN_URL;
   const endpoint = address && URL.parse(address);
   if (!endpoint || endpoint.username || endpoint.password || (endpoint.protocol !== "https:" &&
@@ -100,32 +130,36 @@ export async function askAgentModel(system: string, input: object | string, time
   jsonObject = false, { turn, onQuota, select = reply => reply }: AgentModelOptions & { select?: ModelSelection<unknown>["select"] } = {}): Promise<unknown> {
   if (timeout < minimumTimeout) return null;
   const key = process.env.GEMINI_API_KEY?.trim();
-  const qwen = (budget: number) => queryQwen(system, input, budget, maxTokens, jsonObject);
+  const reserveKey = process.env.GROQ_BACKUP_API_KEY?.trim();
+  const qwen = (budget: number) => queryQwen(system, input, budget, maxTokens, jsonObject,
+    reserveKey ? { key: reserveKey, turn } : undefined);
   const gemini = key ? (budget: number) => queryGemini(key, system, input, budget, maxTokens, jsonObject) : undefined;
-  const primary = turn?.prefersGemini && gemini ? gemini : qwen;
+  const primary = turn?.preferred === "gemini" && gemini ? gemini : qwen;
   const backup = primary === qwen ? gemini : qwen;
   const primaryBudget = backup && timeout >= minimumTimeout * 2
     ? Math.min(8_000, timeout - minimumTimeout, Math.floor(timeout * 0.6)) : timeout;
-  const accept = (reply: AgentModelReply | null | undefined) => {
+  const accept = (attempt?: ModelAttempt<AgentModelReply["provider"]>) => {
+    const reply = attempt?.reply;
     if (!reply) return null;
     const result = select(reply);
-    if (result != null && turn) turn.prefersGemini = reply.provider === "gemini";
+    if (result != null && turn) {
+      turn.preferred = reply.provider === "gemini" ? "gemini" : attempt.usedGroqReserve ? "groq-reserve" : "qwen";
+    }
     return result;
   };
   const deadline = Date.now() + timeout;
   const first = await primary(primaryBudget);
-  const selected = accept(first.reply);
+  const selected = accept(first);
   if (selected != null) return selected;
 
   const remaining = deadline - Date.now();
   const second = backup && remaining >= minimumTimeout ? await backup(remaining) : undefined;
-  const recovered = accept(second?.reply);
+  const recovered = accept(second);
   if (recovered != null) return recovered;
 
-  const resets = [first.retryAt, second?.retryAt];
-  const known = resets.filter(reset => typeof reset === "number");
-  if (resets.some(reset => reset !== undefined)) {
-    onQuota?.(known.length ? Math.max(0, Math.ceil((Math.min(...known) - Date.now()) / 1000)) : null);
+  const retryAt = earliestReset(first.retryAt, second?.retryAt);
+  if (retryAt !== undefined) {
+    onQuota?.(retryAt === null ? null : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)));
   }
   return null;
 }
