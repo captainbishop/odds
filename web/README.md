@@ -26,9 +26,9 @@ The market ticket exposes 1×–3× isolated leverage. At 2× or 3×, the positi
 
 **Ask Odds** uses the side, amount and limit you set to explain depth, slippage or exits. A connected venue ticket accepts USD on Kalshi or pUSD on Polymarket.
 
-Qwen interprets each Agent request before Odds looks up evidence or prepares a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
+Odds tries Qwen first before looking up evidence or preparing a review. Private follow-ups include recent turns from the same conversation. Set `GROQ_API_KEY` on the server or point `ODDS_GROQ_API_KEY_FILE` to a private file outside the repository. Odds calls Groq’s `qwen/qwen3.8-27b`. For local development, set `ODDS_QWEN_URL` and `ODDS_QWEN_MODEL` to use a local Qwen service.
 
-Set the optional server-side `GEMINI_API_KEY` in Vercel for Agent chat and in Railway for background thesis checks. For a local run, use `web/.env.local`. Gemini 3.5 Flash-Lite handles eligible Qwen quota, timeout and upstream service errors. Both models use the same evidence checks. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
+Set the optional server-side `GEMINI_API_KEY` in Vercel for Agent chat and in Railway for background thesis checks. For a local run, use `web/.env.local`. If Qwen is unavailable or returns an invalid answer, Gemini 3.5 Flash-Lite can take over the same turn. Both models use the same evidence checks. Private chat and public threads show a retry time when a provider reports one and the reply cannot be completed. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
 
 ## In-app wallet
 

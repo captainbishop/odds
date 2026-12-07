@@ -1,4 +1,5 @@
-import { askQwen } from "./agent-model.ts";
+import { askAgentModel, askQwen } from "./agent-model.ts";
+import type { AgentModelReply, AgentModelTurn } from "./agent-model.ts";
 import { readMarkets, readNewMarkets, readOpenPolyMarkets, readVolumeSignals } from "./markets.ts";
 import { isPolyWallet } from "./portfolio.ts";
 import { marketKey } from "./types.ts";
@@ -112,25 +113,37 @@ async function collectBriefs(now: number): Promise<MarketBrief[]> {
 
 const rankInstruction = "You edit an Odds prediction-market feed. Rank candidate cards for the request using only their evidence. Prefer stronger activity, a clear market and different signal kinds. For unusual activity, use the observed metrics and never infer insider information or identities. Output only a JSON array of up to six candidate numbers without duplicates, most relevant first.";
 
-async function rankBriefs(candidates: MarketBrief[], request: string, deadline: number) {
+type Ranking = { items: MarketBrief[]; rankedByQwen: boolean };
+
+async function rankBriefs(candidates: MarketBrief[], request: string, deadline: number, turn?: AgentModelTurn): Promise<Ranking> {
   if (!candidates.length) return { items: candidates, rankedByQwen: false };
   const cards = candidates.map(({ kind, market, observation }, index) => ({ n: index + 1, kind, market: market.title.slice(0, 95), observation: observation.slice(0, 160) }));
-  const result = (await askQwen(rankInstruction, { request: request.slice(0, 250), cards }, Math.min(4500, deadline - Date.now())))?.content;
-  const valid = Array.isArray(result) && result.length > 0 && result.length <= 6 && new Set(result).size === result.length &&
-    result.every((value) => Number.isInteger(value) && value >= 1 && value <= candidates.length);
-  const ranked = valid ? result.map((n) => candidates[n - 1]) : [];
-  return { items: [...ranked, ...candidates.filter((candidate) => !ranked.includes(candidate))], rankedByQwen: valid };
+  const input = { request: request.slice(0, 250), cards };
+  const remaining = Math.min(4500, deadline - Date.now());
+  const select = ({ content, provider }: AgentModelReply) => {
+    if (!Array.isArray(content) || !content.length || content.length > 6 || new Set(content).size !== content.length ||
+        !content.every(n => Number.isInteger(n) && n >= 1 && n <= candidates.length)) return null;
+    const ranked = content.map(n => candidates[n - 1]);
+    return { items: [...ranked, ...candidates.filter(candidate => !ranked.includes(candidate))], rankedByQwen: provider !== "gemini" };
+  };
+  const ranking = turn
+    ? await askAgentModel(rankInstruction, input, remaining, 72, false, { turn, select })
+    : await askQwen(rankInstruction, input, remaining).then(reply => reply && select(reply));
+  return ranking ?? { items: candidates, rankedByQwen: false };
 }
 
-let cached: { expires: number; request: Promise<Awaited<ReturnType<typeof rankBriefs>>> } | undefined;
+function briefsForFocus(items: MarketBrief[], focus: SignalKind | "all") {
+  return focus === "all" ? items : items.filter(({ kind }) => kind === focus || (focus === "rush" && kind === "unusual"));
+}
 
-export async function readMarketBriefs(focus: SignalKind | "all" = "all", prompt?: string, deadline = Date.now() + 16_000) {
+let cached: { expires: number; candidates: Promise<MarketBrief[]>; desk?: Promise<Ranking> } | undefined;
+
+export async function readMarketBriefs(focus: SignalKind | "all" = "all", prompt?: string, deadline = Date.now() + 16_000, turn?: AgentModelTurn) {
   if (!cached || cached.expires <= Date.now()) {
     const now = Date.now();
-    cached = { expires: now + minute, request: collectBriefs(now).then((candidates) => rankBriefs(candidates, "What’s happening across prediction markets?", now + 16_000)) };
+    cached = { expires: now + minute, candidates: collectBriefs(now) };
   }
-  const desk = await cached.request;
-  if (focus === "all") return desk;
-  const candidates = desk.items.filter(({ kind }) => kind === focus || (focus === "rush" && kind === "unusual"));
-  return prompt ? rankBriefs(candidates, prompt, deadline) : { items: candidates, rankedByQwen: desk.rankedByQwen };
+  if (prompt) return rankBriefs(briefsForFocus(await cached.candidates, focus), prompt, deadline, turn ?? {});
+  const desk = await (cached.desk ??= cached.candidates.then(candidates => rankBriefs(candidates, "What’s happening across prediction markets?", deadline)));
+  return { items: briefsForFocus(desk.items, focus), rankedByQwen: desk.rankedByQwen };
 }

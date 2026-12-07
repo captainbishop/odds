@@ -10,7 +10,7 @@ import { handleSearchPrefix, normalizeHandle, validHandle } from "../../../lib/a
 import { readProfileActivity, readProfileConnectionList, validateDraft } from "../../../lib/community.ts";
 import type { Draft, MarketRef, SocialInteraction } from "../../../lib/community.ts";
 import { mentionsOdds } from "../../../lib/odds-agent.ts";
-import { agentClientTimeout } from "../../../lib/agent-timing.ts";
+import { agentBusyMessage, agentClientTimeout } from "../../../lib/agent-timing.ts";
 import type { AgentReply } from "../../../lib/odds-agent.ts";
 import { parseCopyToken } from "../../../lib/copy-fill.ts";
 import { forwardPositionRequest, positionAccess, readBoundedText } from "../../../lib/position-access.ts";
@@ -387,9 +387,16 @@ async function handle(request: Request) {
           previousLookup: prior.flatMap(({ agent }) => agent?.marketLookup ? [agent.marketLookup.query] : []).at(-1),
           postContext: parent && { id: parent.id, body: parent.body } }),
         cache: "no-store", redirect: "error", signal: AbortSignal.timeout(agentClientTimeout) }).catch(() => null);
-      const reply = await response?.json().catch(() => null) as AgentReply | null;
+      const reply = await response?.json().catch(() => null) as (AgentReply & { error?: string }) | null;
       if (!response?.ok || !reply || typeof reply.title !== "string" || !Array.isArray(reply.points) || !Array.isArray(reply.evidence)) {
-        return error(response?.headers.has("Retry-After") ? "Odds Agent is busy. Try again shortly." : "Odds couldn’t answer this post. Try again.", 503);
+        if (response?.status === 503) {
+          const retry = response.headers.get("Retry-After");
+          if (retry && /^\d{1,9}$/.test(retry)) {
+            return Response.json({ error: agentBusyMessage(Number(retry)) }, { status: 503, headers: { ...headers, "Retry-After": retry } });
+          }
+          if (reply?.error === agentBusyMessage(null)) return error(agentBusyMessage(null), 503);
+        }
+        return error("Odds couldn’t answer this post. Try again.", 503);
       }
       if (store.session(session, Date.now()) !== current) return error("Sign in to ask Odds.", 401);
       const sources = [...prior.map((turn) => turn.id), ...(parent ? [parent.id] : [])];

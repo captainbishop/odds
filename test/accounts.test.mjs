@@ -390,12 +390,15 @@ test("traders can discover, like and reply to another trader's post", async (con
   const thesis = "Watching the December meeting";
   const question = "@Odds What would invalidate this thesis?";
   const answer = { title: "Check the resolution date", points: ["The contract uses the December meeting."], evidence: [] };
+  let throttled = true;
   const agent = context.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url.href, origin + "/api/agent");
     const input = JSON.parse(options.body);
     assert.equal(input.prompt, question);
     assert.deepEqual(input.market, market);
     assert.deepEqual(input.postContext, { id: root, body: thesis });
+    if (throttled) return Response.json({ error: "Odds Agent is busy. Try again in about 2 minutes." },
+      { status: 503, headers: { "Retry-After": "120" } });
     return Response.json(answer);
   });
   const mutate = (input, account) => POST(request(input, account?.cookie));
@@ -426,8 +429,14 @@ test("traders can discover, like and reply to another trader's post", async (con
   ]);
   assert.equal((await mutate({ action: "ask", id: reply }, owner)).status, 404);
   assert.equal(agent.mock.callCount(), 0);
+  const busy = await mutate({ action: "ask", id: reply }, reader);
+  assert.equal(busy.status, 503);
+  assert.equal(busy.headers.get("Retry-After"), "120");
+  assert.match((await busy.json()).error, /try again in about 2 minutes/i);
+  assert.equal((await timeline(thread))[1].agent, undefined);
+  throttled = false;
   assert.equal((await mutate({ action: "ask", id: reply }, reader)).status, 200);
-  assert.equal(agent.mock.callCount(), 1);
+  assert.equal(agent.mock.callCount(), 2);
   assert.deepEqual((await timeline(thread, owner))[1].agent, answer);
   assert.deepEqual((await timeline(thread))[1].agent, answer);
 });

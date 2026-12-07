@@ -12,7 +12,8 @@ import { readMarketBriefs } from "../../../lib/market-briefs.ts";
 import { diverseBriefs, marketEventKey, signalLabels } from "../../../lib/types.ts";
 import { interpretAgentRequest, modelQuestion } from "../../../lib/agent-trade-intent.ts";
 import type { AgentConversationTurn } from "../../../lib/agent-trade-intent.ts";
-import { agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-timing.ts";
+import type { AgentModelTurn } from "../../../lib/agent-model.ts";
+import { agentBusyMessage, agentRequestTimeout, agentRoutingTimeout } from "../../../lib/agent-timing.ts";
 import { readBoundedText } from "../../../lib/position-access.ts";
 import { isAddress } from "@solana/kit";
 import { communityMarketLink, communityMarketUrl, communitySource, communityStates } from "../../../lib/community-market.ts";
@@ -81,9 +82,10 @@ export async function POST(request: Request) {
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
   let retryAfter: number | null | undefined;
   const onQuota = (seconds: number | null) => { retryAfter = seconds; };
+  const turn: AgentModelTurn = {};
   const unavailable = () => {
     if (typeof retryAfter === "number") headers["Retry-After"] = String(retryAfter);
-    const error = retryAfter !== undefined ? "Odds Agent is busy. Try again shortly."
+    const error = retryAfter !== undefined ? agentBusyMessage(retryAfter)
       : "Odds Agent couldn’t finish that reply. Try again.";
     return Response.json({ error }, { status: 503, headers });
   };
@@ -94,7 +96,7 @@ export async function POST(request: Request) {
     sharedFill: input?.sharedFill === true, attachedCommunity: Boolean(community), attachedExchange: Boolean(exchange), headline: attachedHeadline, postText: postContext?.body, history,
     previousLookup: typeof input?.previousLookup === "string" ? input.previousLookup.slice(0, 500) : undefined,
     previousUser: privateChat && typeof input?.previousUser === "string" ? input.previousUser.slice(0, 500) : undefined,
-  }, Math.min(agentRoutingTimeout, deadline - Date.now()), onQuota);
+  }, Math.min(agentRoutingTimeout, deadline - Date.now()), { turn, onQuota });
   const routingEngine = route?.provider === "gemini" ? "gemini" : "qwen";
   headers["X-Odds-Trade-Intent"] = route ? routingEngine : "unavailable";
   if (!route) return unavailable();
@@ -102,7 +104,7 @@ export async function POST(request: Request) {
   if (input?.intentOnly === true) return Response.json({ available: true, intent: tradeIntent, routingEngine }, { headers });
 
   const explain = async (reply: AgentReply, facts: AnswerFact[] = reply.points, decision?: DecisionStance) => {
-    const result = await composeAgentAnswer({ ...reply, routingEngine }, prompt, facts, history, deadline - Date.now(), decision, onQuota);
+    const result = await composeAgentAnswer({ ...reply, routingEngine }, prompt, facts, history, deadline - Date.now(), decision, { turn, onQuota });
     return result ? Response.json(result, { headers }) : unavailable();
   };
   if (exchange) {
@@ -197,7 +199,7 @@ export async function POST(request: Request) {
 
   if (route.kind === "signals" && !hasMarket && !storyUrl) {
     const focus = route.signal;
-    const { items } = await readMarketBriefs(focus, modelQuestion(prompt), deadline);
+    const { items } = await readMarketBriefs(focus, modelQuestion(prompt), deadline, turn);
     const seen = new Set<string>(privateChat && !route.revisit && Array.isArray(input?.seenBriefEvents)
       ? input.seenBriefEvents.slice(0, 16).filter(key => typeof key === "string" && /^(Kalshi|Polymarket):[a-z\d.:_-]{1,256}$/i.test(key)) : []);
     const events = new Set(seen);
@@ -223,7 +225,7 @@ export async function POST(request: Request) {
     if (!query || !marketWords(query).length) return explain({ title: "Market search", points: [], evidence: [] },
       ["No exact subject was supplied for this requested market search. The user can name an event or attach its headline."]);
     const lookup = answerMarketLookup(await discoverMarkets(query, story?.title ?? ""), story);
-    const reply = story ? await compareStoryMarkets(lookup, story, deadline - Date.now() - 7_000) : lookup;
+    const reply = story ? await compareStoryMarkets(lookup, story, deadline - Date.now() - 7_000, turn) : lookup;
     reply.marketLookup = { query, interpretedBy: routingEngine };
     if (postLink) reply.evidence.push(postLink);
     const facts = [...reply.points, ...(reply.markets ?? []).slice(0, 5).map(market => market.venue + " lists an open contract: " + market.title +

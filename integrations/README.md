@@ -24,8 +24,8 @@ Set `ODDS_DEVNET_RPC_URL` to the private OrbitFlare endpoint on the hosted posit
 
 Set `GROQ_API_KEY` on the server to use `qwen/qwen3.8-27b`. For local previews, `ODDS_GROQ_API_KEY_FILE` can point to a private file outside the repository. Without a Groq key, Odds uses the local endpoint if `ODDS_QWEN_URL` is set. [Groq model documentation](https://console.groq.com/docs/model/qwen/qwen3.8-27b)
 
-Qwen reads each Agent request before Odds retrieves the relevant facts. Story answers cite the publisher, and funded-protection answers explain the rules of the funded vault. Odds checks market evidence and trade terms independently of the model.
+Odds tries Qwen first on each new Agent request. Story answers cite the publisher, and funded-protection answers explain the rules of the funded vault. Odds checks market evidence and trade terms independently of the model.
 
 ## Gemini fallback
 
-Set `GEMINI_API_KEY` on Vercel for Agent replies and on the Railway position service for background watches. Odds calls Qwen first and tries Gemini 3.5 Flash-Lite after an eligible quota, timeout or upstream service error. Both paths use the same evidence checks. The worker withholds a delegated exit when it has no qualifying assessment. [Gemini model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
+Set `GEMINI_API_KEY` on Vercel for Agent replies and on the Railway position service for background watches. Gemini 3.5 Flash-Lite can take over when Qwen is unavailable or its chat response fails validation. If neither provider can finish the reply, Odds uses the earliest retry time either provider reports. The worker withholds a delegated exit when it has no qualifying assessment. [Gemini model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)

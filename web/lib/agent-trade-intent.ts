@@ -1,5 +1,5 @@
 import { askAgentModel } from "./agent-model.ts";
-import type { QwenProvider } from "./agent-model.ts";
+import type { AgentModelOptions, AgentModelReply, QwenProvider } from "./agent-model.ts";
 import { validLeverage } from "./position-protocol.ts";
 import type { PositionLeverage, PositionRequest } from "./position-protocol.ts";
 import { parseSol } from "./wallet-chain.ts";
@@ -69,7 +69,7 @@ const system = [
 ].join(" ");
 
 export async function interpretAgentRequest(prompt: string, context: IntentContext, timeout: number,
-  onQuota?: (seconds: number | null) => void): Promise<AgentRouting | null> {
+  options: AgentModelOptions = {}): Promise<AgentRouting | null> {
   const modelInput = { ...context, prompt: modelQuestion(prompt),
     headline: context.headline && modelQuestion(context.headline),
     marketTitle: context.marketTitle && modelQuestion(context.marketTitle),
@@ -77,10 +77,14 @@ export async function interpretAgentRequest(prompt: string, context: IntentConte
     previousLookup: context.previousLookup && modelQuestion(context.previousLookup),
     previousUser: context.previousUser && modelQuestion(context.previousUser),
     history: context.history?.map(({ question, answer }) => ({ question: modelQuestion(question), answer: answer && modelQuestion(answer) })) };
-  const result = await askAgentModel(system, modelInput, timeout, 210, true, onQuota);
-  if (!result?.content || typeof result.content !== "object") return null;
-  const { provider } = result;
-  const output = result.content as Record<string, unknown>;
+  return askAgentModel(system, modelInput, timeout, 210, true, {
+    ...options, select: reply => routeFromModel(reply, prompt, modelInput),
+  });
+}
+
+function routeFromModel({ content, provider }: AgentModelReply, prompt: string, modelInput: IntentContext & { prompt: string }): AgentRouting | null {
+  if (!content || typeof content !== "object") return null;
+  const output = content as Record<string, unknown>;
   const questionSources = [modelInput.prompt, modelInput.previousLookup, modelInput.previousUser,
     modelInput.headline, modelInput.postText, ...modelInput.history?.map(({ question }) => question) ?? []];
   const side = output.side === "up" || output.side === "down" ? output.side : null;
@@ -89,7 +93,7 @@ export async function interpretAgentRequest(prompt: string, context: IntentConte
   const contractValue = modelInteger(output.contracts);
   const contracts = typeof contractValue === "number" && Number.isSafeInteger(contractValue) && contractValue >= 1 &&
     contractValue <= 100_000 && statedUnits.includes(contractValue) ? contractValue : null;
-  if (output.kind === "exchange" && context.attachedExchange) {
+  if (output.kind === "exchange" && modelInput.attachedExchange) {
     const outcome = output.side === "yes" || output.side === "no" ? output.side : null;
     const named = new Set(Array.from(prompt.matchAll(/\b(yes|no)\b/gi), ([, term]) => term.toLowerCase()));
     const requested = Array.from(prompt.matchAll(/(?<![\d.,-])(\d{1,10}(?:\.\d{1,9})?|\.\d{1,9})\s*(?:test\s+)?SOL\b/gi),
@@ -106,7 +110,7 @@ export async function interpretAgentRequest(prompt: string, context: IntentConte
         ((output.budget != null || requested.length > 0) && !verifiedBudget) ||
         ((output.price != null || stated.length > 0) && !verifiedPrice) };
   }
-  if (output.kind === "community" && context.attachedCommunity) {
+  if (output.kind === "community" && modelInput.attachedCommunity) {
     const stated = Array.from(prompt.matchAll(/(?<![\d.,-])(\d{1,10}(?:\.\d{1,9})?|\.\d{1,9})\s*(?:test\s+)?SOL\b/gi),
       ([, amount]) => parseSol(amount.startsWith(".") ? "0" + amount : amount));
     const amount = typeof output.amount === "string" ? parseSol(output.amount) : null;
@@ -126,7 +130,7 @@ export async function interpretAgentRequest(prompt: string, context: IntentConte
         ? leverageValue : undefined;
       const ticketOnly = output.ticketOnly === true || (output.leverage != null && leverage === undefined) ||
         (output.contracts != null && contracts === null) || (output.budget != null && budget === undefined);
-      const useAttachedOrder = context.attachedOrder && output.useAttachedOrder === true;
+      const useAttachedOrder = modelInput.attachedOrder && output.useAttachedOrder === true;
       const marketQuery = !useAttachedOrder && groundedPhrase(output.marketQuery, questionSources);
       return { kind: "draft", provider, side, contracts, ...(budget && { budget }), ...(leverage && { leverage }),
         ...(ticketOnly && { ticketOnly: true as const }), ...(useAttachedOrder && { useAttachedOrder: true as const }),

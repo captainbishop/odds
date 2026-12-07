@@ -83,9 +83,14 @@ test("the community trade interpreter checks an explicitly requested stake and n
 });
 
 test("a market brief shows only the events cited in its answer and finds other events on follow-up", async (t) => {
-  const key = process.env.GROQ_API_KEY;
-  process.env.GROQ_API_KEY = "test-key";
-  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  for (const [key, value] of Object.entries({ GROQ_API_KEY: "test-groq-key", GEMINI_API_KEY: "test-gemini-key" })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  let qwenUnavailable = true;
+  let qwenRankingUnavailable = false;
+  const modelCalls = [];
   const first = "What’s happening in prediction markets?";
   const next = "what else is happening on the market?";
   const california = {
@@ -96,9 +101,13 @@ test("a market brief shows only the events cited in its answer and finds other e
   const philly = { ...california, ticker: "KXPHILADELPHIA-27-YES", event_ticker: "KXPHILADELPHIA-27", title: "Philadelphia wins", volume_24h_fp: "400000" };
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
-    if (url.hostname === "api.groq.com") {
-      const { messages } = JSON.parse(options.body);
-      const request = JSON.parse(messages[1].content);
+    const gemini = url.hostname === "generativelanguage.googleapis.com";
+    if (gemini || url.hostname === "api.groq.com") {
+      modelCalls.push(gemini ? "gemini" : "qwen");
+      if (!gemini && qwenUnavailable) return new Response(null, { status: 429 });
+      const payload = JSON.parse(options.body);
+      const request = JSON.parse(gemini ? payload.contents[0].parts[0].text : payload.messages[1].content);
+      if (!gemini && qwenRankingUnavailable && request.cards) return new Response(null, { status: 429 });
       let result;
       if (request.prompt) result = { kind: "signals", signal: "all" };
       else if (request.cards) result = request.cards.map(({ n }) => n);
@@ -109,7 +118,9 @@ test("a market brief shows only the events cited in its answer and finds other e
         assert.ok(cited);
         result = { answer: request.question === first ? "Philadelphia recorded substantial volume." : "California recorded substantial volume.", factIds: [cited.id] };
       }
-      return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
+      const content = JSON.stringify(result);
+      return Response.json(gemini ? { candidates: [{ finishReason: "STOP", content: { parts: [{ text: content }] } }] }
+        : { choices: [{ message: { content } }] });
     }
     if (url.hostname === "api.elections.kalshi.com" && url.pathname.endsWith("/markets")) return Response.json({ markets: [philly, california] });
     if (url.hostname === "api.elections.kalshi.com" && url.pathname.endsWith("/candlesticks")) return Response.json({ candlesticks: [] });
@@ -121,13 +132,17 @@ test("a market brief shows only the events cited in its answer and finds other e
   assert.equal(previous.status, 200);
   const reply = await previous.json();
   assert.deepEqual(reply.briefs.map(({ market }) => market.title), ["Philadelphia wins"]);
+  assert.deepEqual(modelCalls.splice(0), ["qwen", "gemini", "gemini", "gemini"]);
+  qwenUnavailable = false;
+  qwenRankingUnavailable = true;
   const response = await ask({ mode: "private", prompt: next,
     history: [{ question: first, answer: reply.answer }], seenBriefEvents: ["Kalshi:KXPHILADELPHIA-27"] });
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).briefs.map(({ market }) => market.title), ["California signs the bill"]);
+  assert.deepEqual(modelCalls, ["qwen", "qwen", "gemini", "gemini"]);
 });
 
-test("every accepted Agent prompt reaches Qwen and stops if it is unavailable", async (t) => {
+test("when Gemini is unconfigured, new prompts start with Qwen and stop when it fails", async (t) => {
   const before = process.env.GROQ_API_KEY;
   const fallback = process.env.GEMINI_API_KEY;
   process.env.GROQ_API_KEY = "test-key";
@@ -275,6 +290,14 @@ test("trade search prefers a team winning the finals over advancing to a differe
 });
 
 test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded", async (t) => {
+  let wallTime = now;
+  t.mock.method(Date, "now", () => wallTime);
+  const timeout = AbortSignal.timeout;
+  const budgets = [];
+  t.mock.method(AbortSignal, "timeout", milliseconds => {
+    budgets.push(milliseconds);
+    return timeout(milliseconds);
+  });
   for (const [key, value] of Object.entries({ GROQ_API_KEY: "test-groq-key", GEMINI_API_KEY: "test-gemini-key" })) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -284,7 +307,10 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
   let groq = 429;
   let timedOut = false;
   let badEvidence = false;
+  let badPrimaryRoute = false;
+  let badPrimaryEvidence = false;
   let geminiStatus = 200;
+  let geminiDelay = "35870s";
   const question = "What does funded protection cover?";
   const answer = "Your margin absorbs the initial loss. The vault can cover further losses up to its funded reserve.";
   const geminiModel = "gemini-3.5-flash-lite";
@@ -295,15 +321,25 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
     if (url.hostname === "api.groq.com") {
       assert.equal(init.headers.Authorization, "Bearer test-groq-key");
       const user = JSON.parse(request.messages[1].content);
-      if (timedOut && !user.prompt) throw new DOMException("Fixture provider timeout", "TimeoutError");
+      if (timedOut && !user.prompt) {
+        wallTime += 6_600;
+        throw new DOMException("Fixture provider timeout", "TimeoutError");
+      }
       if (groq >= 400) return Response.json({ error: "Fixture provider failure" }, { status: groq, headers: { "Retry-After": "120" } });
-      const content = user.prompt ? { kind: "protection" } : { answer, factIds: [1, 2] };
+      const content = user.prompt ? { kind: badPrimaryRoute ? "unexpected" : "protection" }
+        : { answer, factIds: badPrimaryEvidence ? [99] : [1, 2] };
       return Response.json({ choices: [{ message: { content: JSON.stringify(content) } }] });
     }
     assert.equal(url.href, "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent");
     assert.equal(init.headers["x-goog-api-key"], "test-gemini-key");
     assert.equal(request.generationConfig.responseMimeType, "application/json");
-    if (geminiStatus !== 200) return Response.json({}, { status: geminiStatus, headers: { "Retry-After": "45" } });
+    if (geminiStatus === 429) return Response.json({ error: { details: [
+      { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: geminiDelay },
+    ] } }, { status: 429 });
+    if (geminiStatus !== 200) {
+      wallTime += 5_000;
+      return Response.json({}, { status: geminiStatus });
+    }
     const user = JSON.parse(request.contents[0].parts[0].text);
     let content;
     if (user.prompt) {
@@ -328,37 +364,58 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
   assert.equal(reply.answer, answer);
   assert.equal(reply.tradeIntent, undefined);
   assert.deepEqual(events.splice(0), [
-    "api.groq.com", "generativelanguage.googleapis.com", "api.groq.com", "generativelanguage.googleapis.com",
+    "api.groq.com", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com",
   ]);
 
+  groq = 503;
   badEvidence = true;
   const invalid = await askProtection();
   assert.equal(invalid.status, 503);
   assert.equal(invalid.headers.get("Retry-After"), null);
   assert.match((await invalid.json()).error, /couldn’t finish/i);
   badEvidence = false;
+  groq = 429;
   geminiStatus = 503;
   const failedBackup = await askProtection();
   assert.equal(failedBackup.status, 503);
-  assert.equal(failedBackup.headers.get("Retry-After"), null);
-  assert.match((await failedBackup.json()).error, /couldn’t finish/i);
+  assert.equal(failedBackup.headers.get("Retry-After"), "115");
+  assert.match((await failedBackup.json()).error, /try again in about 2 minutes/i);
   geminiStatus = 429;
   const throttledBackup = await askProtection();
   assert.equal(throttledBackup.status, 503);
-  assert.equal(throttledBackup.headers.get("Retry-After"), "45");
+  assert.equal(throttledBackup.headers.get("Retry-After"), "120");
   assert.match((await throttledBackup.json()).error, /busy/i);
+  geminiDelay = "45.25s";
+  const earlierBackup = await askProtection();
+  assert.equal(earlierBackup.status, 503);
+  assert.equal(earlierBackup.headers.get("Retry-After"), "46");
+  assert.match((await earlierBackup.json()).error, /try again in 46 seconds/i);
   geminiStatus = 200;
   events.length = 0;
   groq = 401;
-  assert.equal((await askProtection()).status, 503);
-  assert.deepEqual(events.splice(0), ["api.groq.com"]);
+  assert.equal((await askProtection()).status, 200);
+  assert.deepEqual(events.splice(0), ["api.groq.com", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com"]);
 
   groq = 200;
+  badPrimaryRoute = true;
+  const recoveredRouting = await askProtection();
+  assert.equal(recoveredRouting.status, 200);
+  assert.equal((await recoveredRouting.json()).routingEngine, "gemini");
+  assert.deepEqual(events.splice(0), ["api.groq.com", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com"]);
+  badPrimaryRoute = false;
+
   const primary = await askProtection();
   assert.equal(primary.status, 200);
   assert.equal(primary.headers.get("X-Odds-Trade-Intent"), "qwen");
   assert.equal((await primary.json()).explanationEngine, "qwen");
   assert.deepEqual(events.splice(0), ["api.groq.com", "api.groq.com"]);
+
+  badPrimaryEvidence = true;
+  const recoveredEvidence = await askProtection();
+  assert.equal(recoveredEvidence.status, 200);
+  assert.equal((await recoveredEvidence.json()).explanationEngine, "gemini");
+  assert.deepEqual(events.splice(0), ["api.groq.com", "api.groq.com", "generativelanguage.googleapis.com"]);
+  badPrimaryEvidence = false;
 
   timedOut = true;
   badEvidence = false;
@@ -367,6 +424,7 @@ test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded",
   assert.equal(mixed.headers.get("X-Odds-Trade-Intent"), "qwen");
   assert.equal((await mixed.json()).explanationEngine, "gemini");
   assert.deepEqual(events, ["api.groq.com", "api.groq.com", "generativelanguage.googleapis.com"]);
+  assert.deepEqual(budgets.slice(-3), [5_400, 6_600, 4_400]);
 });
 
 test("Qwen receives the attached public post before composing a cited public reply", async (t) => {
@@ -647,12 +705,21 @@ test("headline comparisons include the shared subject and exact resolution rule"
 });
 
 test("natural-language discovery is limited to a grounded query and venue-returned contracts", async (t) => {
-  const original = process.env.ODDS_QWEN_URL;
-  process.env.ODDS_QWEN_URL = "http://127.0.0.1:3180/v1/chat/completions";
-  t.after(() => { if (original === undefined) delete process.env.ODDS_QWEN_URL; else process.env.ODDS_QWEN_URL = original; });
+  for (const [key, value] of Object.entries({ ODDS_QWEN_URL: "http://127.0.0.1:3180/v1/chat/completions", GEMINI_API_KEY: "test-gemini-key" })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
   const headline = "‘Project Hail Mary’ Named Best Film Of 2026 By National Board Of Review";
   let content = "MARKET_SEARCH";
-  t.mock.method(globalThis, "fetch", async () => Response.json({ choices: [{ message: { content } }] }));
+  let backupCalls = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (new URL(url).hostname === "generativelanguage.googleapis.com") {
+      backupCalls += 1;
+      return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "[1,true]" }] } }] });
+    }
+    return Response.json({ choices: [{ message: { content } }] });
+  });
   assert.equal(wantsMarketLookup("Is anyone pricing this yet?"), false);
   const story = { source: "Deadline", title: headline, url: "https://deadline.com/news" };
   assert.deepEqual(await readStoryAnalysis("Is anyone pricing this yet?", story, 5000), { kind: "market_search" });
@@ -667,8 +734,12 @@ test("natural-language discovery is limited to a grounded query and venue-return
   assert.deepEqual(ranked.markets, [awards, revenue]);
   assert.match(ranked.points[0], /99th Academy Awards.*different outcome.*Deadline/);
   assert.deepEqual(ranked.evidence, reply.evidence);
-  content = '[99,true]';
+  content = "null";
   assert.deepEqual(await compareStoryMarkets(reply, story, 5000), reply);
+  assert.equal(backupCalls, 0);
+  content = "[99,true]";
+  assert.deepEqual(await compareStoryMarkets(reply, story, 5000), ranked);
+  assert.equal(backupCalls, 1);
 });
 
 
