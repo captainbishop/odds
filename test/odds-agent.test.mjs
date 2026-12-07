@@ -20,13 +20,17 @@ test("the public Agent distinguishes market creation from order preparation and 
   process.env.GROQ_API_KEY = "test-key";
   t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
   const history = [{ question: "@Odds can we trade this final?", answer: "The winning team is the outcome." }];
-  const routes = ["clarify-market", "community-create", "draft"];
+  const routes = [
+    { kind: "community-create", publishEvidence: "publish a new listing" },
+    { kind: "community-create", publishEvidence: "publish a new contract for other traders to trade" },
+    { kind: "draft", side: "up", contracts: 12 },
+  ];
   const model = t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url.hostname, "api.groq.com");
     const input = JSON.parse(JSON.parse(options.body).messages[1].content);
     assert.deepEqual(input.history, history);
     assert.equal(typeof input.prompt, "string");
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ kind: routes.shift(), side: "up", contracts: 12 }) } }] });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(routes.shift()) } }] });
   });
   const ambiguous = await ask({ prompt: "@Odds can you open a market for me?", history });
   assert.equal(ambiguous.status, 200);
