@@ -304,7 +304,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .story-text :is(th, td) { padding: 5px; border: 1px solid var(--outline); text-align: start; }
 .loading-announcement { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .loading-mark { display: grid; place-items: center; min-height: max(220px, calc(100dvh - 245px)); pointer-events: none; }
-.loading-mark:not(.loading-mark-compact) > img { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.viewport-loading-mark { position: fixed; inset: 0 auto auto 0; z-index: 3; width: 100vw; height: 100dvh; display: grid; place-items: center; pointer-events: none; }
 .loading-mark-compact { min-height: 86px; }
 .agent-thinking { display: inline-flex; }
 @media (prefers-reduced-motion: no-preference) {
@@ -691,7 +691,7 @@ dialog::backdrop { background: #0008; }
 .publisher-embed button > span { z-index: 1; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; color: #fff; background: #111d; }
 .publisher-embed button:focus-visible { outline-offset: -4px; }
 .story-photo { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
-.story-hero-photo { margin-block: 16px; }
+.story-hero-photo { aspect-ratio: auto; height: auto; margin-block: 16px; }
 .community-market { margin-top: 6px; }
 .post-label { color: var(--link); }
 .profile-intro { padding: 28px 16px 12px; border-top: 55px solid var(--soft); }

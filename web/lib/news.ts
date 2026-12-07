@@ -10,15 +10,23 @@ const nasaFeed = ["NASA", "Science", "https://www.nasa.gov/news-release/feed/"] 
 const headlineTtl = 15_000;
 const feeds = [
   ["The Guardian", "World", "https://www.theguardian.com/world/rss"],
+  ["Al Jazeera", "World", "https://www.aljazeera.com/xml/rss/all.xml"],
+  ["France 24", "World", "https://www.france24.com/en/rss"],
+  ["CNA", "World", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml"],
   ["ESPN", "Sports", "https://www.espn.com/espn/rss/news"],
   ["The Block", "Crypto", "https://www.theblock.co/rss.xml"],
   ["Decrypt", "Crypto", "https://decrypt.co/feed"],
+  ["Cointelegraph", "Crypto", "https://cointelegraph.com/rss"],
+  ["CoinDesk", "Crypto", "https://www.coindesk.com/arc/outboundfeeds/rss/"],
   ["Federal Reserve", "Economics", "https://www.federalreserve.gov/feeds/press_all.xml"],
+  ["Guardian Economics", "Economics", "https://www.theguardian.com/business/economics/rss"],
   ["BBC Business", "Business", "https://feeds.bbci.co.uk/news/business/rss.xml"],
   ["BBC Culture", "Entertainment", "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml"],
   ["Variety", "Entertainment", "https://variety.com/feed/"],
   ["Deadline", "Entertainment", "https://deadline.com/feed/"],
   nasaFeed,
+  ["BBC Science", "Science", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"],
+  ["Guardian Technology", "Technology", "https://www.theguardian.com/uk/technology/rss"],
   ["BBC Politics", "Politics", "https://feeds.bbci.co.uk/news/politics/rss.xml"],
 ] as const;
 
@@ -26,12 +34,20 @@ type NewsFeed = typeof feeds[number] | typeof takeTwoFeed;
 type FeedElement = Record<string, unknown>;
 const publisherMediaHosts: Partial<Record<NewsFeed[0], string[]>> = {
   "The Guardian": ["theguardian.com", "i.guim.co.uk", "media.guim.co.uk"],
+  "Guardian Economics": ["theguardian.com", "i.guim.co.uk", "media.guim.co.uk"],
+  "Guardian Technology": ["theguardian.com", "i.guim.co.uk", "media.guim.co.uk"],
+  "Al Jazeera": ["aljazeera.com", "aje.io", "aljazeera.net"],
+  "France 24": ["france24.com"],
+  "CNA": ["channelnewsasia.com"],
   "ESPN": ["espn.com", "espncdn.com"],
   "The Block": ["theblock.co", "tbstat.com"],
   "Decrypt": ["decrypt.co"],
+  "Cointelegraph": ["cointelegraph.com", "s3-images.ctmedia.io"],
+  "CoinDesk": ["coindesk.com", "cdn.sanity.io"],
   "BBC Business": ["bbc.co.uk", "bbc.com", "ichef.bbci.co.uk"],
   "BBC Culture": ["bbc.co.uk", "bbc.com", "ichef.bbci.co.uk"],
   "BBC Politics": ["bbc.co.uk", "bbc.com", "ichef.bbci.co.uk"],
+  "BBC Science": ["bbc.co.uk", "bbc.com", "ichef.bbci.co.uk"],
   "NASA": ["nasa.gov"],
 };
 

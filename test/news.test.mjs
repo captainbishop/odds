@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readNews, readStoryText } from "../web/lib/news.ts";
-import { marketHeadlines } from "../web/lib/market-headlines.ts";
+import { marketHeadlines, trendingHeadlines } from "../web/lib/market-headlines.ts";
 import { feedSnapshot, reconcileFeed } from "../web/lib/timeline.ts";
 
 test("feed refresh drops removed rows and queues fresh items that arrived late", () => {
@@ -41,6 +41,22 @@ test("FedNow coverage stays in the economics fallback for a Fed rate market", ()
   const rates = { ...payments, url: "https://publisher.example/fomc", title: "FOMC holds interest rates steady" };
   assert.deepEqual(marketHeadlines(market, [payments], now), { kind: "category", category: "Economics", stories: [payments] });
   assert.deepEqual(marketHeadlines(market, [payments, rates], now), { kind: "related", category: "Economics", stories: [rates] });
+});
+
+test("trending headlines refresh within a day and rotate across topics and publishers", () => {
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const fresh = { source: "CoinDesk", category: "Crypto", title: "Bitcoin rises on new demand",
+    url: "https://example.test/bitcoin", publishedAt: "2026-12-06T11:59:00Z" };
+  const samePublisher = { ...fresh, title: "Crypto funds reopen", url: "https://example.test/funds" };
+  const betterMix = { ...fresh, source: "CNA", category: "World", title: "Asian leaders meet",
+    url: "https://example.test/world", publishedAt: "2026-12-06T11:55:00Z" };
+  const moreCrypto = { ...fresh, source: "Cointelegraph", title: "Ether sees renewed activity",
+    url: "https://example.test/ether", publishedAt: "2026-12-06T11:54:00Z" };
+  const old = { ...fresh, source: "France 24", category: "Politics", url: "https://example.test/stale",
+    publishedAt: "2026-12-05T11:57:00Z" };
+  const distant = { ...old, url: "https://example.test/future", publishedAt: "2026-12-06T12:10:00Z" };
+  assert.deepEqual(trendingHeadlines([old, fresh, samePublisher, moreCrypto, fresh, betterMix, distant], now, 4),
+    [fresh, betterMix, moreCrypto, samePublisher]);
 });
 
 test("the entertainment feed retains publisher text and leaves missing excerpts unset", async (t) => {

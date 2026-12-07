@@ -10,6 +10,7 @@ import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { Feed, Market, MarketBrief, Story, StoryText, VolumeSignal } from "../lib/types";
 import { diverseBriefs, marketEventKey, marketKey, signalLabels } from "../lib/types";
 import { rankTrendingMarkets } from "../lib/market-discovery";
+import { trendingHeadlines } from "../lib/market-headlines";
 import { marketRef, readProfileActivity } from "../lib/community";
 import { feedSnapshot, reconcileFeed, timelineTime } from "../lib/timeline";
 import type { FeedSnapshot } from "../lib/timeline";
@@ -34,6 +35,7 @@ import { MarketWorkspace } from "./market-workspace";
 import { Portfolio } from "./portfolio";
 import type { Selection } from "./market-workspace";
 import { defaultMarketFilters, MarketCatalog } from "./market-catalog";
+import { HeadlineTicker } from "./market-news";
 import { useMarketDirectory } from "./use-market-directory";
 import { useLocal, useRemote } from "./use-odds";
 import { StoryMarkets } from "./story-markets";
@@ -69,7 +71,7 @@ const accountNav = ["Profile", "Explore", "Bookmarks", "Portfolio", "Accounts"] 
 
 const themes = ["System", "Light", "Dark"] as const;
 const homeTabs = ["For you", "Following", "Traders", "News"] as const;
-const categories = ["All", "World", "Politics", "Sports", "Crypto", "Entertainment", "Economics", "Business", "Culture", "Science", "Weather"];
+const categories = ["All", "World", "Politics", "Sports", "Crypto", "Entertainment", "Economics", "Business", "Culture", "Science", "Technology", "Weather"];
 const noBookmarks: Story[] = [];
 const noPosts: Post[] = [];
 const noMarkets: Market[] = [];
@@ -331,7 +333,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const [watching, setWatching] = useLocal("odds.watching", noMarkets);
   const [asking, setAsking] = useState<string[]>([]);
   const headlines = useRemote<Feed>("/api/feed?section=headlines", 15_000, newsRevision, true);
-  const marketFeed = useRemote<Feed>("/api/feed?section=markets", 45_000, marketRevision);
+  const marketFeed = useRemote<Feed>("/api/feed?section=markets", 30_000, marketRevision, true);
   const watchedKalshi = watching.filter(({ venue }) => venue === "Kalshi").map(({ id }) => id);
   const signalUrl = "/api/signals" + (watchedKalshi.length ? "?" + new URLSearchParams(watchedKalshi.map((id) => ["watch", id])).toString() : "");
   const signals = useRemote<VolumeSignal[]>(marketFeed.value ? signalUrl : null, 60_000, marketRevision);
@@ -610,7 +612,8 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
     .map((signal) => [signal.id, signal]));
   const allMarkets = leadMarkets(marketFeed.value?.markets ?? []);
   const listed = leadMarkets(directory.loaded.flatMap((page) => page.markets));
-  const discoveries = rankTrendingMarkets(allMarkets.length ? allMarkets : directory.loaded[0]?.markets ?? [], currentSignals);
+  const marketCandidates = allMarkets.length ? allMarkets : directory.loaded[0]?.markets ?? [];
+  const discoveries = rankTrendingMarkets(marketCandidates.filter(({ closeAt }) => !closeAt || Date.parse(closeAt) > observedAt), currentSignals);
   const trending = discoveries.filter(({ volume24h }) => volume24h > 0).slice(0, 8);
   const listedByEvent = new Map(listed.map((item) => [marketEventKey(item), item]));
   const catalogMarkets = new Map<string, Market>();
@@ -700,6 +703,12 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
   const forYou = view === "Home" && tab === "For you";
   const homeItems = forYou ? [...visibleTimeline, ...shownStories].sort((a, b) => timelineTime(b) - timelineTime(a)).slice(0, 38) : [];
   const showHeadlines = !peopleOnly && (view !== "Explore" || peopleFound.length === 0 || homeNews.length > 0);
+  const headlineTopic = showingCatalog ? marketFilters.category : topic;
+  const highlights = (showingCatalog && !marketFilters.watching && !marketFilters.query.trim() || view === "Explore" && !normalized && !discussion)
+    ? trendingHeadlines(allStories.filter((story) => headlineTopic === "All" || headlineTopic === story.category), headlines.received ?? 0) : [];
+  const headlineRotation = highlights.length > 0 && <div className="discovery-headline-slot">
+    <HeadlineTicker stories={highlights} received={headlines.received} label="Trending headlines" visible openStory={openStory}/>
+  </div>;
   const storyInteractions = (story: Story): StoryInteractions => {
     const key = URL.parse(story.url)?.href ?? story.url;
     const { liked = false, likes = 0, replies = 0 } = storiesByUrl.get(key) ?? {};
@@ -855,7 +864,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
           trending={new Set(trending.map(marketEventKey))}
           filters={marketFilters} onFilter={setMarketFilters} onWatch={toggleWatch} onOpen={open}
           href={(item) => pagePath({ view, market: item })} onReview={open}
-          loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size}>
+          loading={!marketFilters.watching && (directory.loading || marketFeed.loading) && !catalogMarkets.size} headlines={headlineRotation}>
           {themeButton}
         </MarketCatalog>
         {!marketFilters.watching && <div className="catalog-pagination">
@@ -924,6 +933,7 @@ export function Desk({ initialQuery, initialAccount, initialAuthOpen = false, pr
         {view === "Explore" && <div className="inset-search"><SearchForm value={query} change={setQuery} submit={setQuery}/></div>}
         {view === "Explore" && <CategoryBar categories={categories} featured={categories.slice(0, 6)} wideOnly={["World", "Politics"]}
           selected={topic} select={setTopic} label="Categories" moreLabel="More topics" className="topics explore-topics"/>}
+        {view === "Explore" && headlineRotation}
         {view === "Explore" && (peopleFound.length > 0 || peopleOnly || people.error) && <section className="trader-discovery" aria-labelledby="people-search">
           <h2 id="people-search">People</h2>
           {peopleFound.map(({ handle, avatarId }) => <div className="trader-discovery-row" key={handle}>

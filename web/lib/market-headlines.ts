@@ -27,6 +27,30 @@ function categoryKey(category: string) {
   return key;
 }
 
+export function trendingHeadlines(stories: Story[], now: number, limit = 6) {
+  const recent = stories.filter(({ publishedAt }) => {
+    const age = now - Date.parse(publishedAt);
+    return age >= -300_000 && age <= 86_400_000;
+  }).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  const picked: Story[] = [];
+  const urls = new Set<string>();
+  const sources = new Set<string>();
+  const categories = new Set<string>();
+  // Give newer stories priority within each pass, before repeating topics or publishers.
+  for (const distinct of [2, 1, 0]) {
+    for (const story of recent) {
+      if (picked.length >= limit) return picked;
+      const category = categoryKey(story.category);
+      if (urls.has(story.url) || (distinct > 0 && sources.has(story.source)) || (distinct > 1 && categories.has(category))) continue;
+      picked.push(story);
+      urls.add(story.url);
+      sources.add(story.source);
+      categories.add(category);
+    }
+  }
+  return picked;
+}
+
 export function marketHeadlines(market: Pick<Market, "title" | "outcome" | "category">, stories: Story[], now = Date.now()): MarketHeadlines {
   const terms = keywords(market.title + " " + market.outcome);
   const seen = new Set<string>();

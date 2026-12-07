@@ -42,7 +42,7 @@ function Directions({ market, onReview, compactButtons }: {
   </div>;
 }
 
-export function MarketCatalog({ markets, cards, watching, signals, trending, filters, onFilter, onWatch, onOpen, href, onReview, loading, children }: {
+export function MarketCatalog({ markets, cards, watching, signals, trending, filters, onFilter, onWatch, onOpen, href, onReview, loading, headlines, children }: {
   markets: Market[];
   cards?: Record<string, MarketCardDetails>;
   watching: Market[];
@@ -55,6 +55,7 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
   href: (market: Market) => string;
   onReview: (market: Market, side: Side) => void;
   loading: boolean;
+  headlines?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const { category, query, venue } = filters;
@@ -138,6 +139,7 @@ export function MarketCatalog({ markets, cards, watching, signals, trending, fil
     {categories.length > 0 && <CategoryBar categories={["All", ...categories]} featured={["All", "Crypto", "Sports", "Politics", "Business", "Economics"]}
       wideOnly={["Business", "Economics"]} selected={category} select={(item) => updateFilters({ ...filters, category: item })}
       label="Market categories" moreLabel="More market categories" className="catalog-topics"/>}
+    {headlines}
     {loading && <LoadingMark label="Loading listed markets"/>}
     {!loading && results.length === 0 && <p className="empty" role="status">{filters.watching && !watching.length
       ? "Bookmark an outcome to find it here." : "No listed markets match these filters."}</p>}

@@ -3,6 +3,8 @@
 import { ArrowRight, Bitcoin, ChartNoAxesCombined, CloudSun, FlaskConical, Globe2, Landmark, Search, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { rankTrendingMarkets } from "../lib/market-discovery";
+import { trendingHeadlines } from "../lib/market-headlines";
 import { referenceMark } from "../lib/review";
 import type { Feed, Market, MarketCardDetails, MarketDetail } from "../lib/types";
 import { marketKey } from "../lib/types";
@@ -117,8 +119,8 @@ function FeaturedMarket({ market, card, delayed, visible, preview, headlines }: 
       </div>
       <FeaturedChart key={marketKey(market)} market={market} visible={visible} preview={preview}/>
     </div>
-    <HeadlineTicker stories={headlines.value?.stories.slice(0, 5) ?? []} received={headlines.received} visible={visible}
-      label="Latest headlines" empty={headlines.error ? "Headlines are temporarily unavailable." : undefined}/>
+    <HeadlineTicker stories={trendingHeadlines(headlines.value?.stories ?? [], headlines.received ?? 0)} received={headlines.received} visible={visible}
+      label="Trending headlines" empty={headlines.error ? "Headlines are temporarily unavailable." : undefined}/>
   </article>;
 }
 
@@ -146,8 +148,8 @@ export function LandingMarkets() {
   const hero = useRef<HTMLDivElement>(null);
   const browse = useRef<HTMLDivElement>(null);
   const activity = useRef<HTMLElement>(null);
-  const { value, loading, error, received } = useRemote<Feed>(feedUrl, visible ? 45_000 : null, retry);
-  const headlines = useRemote<Feed>("/api/feed?section=headlines", visible ? 45_000 : null);
+  const { value, loading, error, received } = useRemote<Feed>(feedUrl, 30_000, retry, true);
+  const headlines = useRemote<Feed>("/api/feed?section=headlines", 15_000, 0, true);
   const markets = value && received ? distinctEvents(value, received) : [];
   const names = new Set(markets.map((market) => market.category));
   const categories = ["All", ...categoryOrder.filter((name) => names.delete(name)), ...names];
@@ -158,7 +160,7 @@ export function LandingMarkets() {
     const text = [market.title, market.venue, market.outcome, market.id, card?.title, ...(card?.options.map(({ label }) => label) ?? [])].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
-  const featuredPool = terms.length ? [] : results.filter(({ volume24h }) => volume24h > 0).slice(0, 8);
+  const featuredPool = terms.length ? [] : rankTrendingMarkets(results.filter(({ volume24h }) => volume24h > 0), new Map()).slice(0, 8);
   const selected = featuredPool.findIndex(market => marketKey(market) === selection?.key);
   const featured = featuredPool[Math.max(0, selected)] ?? (!terms.length ? results[0] : undefined);
   const next = featuredPool.length > 1 ? featuredPool[(Math.max(0, selected) + Math.min(lookAhead, featuredPool.length - 1)) % featuredPool.length] : undefined;
