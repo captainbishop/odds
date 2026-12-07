@@ -29,7 +29,9 @@
 
 When news breaks, prediction-market traders jump between feeds, venue rules and order books to find what the story affects and whether their size can trade at the quoted price. Once the trade is open, they have to keep watching the evidence behind it. A change in price tells them little about whether their original reason for trading still holds.
 
-Odds adopts X’s social interface for prediction trading. Real headlines, trader forecasts and shared fills sit in one timeline. Replies can carry a conversation from a headline to the contract it affects. Tag **@Odds** in the thread for a sourced answer, or move to private chat to size a trade and review it. Once an Odds position is open, its vault can hold funded protection and the Agent can watch the thesis behind it.
+Odds adopts X’s social interface for prediction trading. Real headlines, trader forecasts and shared fills sit in one timeline. Replies can carry a conversation from a headline to the contract it affects. Tag **@Odds** in the thread for a sourced answer, or move to private chat to size a trade and review it.
+
+A funded reserve in the Solana vault gives leveraged positions more room before liquidation. When you open a trade, you can tell Odds Agent what news would change your thesis and sign a revocable approval for that position. If new reporting contradicts your thesis or confirms the exit condition you set, Odds can close the trade on your behalf using a fresh venue mark. [How thesis exits work](#thesis-alerts-and-delegated-exits)
 
 **Odds positions use test SOL on Solana Devnet.** The Kalshi and Polymarket books supply reference prices and market rules. The ticket can also route a venue limit order using a connected account’s balance, with orders and fills reported by that venue.
 
