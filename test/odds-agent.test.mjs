@@ -204,6 +204,20 @@ test("a named order request returns live contract choices with the original orde
   assert.match(reply.answer, /choose the contract/i);
 });
 
+test("named Fed orders match the venue series while keeping the requested meeting month", async () => {
+  const { discoveryCloseWindow, rankMarkets } = await import("../web/lib/market-discovery.ts");
+  const query = "December Federal Reserve rate decision";
+  assert.deepEqual(discoveryCloseWindow(query, new Date("2026-12-07T00:00:00Z")), {
+    min_close_ts: "1796083200", max_close_ts: "1798761599",
+  });
+  assert.deepEqual(rankMarkets(["Next Fed rate hike", "Fed meeting", "Federal Reserve Balance Sheet"], query, "", title => title, true)
+    .map(({ item }) => item), ["Fed meeting"]);
+  const december = "Will the Federal Reserve Hike rates by 0bps at their December 2026 meeting?";
+  const january = december.replace("December", "January");
+  assert.deepEqual(rankMarkets([january, "Will no one dissent the December Fed decision?", december], query, "", title => title)
+    .map(({ item }) => item), [december]);
+});
+
 test("an Agent quota failure uses Gemini after Qwen and keeps replies grounded", async (t) => {
   for (const [key, value] of Object.entries({ GROQ_API_KEY: "test-groq-key", GEMINI_API_KEY: "test-gemini-key" })) {
     const previous = process.env[key];

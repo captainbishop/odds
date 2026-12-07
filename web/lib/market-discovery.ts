@@ -14,6 +14,19 @@ const request = /\b(?:is there|are there|which|what|find|search(?: for)?|show me
 const storyReference = /^(?:(?:this|that|the)\s+)?(?:headline|story|article|report|news)$/i;
 const ignore = new Set("a an the will would who for on to in and of or this that it about how any market markets open related is are question find me today story headline".split(" "));
 const number = /^\d+$/;
+const months = "january february march april may june july august september october november december".split(" ");
+
+const mentionsMonth = (term: string, query: string) => months.includes(term) && (term !== "may" || /\bMay\b/.test(query));
+
+export function discoveryCloseWindow(query: string, now = new Date()) {
+  const words = [...new Set(marketWords(query))];
+  const requested = words.filter(term => mentionsMonth(term, query));
+  const years = words.filter(term => /^20\d\d$/.test(term));
+  if (requested.length !== 1 || years.length > 1) return null;
+  const month = months.indexOf(requested[0]);
+  const year = years.length ? Number(years[0]) : now.getUTCFullYear() + Number(month < now.getUTCMonth());
+  return { min_close_ts: String(Date.UTC(year, month, 1) / 1000), max_close_ts: String(Date.UTC(year, month + 1, 1) / 1000 - 1) };
+}
 
 export const wantsMarketLookup = (prompt: string) => request.test(prompt.replace(mention, " "));
 
@@ -48,15 +61,28 @@ export function marketLookupQuery(prompt: string, headline?: string): string | n
 export type MarketMatch = Pick<Market, "venue" | "id" | "title" | "outcome" | "url"> & { rule?: string };
 export type DiscoveryResult = { query: string; matches: MarketMatch[]; checked: Venue[]; unavailable: Venue[]; related: boolean };
 
-export function rankMarkets<T>(candidates: T[], query: string, context: string, text: (item: T) => string) {
-  const terms = [...new Set(marketWords(query))];
+function discoveryWords(text: string) {
+  const words = marketWords(text.replace(/\bfed\b(?=\s+(?:interest|rate|decisions?|meetings?))/gi, "Federal Reserve"));
+  return words.includes("federal") && words.includes("reserve")
+    ? words.map(word => word === "rates" ? "rate" : /^(?:meeting|meetings|decisions)$/.test(word) ? "decision" : word)
+    : words;
+}
+
+export function rankMarkets<T>(candidates: T[], query: string, context: string, text: (item: T) => string, series = false) {
+  const terms = [...new Set(discoveryWords(query))].filter(word => !series || (!number.test(word) && !mentionsMonth(word, query)));
   const requiredNumbers = terms.filter((term) => number.test(term));
-  const contextTerms = [...new Set(marketWords(context))].filter((word) => !terms.includes(word));
+  const required = [...requiredNumbers, ...terms.filter(term => mentionsMonth(term, query))];
+  if (terms.includes("federal") && terms.includes("reserve")) {
+    required.push("federal", "reserve");
+    if (series && terms.includes("decision")) required.push("decision");
+    if (!series && terms.includes("rate")) required.push("rate");
+  }
+  const contextTerms = [...new Set(discoveryWords(context))].filter((word) => !terms.includes(word));
   const minimum = terms.length <= 2 ? terms.length : Math.ceil(terms.length * 2 / 3);
   if (!minimum) return [];
   return candidates.flatMap((item) => {
-    const keywords = new Set(marketWords(text(item)));
-    if (requiredNumbers.some((term) => !keywords.has(term))) return [];
+    const keywords = new Set(discoveryWords(text(item)));
+    if (required.some(term => !keywords.has(term))) return [];
     const hits = terms.filter((word) => keywords.has(word)).length;
     if (hits < minimum) return [];
     const contextHits = contextTerms.filter((word) => keywords.has(word)).length;

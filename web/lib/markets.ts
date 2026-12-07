@@ -1,6 +1,6 @@
 import { marketKey } from "./types.ts";
 import type { Level, Market, MarketCardDetails, MarketCatalogPage, MarketDetail, Point, Venue, VolumeSignal } from "./types.ts";
-import { rankMarkets } from "./market-discovery.ts";
+import { discoveryCloseWindow, rankMarkets } from "./market-discovery.ts";
 import type { DiscoveryResult } from "./market-discovery.ts";
 import { findVolumeRush } from "./review.ts";
 import { chartRanges } from "./market-history.ts";
@@ -333,10 +333,12 @@ async function searchKalshiMarkets(query: string, headline: string): Promise<Dis
     const { series }: { series: { ticker: string; title: string; category: string }[] } = await response.json();
     return series.map(({ ticker, title, category }) => ({ ticker, title, category }));
   });
-  const relevant = rankMarkets(index, query, headline, ({ title }) => title).slice(0, 3);
+  const relevant = rankMarkets(index, query, headline, ({ title }) => title, true).slice(0, 3);
+  const closeWindow = discoveryCloseWindow(query);
   const found = await Promise.all(relevant.map(async ({ item: { ticker, category } }) => {
     if (!kalshiId.test(ticker)) return [];
-    const { value } = await jsonSource<{ markets: KalshiMarket[] }>(kalshi + "/markets?status=open&limit=50&series_ticker=" + ticker, listingTtl);
+    const params = new URLSearchParams({ status: "open", limit: "50", series_ticker: ticker, ...closeWindow });
+    const { value } = await jsonSource<{ markets: KalshiMarket[] }>(kalshi + "/markets?" + params, listingTtl);
     return value.markets.flatMap((raw) => {
       const market = raw.status === "active" ? kalshiMarket(raw, category) : null;
       return market && active(market) ? [{ market, rule: raw.rules_primary }] : [];
