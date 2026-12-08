@@ -294,6 +294,63 @@ test("Odds asks which event should trigger an exit when the trader’s words can
   assert.equal(await reviewThesisIntent(thesis, market), null);
 });
 
+test("Odds offers observable choices for a future exit after the first model asks for a specific headline", async (t) => {
+  const previous = { url: process.env.ODDS_QWEN_URL, gemini: process.env.GEMINI_API_KEY };
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
+  process.env.GEMINI_API_KEY = "test-thesis-key";
+  t.after(() => {
+    if (previous.url === undefined) delete process.env.ODDS_QWEN_URL;
+    else process.env.ODDS_QWEN_URL = previous.url;
+    if (previous.gemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous.gemini;
+  });
+  const thesis = "If any headline slows down fast development maybe by reducing the threat of quantum attacks";
+  const market = "Will Bitcoin get a quantum-resistant upgrade by the end of 2026?";
+  const choices = {
+    kind: "clarify", question: "Does the cause matter for this exit?",
+    choices: [
+      { label: "Any confirmed delay", condition: "Exit if reporting confirms a delay to Bitcoin’s quantum-resistant upgrade." },
+      { label: "Delay tied to lower quantum risk", condition: "Exit if reporting confirms a delay to Bitcoin’s quantum-resistant upgrade and attributes it to a lower assessed risk of quantum attacks." },
+    ],
+  };
+  const model = t.mock.method(globalThis, "fetch", async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (new URL(url).hostname === "generativelanguage.googleapis.com") {
+      assert.deepEqual(JSON.parse(body.contents[0].parts[0].text), { thesis, market });
+      return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+        kind: "clarify-cause", event: "a delay to Bitcoin’s quantum-resistant upgrade", cause: "a lower assessed risk of quantum attacks",
+        eventLabel: "Any confirmed delay", causeLabel: "Delay tied to lower quantum risk",
+      }) }] } }] });
+    }
+    assert.deepEqual(JSON.parse(body.messages[1].content), { thesis, market });
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      kind: "clarify", question: "Which specific headline or event do you want to monitor as the exit condition?", choices: [],
+    }) } }] });
+  });
+  assert.deepEqual(await reviewThesisIntent(thesis, market), choices);
+  assert.equal(model.mock.callCount(), 2);
+});
+
+test("Odds returns the reviewable exit rule alongside its explanation", async (t) => {
+  const previous = process.env.ODDS_QWEN_URL;
+  process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";
+  t.after(() => {
+    if (previous === undefined) delete process.env.ODDS_QWEN_URL;
+    else process.env.ODDS_QWEN_URL = previous;
+  });
+  const thesis = "I’m out if the election commission formally moves the vote past June 30.";
+  const market = "Will the election take place by June 30?";
+  const answer = {
+    kind: "clear", condition: "Exit if the election commission formally moves the vote past June 30.",
+    explanation: "An official statement moving the election past June 30 would qualify.",
+  };
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.deepEqual(JSON.parse(JSON.parse(init.body).messages[1].content), { thesis, market });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
+  });
+  assert.deepEqual(await reviewThesisIntent(thesis, market), answer);
+});
+
 test("a missing participant asks for a detail without offering a signable placeholder", async (t) => {
   const previous = process.env.ODDS_QWEN_URL;
   process.env.ODDS_QWEN_URL = "http://127.0.0.1:9999/v1/chat/completions";

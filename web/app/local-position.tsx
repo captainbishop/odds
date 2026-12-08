@@ -42,12 +42,13 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   const positionsHeading = useId();
   const [allowExit, setAllowExit] = useState(false);
   const [thesis, setThesis] = useState("");
-  const [thesisIntent, setThesisIntent] = useState<{ text: string; result: ThesisIntentReview | "unavailable"; selected?: true } | null>(null);
+  const [thesisIntent, setThesisIntent] = useState<{ text: string; result: ThesisIntentReview | "unavailable" } | null>(null);
   const [review, setReview] = useState<{ quote: PositionQuote; entryLimit?: number; budget: bigint | null;
     sizeByMargin: boolean; watch?: EntryWatchReference } | null>(null);
   const quote = review?.quote;
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<"review" | "sign" | "resend" | null>(null);
+  const busy = working !== null;
   const [refresh, setRefresh] = useState(0);
   const { records, setRecords, checks, statusError, orders, orderError } = usePositionReceipts(true, refresh);
   const orderChanged = review && (rests || detail.marketClosed || review.quote.terms.venue !== detail.market.venue ||
@@ -61,8 +62,12 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   const seconds = quote ? Math.max(0, Math.ceil((quote.reviewUntil - now) / 1000)) : 0;
   const wantedThesis = allowExit ? officialReleaseWatch ? scenarioThesis : thesis.trim() : undefined;
   const checkedIntent = thesisIntent?.text === wantedThesis ? thesisIntent?.result : undefined;
-  const selectedTrigger = checkedIntent && thesisIntent?.selected ? wantedThesis : undefined;
-  const matchesApproval = quote?.thesisExit?.thesis === wantedThesis;
+  const intent = checkedIntent === "unavailable" ? undefined : checkedIntent;
+  const exitRule = intent?.kind === "clear" ? intent : undefined;
+  const clarification = intent?.kind === "clarify" ? intent : undefined;
+  const quoteThesis = officialReleaseWatch ? wantedThesis : exitRule?.condition;
+  const matchesApproval = (!allowExit || Boolean(quoteThesis)) && quote?.thesisExit?.thesis === quoteThesis;
+  const canConfirm = seconds > 0 && matchesApproval && withinBudget;
   const pending = records.some(({ state }) => state === "pending");
   const positions = records.filter(({ terms }) => terms.venue === detail.market.venue && terms.id === detail.market.id && terms.outcome === detail.market.outcome);
   const openPositions = positions.filter(({ state }) => state === "pending" || state === "open");
@@ -78,42 +83,46 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
     }
   }, [records]);
 
-  function run(task: () => Promise<void>) {
+  function run(operation: NonNullable<typeof working>, task: () => Promise<void>) {
     if (action.current) return;
     action.current = true;
-    setBusy(true);
+    setWorking(operation);
     setError("");
     void task().catch((cause: unknown) => setError(cause instanceof Error && cause.constructor === Error
-      ? cause.message : "The Solana request failed. Try again.")).finally(() => { action.current = false; setBusy(false); });
+      ? cause.message : "The Solana request failed. Try again.")).finally(() => { action.current = false; setWorking(null); });
   }
 
-  function prepare(amount = contracts, watch = entryWatch) {
+  function prepare(amount = contracts, watch = entryWatch, chosenRule?: string) {
     const { rulesVersion, market } = detail;
     if (!side || !rulesVersion || detail.marketClosed || pending || orderChanged || (!review && !watch && !canQuote)) return;
+    if (allowExit && (!wantedThesis || (clarification && !chosenRule))) return;
     const margin = sizeByMargin && !watch ? budget : null;
     const requested = amount || (margin !== null ? quote?.terms.contracts : undefined);
     if (requested === undefined || !Number.isInteger(requested) || requested < 1 || requested > 100_000) {
       setError("Choose a size that fits the current order book.");
       return;
     }
-    run(async () => {
-      if (review && wantedThesis && !officialReleaseWatch && (!checkedIntent || checkedIntent === "unavailable")) {
-        const intent = await fetch("/api/agent/thesis-intent", {
+    run("review", async () => {
+      let condition = chosenRule ?? quoteThesis;
+      if (review && wantedThesis && !condition) {
+        const result = await fetch("/api/agent/thesis-intent", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ thesis: wantedThesis, market: market.title.slice(0, 300) }), signal: AbortSignal.timeout(11_000),
         }).then(response => response.ok ? response.json() as Promise<ThesisIntentReview> : null).catch(() => null);
-        setThesisIntent({ text: wantedThesis, result: intent ?? "unavailable" });
-        if (!intent || intent.kind === "clarify") return;
+        setThesisIntent({ text: wantedThesis, result: result ?? "unavailable" });
+        if (result?.kind !== "clear") return;
+        condition = result.condition;
       }
       const signer = await localTrader(read);
       if (!signer) throw new Error("Open Wallet to connect a Solana wallet.");
       const next = await requestLocalQuote({ venue: market.venue, id: market.id, outcome: market.outcome, rulesVersion,
-        trader: signer.address, side, contracts: requested, leverage, thesis: wantedThesis, entryWatch: watch, entryLimit,
+        trader: signer.address, side, contracts: requested, leverage, thesis: condition, entryWatch: watch, entryLimit,
         marginBudgetLamports: margin?.toString() });
       if (!watch && budget !== null && positionCollateral(next.terms).trader > budget) {
         throw new Error("The price moved above your margin budget. Refresh the quote.");
       }
       setReview({ quote: next, entryLimit, budget, sizeByMargin: margin !== null, watch });
+      if (condition && review) requestAnimationFrame(() => reviewAction.current?.focus({ preventScroll: true }));
     });
   }
 
@@ -126,8 +135,12 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
   }
 
   function open() {
-    if (!quote || orderChanged || Date.now() >= quote.reviewUntil || !matchesApproval || pending || !withinBudget) return;
-    run(async () => {
+    if (!quote || orderChanged || !matchesApproval || pending || !withinBudget) return;
+    if (Date.now() >= quote.reviewUntil) {
+      prepare();
+      return;
+    }
+    run("sign", async () => {
       const position = await signAndReservePosition(quote, detail.market.title, read);
       submitted.current = position.signature;
       setRecords(await readLocalPositions(position.terms.trader));
@@ -161,10 +174,11 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
           Let Odds close if my thesis changes
         </label>
         {allowExit && <>
-          {officialReleaseWatch ? <p className="fine">{scenarioThesis}</p> : selectedTrigger ? <div className="thesis-selected">
+          {officialReleaseWatch ? <p className="fine">{scenarioThesis}</p> : exitRule ? <div className="thesis-selected">
             <strong>Your exit trigger</strong>
             <button type="button" className="text-button" disabled={busy} onClick={() => setThesisIntent(null)}>Edit</button>
-            <p>{selectedTrigger}</p>
+            <p>{exitRule.condition}</p>
+            {exitRule.explanation !== exitRule.condition && <p className="fine">{exitRule.explanation}</p>}
           </div> : <label>What news would change your mind?
             <textarea value={thesis} rows={2} maxLength={thesisLimit} disabled={busy}
               placeholder={detail.market.category === "Sports"
@@ -172,28 +186,29 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
               onChange={event => { setThesis(event.target.value); setThesisIntent(null); }}/>
           </label>}
           {checkedIntent === "unavailable" ? <p className="fine" role="status">Odds couldn’t check this wording. Retry, or place the order without delegating an exit.</p>
-            : checkedIntent?.kind === "clarify" ? <section className="thesis-clarification" aria-label="Clarify exit trigger">
-              <p className="thesis-question" role="status">{checkedIntent.question}</p>
-              {checkedIntent.choices.length === 0 && <p className="fine">Add that detail to your instruction above.</p>}
-              {checkedIntent.choices.map(({ label, condition }) => <button key={condition} type="button" className="thesis-choice"
-                disabled={busy} onClick={() => {
-                  setThesis(condition);
-                  setThesisIntent({ text: condition, result: { kind: "clear", explanation: condition }, selected: true });
-                  requestAnimationFrame(() => reviewAction.current?.focus({ preventScroll: true }));
+            : clarification ? <section className="thesis-clarification" aria-label="Clarify exit trigger">
+              <p className="thesis-question" role="status">{clarification.question}</p>
+              {clarification.choices.length === 0 && <p className="fine">Add that detail to your instruction above.</p>}
+              {clarification.choices.map(({ label, condition }) => <button key={condition} type="button" className="thesis-choice"
+                disabled={busy || pending || Boolean(orderChanged)} onClick={() => {
+                  if (!wantedThesis || orderChanged || pending || action.current) return;
+                  setThesisIntent({ text: wantedThesis, result: { kind: "clear", condition, explanation: condition } });
+                  prepare(contracts, entryWatch, condition);
                 }}><span><strong>{label}</strong><span>{condition}</span></span><ChevronRight size={16} aria-hidden="true"/></button>)}
-            </section> : checkedIntent?.kind === "clear" && checkedIntent.explanation !== wantedThesis ? <p role="status" className="fine">{checkedIntent.explanation}</p> : null}
+            </section> : null}
           <p className="fine">Signing lets Odds close this position at a fresh venue mark if new reporting meets your terms. Revoke from your open position.</p>
         </>}
       </div>}
       {orderChanged ? <p role="status" className="perp-blocked">The order or market terms changed. Close this review and review again.</p>
-        : <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Review a fresh quote."}</p>}
+        : matchesApproval && working !== "review" && <p className="fine">{seconds ? "Quote expires in " + seconds + "s." : "Quote expired. Refresh to review the latest price."}</p>}
       {error && <p role="status" className="perp-blocked">{error}</p>}
       <div className="position-review-actions">
-        {orderChanged ? null : seconds > 0 && matchesApproval && withinBudget ? <button ref={reviewAction} className="primary-button" type="button" onClick={open} disabled={busy || pending}>{busy ? "Signing…" : "Confirm open"}</button>
-          : <button ref={reviewAction} className="primary-button" type="button" onClick={() => prepare()}
-            disabled={busy || pending || (allowExit && (!wantedThesis || (checkedIntent !== "unavailable" && checkedIntent?.kind === "clarify")))}>
-            {busy ? "Checking review…" : checkedIntent === "unavailable" ? "Retry intent check" : matchesApproval ? "Refresh quote" : allowExit ? "Review with permission" : "Review order"}
-          </button>}
+        {!orderChanged && !clarification && <button ref={reviewAction} className="primary-button" type="button"
+          onClick={canConfirm ? open : () => prepare()} disabled={busy || pending || (allowExit && !wantedThesis)}>
+          {working === "sign" ? "Signing…" : busy ? "Checking review…" : canConfirm ? "Confirm open"
+            : checkedIntent === "unavailable" ? "Retry exit rule" : matchesApproval || exitRule ? "Refresh quote"
+              : allowExit ? "Review exit rule" : "Review order"}
+        </button>}
       </div>
     </PositionReviewDialog>}
     {error && !review && <p role="status" className="perp-blocked">{error}</p>}
@@ -209,7 +224,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
         reference={positionReference(position.terms, { ...detail, book }, now)}
         checkedAt={checks[position.signature]} onPostTrade={onPostTrade} onChange={() => setRefresh((value) => value + 1)} key={position.signature}>
         {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}
-          onClick={() => run(async () => {
+          onClick={() => run("resend", async () => {
             if (position.wire && (await localPositionStatus(position)).state === "pending") await broadcastTransfer(position.wire, position.signature);
             setRefresh((value) => value + 1);
           })}>Resend signed transaction</button>}
