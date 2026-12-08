@@ -195,3 +195,7 @@ Odds event positions use bounded exposure and settle when the venue finalizes th
 ## Origins and development
 
 Odds is being built for the [Solana Perps and Prediction Markets Hackathon](https://hackathons.solana.com/hackathons/perps-and-prediction-markets).
+
+## License
+
+Odds is available under the [MIT License](LICENSE).
