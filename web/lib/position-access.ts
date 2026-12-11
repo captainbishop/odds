@@ -3,7 +3,7 @@ import { localWallet } from "./wallet-chain.ts";
 import { accountCookies, isAccountSetCookie } from "./account-cookies.ts";
 import { agentClientTimeout } from "./agent-timing.ts";
 
-function httpsOrigin(value: string | undefined) {
+export function httpsOrigin(value: string | undefined) {
   try {
     const url = new URL(value ?? "");
     return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/" ? url : null;

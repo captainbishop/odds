@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { isScenarioMarket, scenarioIdentity } from "../lib/scenario";
-import { localTrader, positionSupportsTriggers, refreshLocalPosition } from "../lib/position-chain";
+import { localTrader, positionSupportsTriggers, refreshLocalPositions } from "../lib/position-chain";
 import { PERP_POSITION, positionCollateral, positionLiquidation, positionPhase, positionPriceResult, positionProtection } from "../lib/position-protocol";
 import type { PositionReference } from "../lib/review";
 import { formatSol, walletScope } from "../lib/wallet-chain";
@@ -31,11 +31,13 @@ export const testSol = (amount: bigint) => formatSol(amount) + " test SOL";
 const signedSol = (amount: bigint) => (amount < 0n ? "−" : amount > 0n ? "+" : "") + testSol(amount < 0n ? -amount : amount);
 const pnlTone = (amount: bigint) => amount < 0n ? -1 : amount > 0n ? 1 : 0;
 
+export type PositionCheck = { time: number; fresh: boolean };
+
 export function usePositionReceipts(enabled: boolean, revision: number) {
   const { read, selection } = useOddsWallet();
   const [recordSelection, setRecordSelection] = useState<string>();
   const [records, setRecords] = useState<LocalPosition[]>([]);
-  const [checks, setChecks] = useState<Partial<Record<string, number | null>>>({});
+  const [checks, setChecks] = useState<Partial<Record<string, PositionCheck>>>({});
   const [statusError, setStatusError] = useState(false);
   const [orders, setOrders] = useState<SavedRestingLimit[]>([]);
   const [orderSelection, setOrderSelection] = useState<string>();
@@ -45,6 +47,7 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
     if (!enabled) return;
     let alive = true;
     let timer: number;
+    let failures = 0;
     async function load() {
       let interval = 10_000;
       try {
@@ -71,19 +74,26 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
         setLoaded(true);
         if (saved.some(({ state, refund, close, triggers, thesisExit }) => state === "pending" || refund || close ||
           (state === "open" && (thesisExit?.state === "armed" || (triggers && (triggers.takeProfit !== null || triggers.stopLoss !== null)))))) interval = 2_500;
-        const results = await Promise.allSettled(saved.filter(({ state, settlement }) => state === "pending" || state === "open" ||
-          (!settlement && (state === "settled" || state === "refunded"))).map(async (position) => {
-          return [position.signature, await refreshLocalPosition(position)] as const;
-        }));
+        const results = await refreshLocalPositions(saved.filter(({ state, settlement }) => state === "pending" || state === "open" ||
+          (!settlement && (state === "settled" || state === "refunded"))));
         const refreshed = signer ? await readLocalPositions(signer.address) : [];
         if (alive) {
-          setStatusError(results.some(({ status }) => status === "rejected"));
-          setChecks(Object.fromEntries(results.flatMap((result) =>
-            result.status === "fulfilled" && result.value[1] !== undefined ? [result.value] : [])));
+          const failed = results.some(({ status }) => status === "rejected");
+          const times = new Map(results.flatMap(result => result.status === "fulfilled" ? [result.value] : []));
+          failures = failed || [...times.values()].includes(null) ? Math.min(failures + 1, 3) : 0;
+          setStatusError(failed);
+          setChecks(previous => Object.fromEntries(refreshed.flatMap<[string, PositionCheck]>(({ signature, state }) => {
+            if (state !== "open") return [];
+            const time = times.get(signature);
+            const last = previous[signature];
+            if (time != null && (!last || time >= last.time)) return [[signature, { time, fresh: true }]];
+            return last ? [[signature, { ...last, fresh: false }]] : [];
+          })));
           setRecords(refreshed);
         }
       } catch {
         if (alive) {
+          failures = Math.min(failures + 1, 3);
           setStatusError(true);
           setRecordSelection(selection);
           setRecords([]);
@@ -92,7 +102,7 @@ export function usePositionReceipts(enabled: boolean, revision: number) {
           setLoaded(true);
         }
       } finally {
-        if (alive) timer = window.setTimeout(load, interval);
+        if (alive) timer = window.setTimeout(load, Math.min(interval * 2 ** failures, 30_000));
       }
     }
     void load();
@@ -112,12 +122,13 @@ const closeReasons = {
   thesis: "Thesis exit", resolution: "Venue resolved", refund: "Refund claimed", liquidation: "Liquidated", void: "Market voided",
 };
 
-export function PositionReceipt({ position, reference, checkedAt, market, onChange, onPostTrade, children }: {
-  position: LocalPosition; reference?: PositionReference; checkedAt?: number | null; market?: ReactNode;
+export function PositionReceipt({ position, reference, check, market, onChange, onPostTrade, children }: {
+  position: LocalPosition; reference?: PositionReference; check?: PositionCheck; market?: ReactNode;
   onChange?: () => void; onPostTrade?: (trade: TradeShare) => void; children?: ReactNode;
 }) {
   const { terms, settlement, state } = position;
   const realized = realizedPosition(position);
+  const { positionEstimates } = useOddsWallet();
   const [share, setShare] = useState("");
   const [receipt, setReceipt] = useState<{ signature: string; costs: Awaited<ReturnType<typeof readPositionCosts>> }>();
   const { signature } = position;
@@ -140,20 +151,34 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
   const openingMargin = positionCollateral(terms).trader;
   const venuePair = scenario ? scenarioIdentity(terms.id) : null;
   const risk = positionProtection(terms);
-  const phase = positionPhase(terms.expires, checkedAt ?? null);
+  const phase = positionPhase(terms.expires, check?.time ?? null);
   const exitKind = position.close ? "close" : position.refund ? "refund" : phase === "active" ? "close" : phase === "refundable" ? "refund" : null;
   const confirmedReason = settlement?.reason ? closeReasons[settlement.reason] : state === "refunded" ? closeReasons.refund
     : settlement?.trigger ? settlement.trigger.kind === "takeProfit" ? "Take profit" : "Stop loss"
       : settlement?.thesisExit ? closeReasons.thesis : settlement?.scenarioResult ? "Window resolved"
         : costs ? closeReasons[costs.reason] : undefined;
   const status = state !== "open" ? confirmedReason ?? positionStatusLabels[state] : position.close ? "Close pending" : position.refund ? "Refund pending" : phase === "refundable" ? "Refund eligible"
-    : phase === "settling" ? "Awaiting settlement" : phase === "active" ? "Open" : "Open · last known";
-  const isLive = state === "open" && phase === "active" && reference?.kind === "live";
-  const pnl = isLive ? positionPriceResult(terms, Math.round(reference.price * 10_000)).pnl : null;
+    : phase === "settling" ? "Awaiting settlement" : check?.fresh ? "Open" : "Open · last known";
+  const trackable = state === "open" && (phase === "active" || phase === "unknown") &&
+    reference?.kind !== "changed" && reference?.kind !== "closed" && reference?.kind !== "resolved";
+  const liveReference = trackable && reference?.kind === "live" ? reference : null;
+  const freshEstimate = phase === "active" && check?.fresh ? liveReference : null;
+  const estimatePrice = freshEstimate?.price;
+  const estimateAt = freshEstimate?.at;
+  useEffect(() => {
+    if (!trackable) positionEstimates?.delete(signature);
+    else if (estimatePrice !== undefined && estimateAt !== undefined) {
+      positionEstimates?.set(signature, { price: estimatePrice, at: estimateAt });
+    }
+  }, [trackable, estimatePrice, estimateAt, signature, positionEstimates]);
+  const previousEstimate = trackable ? positionEstimates?.get(signature) : undefined;
+  const shownMark = liveReference ?? previousEstimate;
+  const shownEstimate = freshEstimate ?? previousEstimate;
+  const pnl = shownEstimate ? positionPriceResult(terms, Math.round(shownEstimate.price * 10_000)).pnl : null;
   const resolved = reference?.kind === "resolved" ? reference : null;
   const referenceStatus = reference && reference.kind !== "live" && reference.kind !== "resolved" ? markStatus[reference.kind] : "Unavailable";
-  const remaining = checkedAt == null || eventPerp ? null : Math.max(0, terms.expires - checkedAt);
-  const mark = isLive ? Math.round(reference.price * 10_000) : null;
+  const remaining = !check?.fresh || eventPerp ? null : Math.max(0, terms.expires - check.time);
+  const mark = freshEstimate ? Math.round(freshEstimate.price * 10_000) : null;
   const protecting = liquidation && mark !== null && (terms.side === "up"
     ? mark <= liquidation.unprotectedMark && mark > liquidation.liquidationMark
     : mark >= liquidation.unprotectedMark && mark < liquidation.liquidationMark);
@@ -190,16 +215,19 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
         <div><dt>{resolved ? "Venue result" : "Reference mark"}</dt>
           {resolved ? <dd aria-label={`${terms.venue} result, ${cents(resolved.price)}`}>
             {terms.venue === "Kalshi" && (resolved.price === 1 ? "Yes · " : resolved.price === 0 ? "No · " : "")}{cents(resolved.price)}
-          </dd> : isLive ? <>
-            <dd>{cents(reference.price)}</dd>
-            <small className="position-mark-time"><time dateTime={reference.at} title={reference.at}>{clock(reference.at)}</time></small>
+          </dd> : shownMark ? <>
+            <dd>{cents(shownMark.price)}</dd>
+            <small className="position-mark-time">{!liveReference && "Last updated "}
+              <time dateTime={shownMark.at} title={shownMark.at}>{clock(shownMark.at)}</time></small>
           </> : <dd className="position-missing">{phase === "refundable" || phase === "settling" ? "Term ended" : referenceStatus}</dd>}
         </div>
         <div><dt>{phase === "refundable" || phase === "settling" ? "Odds settlement" : "Est. price P&L"}</dt>
           {pnl === null ? <dd className="position-missing">{phase === "refundable" ? "No close recorded"
-            : phase === "settling" ? "Awaiting close" : phase === "unknown" ? "Chain time unavailable" : "Mark required"}</dd>
-            : <dd data-pnl={pnl < 0n ? -1 : pnl > 0n ? 1 : 0}>{pnl < 0n ? "−" : pnl > 0n ? "+" : ""}
-              {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>}
+            : phase === "settling" ? "Awaiting close" : !check?.fresh ? "Checking position status" : "Mark required"}</dd>
+            : <><dd data-pnl={pnl < 0n ? -1 : pnl > 0n ? 1 : 0}>{pnl < 0n ? "−" : pnl > 0n ? "+" : ""}
+              {formatSol(pnl < 0n ? -pnl : pnl)} <small>test SOL</small></dd>
+              {!freshEstimate && shownEstimate && <small className="position-mark-time">Last updated {" "}
+                <time dateTime={shownEstimate.at} title={shownEstimate.at}>{clock(shownEstimate.at)}</time></small>}</>}
         </div>
         {eventPerp && <div><dt>Liquidation price</dt><dd>{liquidation ? cents(liquidation.liquidationMark / 10_000) : "None"}</dd></div>}
       </>}
@@ -246,7 +274,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
       {(thesis, challenged) => <div className="position-actions">
         <div className="position-tools">
           {phase === "active" && !position.close && !position.refund && positionSupportsTriggers(position) &&
-            <PositionTriggerControl position={position} mark={isLive ? Math.round(reference.price * 10_000) : null} onChange={onChange}/>}
+            <PositionTriggerControl position={position} mark={mark} onChange={onChange}/>}
           {thesis}
         </div>
         <PositionExitControl position={position} kind={exitKind} onChange={onChange} closeLabel={challenged ? "Review exit" : undefined}/>
@@ -254,7 +282,7 @@ export function PositionReceipt({ position, reference, checkedAt, market, onChan
     </PositionThesisControl>}
     {state === "open" && !scenario && risk.reserve > 0n && <section className="position-risk" aria-label="Funded protection">
       <div className="position-risk-head"><ShieldCheck size={17} aria-hidden="true"/><strong>Funded protection</strong>
-        <small>{protecting ? "Reserve holding position open" : checkedAt === undefined ? "Vault check pending" : "Vault verified"}</small>
+        <small>{protecting ? "Reserve holding position open" : check?.fresh ? "Vault verified" : check ? "Vault status · last known" : "Vault check pending"}</small>
       </div>
       <dl className="position-risk-levels">
         <div><dt>Reserve covers losses from</dt><dd>{terms.side === "up" ? "≤" : "≥"} {cents(risk.firstCoveredMark / 10_000)}</dd></div>

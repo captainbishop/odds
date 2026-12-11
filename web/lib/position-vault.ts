@@ -6,7 +6,7 @@ import { crossesLiquidation, marketDigest, positionAddress, positionCollateral, 
 import type { OracleRotationTerms, PositionTerms, PositionTriggers, ThesisExitApproval } from "./position-protocol.ts";
 import type { PositionSettlement } from "./wallet-store.ts";
 
-type VaultAccount = {
+export type VaultAccount = {
   owner: string;
   data: readonly [string, string];
   lamports: bigint;

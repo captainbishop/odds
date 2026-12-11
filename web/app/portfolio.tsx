@@ -18,6 +18,7 @@ import { VenueOrderPanel } from "./venue-order-panel";
 import type { LocalPosition } from "../lib/wallet-store";
 import { localPositionsEnabled } from "../lib/position-chain";
 import { PositionReceipt, positionStatusLabels, usePositionReceipts } from "./position-receipt";
+import type { PositionCheck } from "./position-receipt";
 import { LoadingMark } from "./loading-mark";
 import { RestingLimitRow } from "./resting-limit-order";
 import { useClock, useRemote } from "./use-odds";
@@ -36,8 +37,8 @@ function openMarket(event: MouseEvent<HTMLAnchorElement>, selection: Selection, 
   onOpen(selection);
 }
 
-function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, href, onPostTrade }: MarketNavigation & {
-  position: LocalPosition; view: PortfolioView; now: number; checkedAt?: number | null; onChange: () => void; onPostTrade: (trade: TradeShare) => void;
+function OddsPositionItem({ position, view, now, check, onChange, onOpen, href, onPostTrade }: MarketNavigation & {
+  position: LocalPosition; view: PortfolioView; now: number; check?: PositionCheck; onChange: () => void; onPostTrade: (trade: TradeShare) => void;
 }) {
   const { state, terms } = position;
   const selection = { venue: terms.venue, id: terms.id };
@@ -47,7 +48,7 @@ function OddsPositionItem({ position, view, now, checkedAt, onChange, onOpen, hr
   const url = view === "positions" && state === "open" ? "/api/market?" + new URLSearchParams(selection) : null;
   const result = useRemote<MarketDetail>(url, 12_000);
   const reference = positionReference(terms, result.error ? null : result.value, now);
-  if (view !== "activity") return <PositionReceipt position={position} reference={reference} checkedAt={checkedAt} market={market} onChange={onChange} onPostTrade={onPostTrade}/>;
+  if (view !== "activity") return <PositionReceipt position={position} reference={reference} check={check} market={market} onChange={onChange} onPostTrade={onPostTrade}/>;
 
   const event = state === "open" ? "Position opened" : state === "settled" ? "Position settled"
     : state === "refunded" ? "Margin refunded" : positionStatusLabels[state];
@@ -210,7 +211,7 @@ export function Portfolio({ wallet, openAccounts, back, onOpen, href, ask, onPos
             title={<h3 className="position-title"><a href={href(selection)} onClick={event => openMarket(event, selection, onOpen)}>{order.title}</a></h3>}/>;
         })}
         {oddsRecords.map((position) => <OddsPositionItem key={position.signature} position={position} view={view} now={now}
-          checkedAt={positionReceipts.checks[position.signature]} onChange={() => refresh((value) => value + 1)} onOpen={onOpen} href={href} onPostTrade={onPostTrade}/>)}
+          check={positionReceipts.checks[position.signature]} onChange={() => refresh((value) => value + 1)} onOpen={onOpen} href={href} onPostTrade={onPostTrade}/>)}
         {items.map((row, index) => <PortfolioItem key={row.venue + ":" + row.key + ":" + index} row={row} onOpen={onOpen} href={href} ask={ask}/>)}
         {loading && <LoadingMark label={`Loading ${tabs[view].toLowerCase()}`} compact/>}
         {empty && <p className="empty">{view === "activity" ? "No activity yet." : view === "closed" ? "No closed positions yet." : "No open positions."}</p>}

@@ -14,7 +14,10 @@ import { isScenarioMarket, scenarioFallback, scenarioIdentity } from "./scenario
 import type { CloseQuote, PositionQuote, PositionQuoteRequest, TriggerLevels } from "./position-protocol";
 import { satisfiesEntryLimit } from "./review";
 import { thesisExitCommitment, thesisLimit, thesisTokenId } from "./position-thesis";
-import { broadcastTransfer, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
+import { positionStatusLimit } from "./position-status";
+import type { PositionStatusAccount, PositionStatusSnapshot } from "./position-status";
+import type { VaultAccount } from "./position-vault";
+import { broadcastTransfer, DEVNET_GENESIS, localWallet, rpcOptions, transferStatus, verifiedGenesis, walletRpc as rpc, walletScope } from "./wallet-chain";
 import { positionProgram as program, positionScenariosEnabled, positionThesisExitsEnabled, positionTriggersEnabled } from "./position-network";
 import { recordPositionState, releasePositionExit, reservePositionExit } from "./wallet-store";
 import type { LocalPosition, PositionExit, PositionStatus } from "./wallet-store";
@@ -34,6 +37,26 @@ function equal(a: ArrayLike<number>, b: ArrayLike<number>) {
   return true;
 }
 const keysOfRequest = ["venue", "id", "outcome", "rulesVersion", "trader", "side", "leverage"] as const;
+
+async function requestPositionStatus(vaults: readonly Address[]) {
+  const ordered = [...new Set(vaults)];
+  const response = await fetch("/api/local-position/status", { method: "POST", cache: "no-store",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vaults: ordered }), signal: AbortSignal.timeout(16_000) });
+  const snapshot = await response.json().catch(() => null) as PositionStatusSnapshot | null;
+  if (!response.ok || snapshot?.genesis !== DEVNET_GENESIS || !Array.isArray(snapshot.positions) || snapshot.positions.length !== ordered.length ||
+      snapshot.positions.some((row, index) => row?.vault !== ordered[index]) ||
+      (snapshot.chainTime !== null && (!Number.isSafeInteger(snapshot.chainTime) || snapshot.chainTime <= 0))) {
+    throw new Error("Couldn’t verify positions on Solana. Try again.");
+  }
+  return snapshot;
+}
+
+function decodePositionAccount(account: PositionStatusAccount | null): VaultAccount | null {
+  if (!account) return null;
+  if (typeof account.lamports !== "string" || !/^\d{1,20}$/.test(account.lamports) || !Array.isArray(account.data) ||
+      typeof account.data[0] !== "string" || account.data[1] !== "base64") throw new Error("The position account could not be verified.");
+  return { ...account, lamports: BigInt(account.lamports) };
+}
 
 export async function localTrader(read: ReadOddsWallet) {
   if (!localPositionsEnabled) throw new Error("Position signing is unavailable on this network.");
@@ -105,15 +128,16 @@ export async function signLocalPosition(quote: PositionQuote, read: ReadOddsWall
   if (!signer || signer.address !== terms.trader || genesis !== quote.genesis) throw new Error("The wallet or Solana network changed. Review again.");
   const lastValidBlockHeight = BigInt(terms.lastValidBlockHeight);
   const encoded = getBase64Decoder().decode(transaction.messageBytes) as Parameters<typeof rpc.getFeeForMessage>[0];
-  const [height, balance, networkFee, rent, slot, exitRent] = await Promise.all([
+  const clock = localWallet ? rpc.getSlot({ commitment: "confirmed" }).send(rpcOptions())
+    .then(slot => rpc.getBlockTime(slot).send(rpcOptions())) : requestPositionStatus([quote.vault]).then(snapshot => snapshot.chainTime);
+  const [height, balance, networkFee, rent, blockTime, exitRent] = await Promise.all([
     rpc.getBlockHeight({ commitment: "confirmed" }).send(rpcOptions()),
     rpc.getBalance(terms.trader, { commitment: "confirmed" }).send(rpcOptions()),
     rpc.getFeeForMessage(encoded, { commitment: "confirmed" }).send(rpcOptions()),
     rpc.getMinimumBalanceForRentExemption(POSITION_SIZE).send(rpcOptions()),
-    rpc.getSlot({ commitment: "confirmed" }).send(rpcOptions()),
+    clock,
     quote.thesisExit ? rpc.getMinimumBalanceForRentExemption(THESIS_EXIT_SIZE).send(rpcOptions()) : 0n,
   ]);
-  const blockTime = await rpc.getBlockTime(slot).send(rpcOptions());
   if (height >= lastValidBlockHeight || lastValidBlockHeight - height > 180n || Date.now() >= quote.reviewUntil ||
       blockTime === null || Number(blockTime) >= terms.observed + QUOTE_WINDOW - 2 ||
       (terms.expires !== PERP_POSITION && Number(blockTime) >= terms.expires)) {
@@ -139,11 +163,12 @@ async function verifyPositionExit(position: LocalPosition, kind: PositionExit, r
   }
   const [signer, status] = await Promise.all([localTrader(read), localPositionStatus(position)]);
   if (!signer || signer.address !== position.terms.trader) throw new Error("Use the wallet that opened this position.");
+  if (status.state === "open" && status.chainTime == null) throw new Error("Couldn’t check the current Solana time. Try again.");
   const phase = positionPhase(position.terms.expires, status.chainTime ?? null);
   if (status.state !== "open" || status.chainTime == null || phase !== (kind === "refund" ? "refundable" : "active")) {
     throw new Error(kind === "refund" ? "The vault is no longer ready for a refund." : "This position can no longer be closed early.");
   }
-  return { signer, chainTime: status.chainTime, oracle: status.oracle ?? position.terms.oracle };
+  return { signer, chainTime: status.chainTime, oracle: status.oracle ?? position.terms.oracle, thesisExit: status.thesisExit };
 }
 
 export async function preparePositionRefund(position: LocalPosition, read: ReadOddsWallet) {
@@ -243,6 +268,7 @@ export async function resendPositionExit(position: LocalPosition, kind: Position
   if (!attempt || await transferStatus(attempt) !== "pending") return;
   const status = await localPositionStatus(position);
   if (status.state !== "open" || (attempt.observed !== undefined && (status.chainTime == null ||
+      positionPhase(position.terms.expires, status.chainTime) !== "active" ||
       status.chainTime - attempt.observed >= QUOTE_WINDOW - 2))) return;
   return broadcastTransfer(attempt.wire, attempt.signature);
 }
@@ -321,11 +347,11 @@ export async function submitPositionTriggers(position: LocalPosition, review: Po
 }
 
 export async function revokePositionThesisExit(position: LocalPosition, read: ReadOddsWallet) {
-  const [{ signer }, status, latest] = await Promise.all([
-    verifyPositionExit(position, "close", read), localPositionStatus(position),
+  const [{ signer, thesisExit }, latest] = await Promise.all([
+    verifyPositionExit(position, "close", read),
     rpc.getLatestBlockhash({ commitment: "confirmed" }).send(rpcOptions()),
   ]);
-  if (status.thesisExit?.state !== "armed") throw new Error("There is no active thesis exit approval.");
+  if (thesisExit?.state !== "armed") throw new Error("There is no active thesis exit approval.");
   const instruction = await setThesisExitInstruction(position.terms.program, signer.address, position.vault, null);
   const message = appendTransactionMessageInstruction(instruction, setTransactionMessageLifetimeUsingBlockhash(latest.value,
     setTransactionMessageFeePayer(signer.address, createTransactionMessage({ version: 0 }))));
@@ -342,8 +368,8 @@ export async function revokePositionThesisExit(position: LocalPosition, read: Re
   throw new Error("Revocation has not confirmed. Refresh your position.");
 }
 
-export async function refreshLocalPosition(position: LocalPosition) {
-  const { chainTime, ...status } = await localPositionStatus(position);
+export async function refreshLocalPosition(position: LocalPosition, snapshot?: PositionStatusSnapshot) {
+  const { chainTime, triggerLamports: _, ...status } = await readLocalPositionStatus(position, snapshot);
   const kind = position.close ? "close" : "refund";
   const attempt = position[kind];
   const outcome = attempt && await transferStatus(attempt).catch(() => null);
@@ -358,30 +384,55 @@ export async function refreshLocalPosition(position: LocalPosition) {
   return chainTime;
 }
 
+export async function refreshLocalPositions(positions: LocalPosition[]) {
+  const results: PromiseSettledResult<readonly [LocalPosition["signature"], number | null | undefined]>[] = [];
+  for (let start = 0; start < positions.length; start += positionStatusLimit) {
+    const batch = positions.slice(start, start + positionStatusLimit);
+    const hostedVaults = localWallet ? [] : batch.filter(position => position.terms.program === program).map(position => position.vault);
+    const snapshot = hostedVaults.length ? requestPositionStatus(hostedVaults) : undefined;
+    results.push(...await Promise.allSettled(batch.map(async position =>
+      [position.signature, await refreshLocalPosition(position,
+        position.terms.program === program ? await snapshot : undefined)] as const)));
+  }
+  return results;
+}
+
 type LocalChainStatus = PositionStatus & { chainTime?: number | null; oracle?: Address; triggerLamports: bigint };
 
-async function readLocalPositionStatus(position: LocalPosition): Promise<LocalChainStatus> {
+async function readLocalPositionStatus(position: LocalPosition, batch?: PositionStatusSnapshot): Promise<LocalChainStatus> {
   const { terms } = position;
-  if (await verifiedGenesis() !== position.genesis) return { state: "old-network", triggerLamports: 0n };
+  const snapshot = !localWallet && terms.program === program ? batch ?? await requestPositionStatus([position.vault]) : undefined;
+  if ((snapshot?.genesis ?? await verifiedGenesis()) !== position.genesis) return { state: "old-network", triggerLamports: 0n };
   const triggerAddress = positionSupportsTriggers(position) ? await positionTriggerAddress(terms.program, position.vault) : null;
   const approvalAddress = localThesisExitsEnabled && position.thesisToken && terms.program === program
     ? await thesisExitAddress(terms.program, position.vault) : null;
-  const { context, value: accounts } = await rpc.getMultipleAccounts(
-    [position.vault, ...(triggerAddress ? [triggerAddress] : []), ...(approvalAddress ? [approvalAddress] : [])],
-    { commitment: "confirmed", encoding: "base64" },
-  ).send(rpcOptions());
-  const [value, triggerAccount] = accounts;
-  const thesisExit = approvalAddress ? verifyThesisExitApproval(terms.program, accounts.at(-1) ?? null) : undefined;
+  let value: VaultAccount | null, triggerAccount: VaultAccount | null, approvalAccount: VaultAccount | null;
+  let slot: bigint | undefined;
+  if (snapshot) {
+    const accounts = snapshot.positions.find(row => row.vault === position.vault)?.accounts;
+    if (!Array.isArray(accounts) || accounts.length !== 3) throw new Error("The position accounts could not be verified.");
+    [value, triggerAccount, approvalAccount] = accounts.map(decodePositionAccount);
+  } else {
+    const { context, value: accounts } = await rpc.getMultipleAccounts(
+      [position.vault, ...(triggerAddress ? [triggerAddress] : []), ...(approvalAddress ? [approvalAddress] : [])],
+      { commitment: "confirmed", encoding: "base64" },
+    ).send(rpcOptions());
+    slot = context.slot;
+    value = accounts[0];
+    triggerAccount = triggerAddress ? accounts[1] : null;
+    approvalAccount = approvalAddress ? accounts.at(-1) ?? null : null;
+  }
+  const thesisExit = approvalAddress ? verifyThesisExitApproval(terms.program, approvalAccount) : undefined;
   if (!value) {
     if (position.state !== "pending") throw new Error("The verified position vault is unavailable.");
     const status = await transferStatus(position);
     return { state: status === "confirmed" ? position.state : status, triggerLamports: 0n };
   }
   const positionState = await verifyPositionVault(terms, value);
-  const triggers = triggerAddress ? verifyPositionTriggers(terms.program, triggerAccount ?? null, terms.side) : undefined;
+  const triggers = triggerAddress ? verifyPositionTriggers(terms.program, triggerAccount, terms.side) : undefined;
   const triggerLamports = triggerAddress ? triggerAccount?.lamports ?? 0n : 0n;
   if (positionState.state === "open") {
-    const blockTime = await rpc.getBlockTime(context.slot).send(rpcOptions()).catch(() => null);
+    const blockTime = slot === undefined ? snapshot?.chainTime ?? null : await rpc.getBlockTime(slot).send(rpcOptions()).catch(() => null);
     return { state: "open", oracle: positionState.oracle, chainTime: blockTime === null ? null : Number(blockTime), triggers, thesisExit, triggerLamports };
   }
   if (triggers?.fired) {

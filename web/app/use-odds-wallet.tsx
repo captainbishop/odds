@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { browserOddsWallet, walletForAddress } from "../lib/odds-wallet";
 import type { ReadOddsWallet } from "../lib/odds-wallet";
 
 const WalletContext = createContext<{
   read: ReadOddsWallet; linked?: string; selection?: string; browser: boolean; usingBrowser: boolean; embedded?: boolean;
+  positionEstimates?: Map<string, { price: number; at: string }>;
   useBrowser: (value: boolean) => void; rememberBrowser: () => void;
 }>({ read: async () => null, browser: false, usingBrowser: false, useBrowser: () => {}, rememberBrowser: () => {} });
 
@@ -18,6 +19,7 @@ export function OddsWalletProvider({ profile, linked, privyAppId, walletProvider
   const usingBrowser = Boolean(linked && browserChoice === linked);
   const embedded = walletProvider === "privy" && !usingBrowser;
   const selected = profile ? profile + ":" + (usingBrowser ? "browser:" + linked : (embedded ? "privy:" : "") + (linked ?? "browser")) : undefined;
+  const positionEstimates = useMemo(() => selected ? new Map<string, { price: number; at: string }>() : undefined, [selected]);
   const active = useRef(selected);
   const previousProfile = useRef(profile);
 
@@ -52,7 +54,7 @@ export function OddsWalletProvider({ profile, linked, privyAppId, walletProvider
     } };
   }, [embedded, linked, privyAppId, privyWalletPending, selected, usingBrowser]);
 
-  return <WalletContext.Provider value={{ read, linked, selection: selected, browser, usingBrowser, embedded,
+  return <WalletContext.Provider value={{ read, linked, selection: selected, browser, usingBrowser, embedded, positionEstimates,
     useBrowser: (value) => setBrowserChoice(value ? linked : undefined), rememberBrowser: () => setBrowser(true) }}>{children}</WalletContext.Provider>;
 }
 

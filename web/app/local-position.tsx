@@ -222,7 +222,7 @@ export function LocalPosition({ detail, book, side, contracts, leverage, budget,
       {statusError && <p role="status" className="fine">Couldn’t refresh position status.</p>}
       {openPositions.map((position) => <PositionReceipt position={position}
         reference={positionReference(position.terms, { ...detail, book }, now)}
-        checkedAt={checks[position.signature]} onPostTrade={onPostTrade} onChange={() => setRefresh((value) => value + 1)} key={position.signature}>
+        check={checks[position.signature]} onPostTrade={onPostTrade} onChange={() => setRefresh((value) => value + 1)} key={position.signature}>
         {position.state === "pending" && position.wire && <button className="text-button" type="button" disabled={busy || now >= position.reviewUntil}
           onClick={() => run("resend", async () => {
             if (position.wire && (await localPositionStatus(position)).state === "pending") await broadcastTransfer(position.wire, position.signature);
